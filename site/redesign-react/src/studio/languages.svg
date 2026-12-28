@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="156" height="14" viewBox="0 0 156 14">
+  <svg width="21" height="14" viewBox="0 0 60 30" preserveAspectRatio="none">
+    <path fill="#012169" d="M0 0h60v30H0z"/>
+    <path stroke="white" stroke-width="6" d="M0 0l60 30M0 30L60 0"/>
+    <path fill="#c8102e" d="M0 0l20 10h-4L0 2M0 30l20-10h4L4 30M60 0L40 10h-4L56 0M60 30L40 20h4l16 8"/>
+    <path stroke="white" stroke-width="10" d="M0 15h60M30 0v30"/>
+    <path stroke="#c8102e" stroke-width="6" d="M0 15h60M30 0v30"/>
+  </svg>
+  <path fill="white" d="M27 0h21v7H27z"/>
+  <path fill="#dc143c" d="M27 7h21v7H27z"/>
+  <path fill="#090909" d="M54 0h21v5H54z"/>
+  <path fill="#d00" d="M54 5h21v4H54z"/>
+  <path fill="#fc0" d="M54 9h21v5H54z"/>
+  <path fill="#aa151b" d="M81 0h21v14H81z"/>
+  <path fill="#f1bf00" d="M81 3.5h21v7H81z"/>
+  <path fill="#153d8a" d="M108 0h7v14h-7z"/>
+  <path fill="white" d="M115 0h7v14h-7z"/>
+  <path fill="#ed2939" d="M122 0h7v14h-7z"/>
+  <path fill="white" d="M135 0h21v5h-21z"/>
+  <path fill="#1644a2" d="M135 5h21v4h-21z"/>
+  <path fill="#cf2534" d="M135 9h21v5h-21z"/>
+</svg>
