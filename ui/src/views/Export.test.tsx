@@ -115,3 +115,15 @@ describe('Export cover image', () => {
     expect(coverBtn()!.textContent).toBe('Cover image…');
   });
 });
+
+it('counts only a completed audio export', async () => {
+  const count = vi.spyOn(await import('../state/usage'), 'countUsage');
+  const run = vi.spyOn(mock, 'exportAudio').mockResolvedValueOnce({ cancelled: true });
+  await open();
+  fireEvent.click(button('Export…'));
+  await vi.waitFor(() => { expect(run).toHaveBeenCalled(); expect(ui.U.exportBusy).toBe(false); });
+  expect(count).not.toHaveBeenCalledWith('audio');
+  fireEvent.click(button('Export…'));
+  await exported();
+  expect(count).toHaveBeenCalledWith('audio');
+});

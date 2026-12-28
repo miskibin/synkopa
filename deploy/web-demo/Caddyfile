@@ -4,6 +4,15 @@
 	handle /engine {
 		reverse_proxy 127.0.0.1:8787
 	}
+	handle /usage {
+		request_body {
+			max_size 16
+		}
+		reverse_proxy 127.0.0.1:8789 {
+			header_up -X-Forwarded-For
+			header_up -User-Agent
+		}
+	}
 	# Help > Report a bug: becomes a GitHub issue; its screenshots are served from /reports/
 	handle /report {
 		reverse_proxy 127.0.0.1:8788

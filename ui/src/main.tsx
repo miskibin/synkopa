@@ -2,7 +2,8 @@ import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import './styles.css';
 import { render } from '@solidjs/web';
-import { getBackend } from './api/backend';
+import { startUsage } from './state/usage';
+import { isTauri, getBackend } from './api/backend';
 import { setPointerLock, setPointerWarp } from './ui/drag';
 import { install, onStateEvent } from './state/edit';
 import { S, setS } from './state/store';
@@ -97,6 +98,7 @@ async function boot() {
   // the first start of a fresh install offers the demo project, unless it began with the user's own file
   // — as the guided start (state/guide.ts): genre, beat, melody, song, export
   void Promise.all([updatesReady, projectOpens]).then(() => {
+    if (isTauri()) startUsage(upd().current);
     offerWelcome(!restored && !S.path && !S.dirty);
     keepChanges(); // the browser demo: every change is kept in this browser from now on
     // the phone view is the studio itself: no guided start or demo picker on a phone
