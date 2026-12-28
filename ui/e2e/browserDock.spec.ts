@@ -81,3 +81,24 @@ test('a context menu move leaves the Patterns list available while browsing samp
   await app.getByRole('button', { name: 'Move back to Browser' }).click();
   await expect(app.locator('.projectList .pitem')).toHaveCount(3);
 });
+
+test('Delete and Cut on sidebar controls leave the Playlist selection intact', async ({ app }) => {
+  await app.locator('.patternSection .projectHeading').click({ button: 'right' });
+  await app.getByRole('menuitemcheckbox', { name: 'Dock right' }).click();
+  const grid = app.locator('.gridArea');
+  await grid.click({ position: { x: 45, y: 25 } });
+  const clips = (await engine(app)).project.clips;
+  for (const control of [
+    app.locator('.patternsPanel .xbtn'), app.locator('.patternsPanel .add'), app.locator('.btabs .on'),
+    app.locator('.patternsPanel + .vsplit'), app.locator('.browser:not(.patternsPanel) + .vsplit'),
+  ]) {
+    for (const key of ['Delete', 'Backspace', MOD + '+x']) {
+      await control.press(key);
+      expect((await engine(app)).project.clips).toEqual(clips);
+    }
+  }
+  // The selected clip can still be deleted from the Playlist.
+  await app.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await app.keyboard.press('Delete');
+  await pollEngine(app, s => s.project.clips.length).toBe(clips.length - 1);
+});

@@ -16,7 +16,7 @@ import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
 import { patternDataVersion, rawOf, S } from '../state/store';
 import { barOf, barsText } from '../lib/pattern';
 import { openMenu, revealInPlaylist, say, setU, U, type MenuItem } from '../state/ui';
-import { sidebarHandle, sidebarMenu, sidebarOrder, SidebarSplit } from './browserDock';
+import { guardSidebarControl, sidebarHandle, sidebarMenu, sidebarOrder, SidebarSplit } from './browserDock';
 import { fitCanvas } from '../ui/frameLoop';
 import { dropClipAt, dropPatternsAt, gridPoint } from './Playlist';
 import { rangeSelect, toggleSelect } from '../lib/mixer';
@@ -241,7 +241,7 @@ function ProjectHeading(props: { section: ProjectSection; count: number }) {
 // the Playlist instead of treating them as loose audio files.
 function ProjectClips(props: { section: 'automation' | 'recordings'; rows: ReturnType<typeof projectClips> }) {
   return <Show when={props.rows.length}>
-    <div class="bhead"><ProjectHeading section={props.section} count={props.rows.length} /></div>
+    <div class="bhead" onKeyDown={guardSidebarControl}><ProjectHeading section={props.section} count={props.rows.length} /></div>
     <Show when={expanded(props.section)}>
       <For each={props.rows}>{row =>
         <button class={['fitem', 'projectClip', { sel: U.sel.includes(row.clip.id) }]}
@@ -278,12 +278,6 @@ function ProjectTab() {
   onMount(() => { if (!searching()) list.scrollTop = projectScroll; });
   watch(searching, active => { list.scrollTop = active ? 0 : projectScroll; }, { defer: true });
   return <div class="scroll projectList" ref={list}
-    onKeyDown={e => {
-      // A focused heading or action button owns no deletable selection.
-      if (e.target instanceof Element && e.target.closest('.bhead') && (e.key === 'Delete' || e.key === 'Backspace' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x'))) {
-        e.preventDefault(); e.stopPropagation();
-      }
-    }}
     onScroll={() => { if (!searching()) projectScroll = list.scrollTop; }}>
     <Show when={noProjectResults()}><div class="bnote projectEmpty">{t('e.fxc.noMatch', { q: lib.q.trim() })}</div></Show>
     {/* The separate list stays usable while searching for samples. Project search still finds patterns. */}
@@ -318,7 +312,7 @@ function PatternsTab(props: { separate?: boolean }) {
   const chanMap = createMemo(() => new Map((S.project.channels ?? []).map(c => [c.id, c])));
   return (
     <div class="patternSection">
-      <div class="bhead" ref={handle} title={t('d.br.movePanel')}>
+      <div class="bhead" onKeyDown={guardSidebarControl} ref={handle} title={t('d.br.movePanel')}>
         <Show when={props.separate} fallback={<ProjectHeading section="patterns" count={rows().length} />}>
           <div class="projectHeading">
             <span class="ell">{t('d.br.tab.patterns')}</span><span class="hmeta">{rows().length}</span>
@@ -474,7 +468,7 @@ function AudioTab() {
   };
   return (
     <div class="projectAudio" tabindex={0} onKeyDown={e => { if (expanded('audio') && e.target === e.currentTarget) onSourceKey(e, order()); }}>
-      <div class="bhead">
+      <div class="bhead" onKeyDown={guardSidebarControl}>
         <ProjectHeading section="audio" count={list().length} />
         <button class="linkbtn add" title={t('d.br.import.tip')} onClick={importBtn}>{t('d.br.import')}</button>
       </div>
@@ -1379,7 +1373,7 @@ export function Browser(props: { width?: number }) {
   return (
     <>
       <div class="browser" style={{ width: (props.width ?? U.pickW) + 'px', order: sidebarOrder('browser') }}>
-        <div class="btabs" ref={handle} title={t('d.br.movePanel')} style={{ '--tab': BROWSER_TABS.indexOf(U.browserTab), '--tabs': BROWSER_TABS.length }}>
+        <div class="btabs" onKeyDown={guardSidebarControl} ref={handle} title={t('d.br.movePanel')} style={{ '--tab': BROWSER_TABS.indexOf(U.browserTab), '--tabs': BROWSER_TABS.length }}>
           <For each={BROWSER_TABS}>{k => <button class={{ on: U.browserTab === k }} onClick={() => setU('browserTab', k)}>{t(`d.br.tab.${k}`)}</button>}</For>
         </div>
       <div class="bsearch" title={t('d.br.search.tip')}>

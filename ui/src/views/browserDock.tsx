@@ -115,6 +115,15 @@ export function sidebarOrder(id: Sidebar) {
   return (side(id) === 'right' ? 1 : -1) * (id === 'browser' ? 4 : 2);
 }
 
+/** A focused heading, button or divider has no selection to delete or cut.
+ * Keep these keys away from the Playlist even after tabbing here from a clip. */
+export function guardSidebarControl(e: KeyboardEvent) {
+  if (e.key === 'Delete' || e.key === 'Backspace' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x')) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}
+
 export function SidebarSplit(props: { id: Sidebar; width: number; onClose: () => void }) {
   const sign = () => side(props.id) === 'right' ? -1 : 1;
   const resize = (width: number) => setU(key(props.id), clamp(Math.round(width), 160, 460));
@@ -128,7 +137,7 @@ export function SidebarSplit(props: { id: Sidebar; width: number; onClose: () =>
       track(ev => resize(w + dir * (ev.clientX - e.clientX)), null, 'col-resize', e.pointerId);
     }}
     onKeyDown={e => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return guardSidebarControl(e);
       e.preventDefault(); e.stopPropagation();
       resize(props.width + sign() * (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 64 : 16));
     }}
