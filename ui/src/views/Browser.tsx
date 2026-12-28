@@ -16,7 +16,7 @@ import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
 import { patternDataVersion, rawOf, S } from '../state/store';
 import { barOf, barsText } from '../lib/pattern';
 import { openMenu, revealInPlaylist, say, setU, U, type MenuItem } from '../state/ui';
-import { track } from '../ui/drag';
+import { sidebarHandle, sidebarMenu, sidebarOrder, SidebarSplit } from './browserDock';
 import { fitCanvas } from '../ui/frameLoop';
 import { dropClipAt, dropPatternsAt, gridPoint } from './Playlist';
 import { rangeSelect, toggleSelect } from '../lib/mixer';
@@ -200,10 +200,10 @@ function PatPreview(props: { pat: Pattern; notes: Pattern['notes']; chans: Map<I
  * press on one of several selected drags them all onto the Playlist, one track each. A plain click
  * elsewhere is a single pattern again.
  */
-function pressPattern(p: Pattern, e: PointerEvent) {
+function pressPattern(p: Pattern, e: PointerEvent, rows: readonly Pattern[]) {
   if (e.button !== 0) return;
   const anchor = U.cur?.kind === 'pat' ? U.cur.ref : null;
-  const order = projectPatterns().map(x => x.id);
+  const order = rows.map(x => x.id);
   if (e.ctrlKey || e.metaKey || e.shiftKey) {
     e.preventDefault();
     const next = e.shiftKey ? rangeSelect(order, anchor, p.id) : toggleSelect(U.patSel, anchor, p.id);
@@ -286,30 +286,56 @@ function ProjectTab() {
     }}
     onScroll={() => { if (!searching()) projectScroll = list.scrollTop; }}>
     <Show when={noProjectResults()}><div class="bnote projectEmpty">{t('e.fxc.noMatch', { q: lib.q.trim() })}</div></Show>
-    <Show when={!searching() || projectPatterns().length}><PatternsTab /></Show>
+    {/* The separate list stays usable while searching for samples. Project search still finds patterns. */}
+    <Show when={searching() ? projectPatterns().length > 0 : U.patternsSide === 'browser'}><PatternsTab /></Show>
     <Show when={!searching() || projectAudio().length}><AudioTab /></Show>
     <ProjectClips section="automation" rows={automation()} />
     <ProjectClips section="recordings" rows={recordings()} />
   </div>;
 }
 
-function PatternsTab() {
+function returnPatterns() {
+  // A Library query or a scrolled Project tab must not hide the list we just put back.
+  projectScroll = 0;
+  if (lib.q) setQuery('');
+  setU({ patternsSide: 'browser', pickOpen: true, browserTab: 'project' });
+  setU('browserSec', 'patterns', false);
+  document.querySelector('.projectList')?.scrollTo(0, 0);
+}
+
+export function PatternsPanel(props: { width: number }) {
+  return <>
+    <div class="browser patternsPanel" style={{ width: props.width + 'px', order: sidebarOrder('patterns') }}>
+      <PanelBoundary name={t('d.br.tab.patterns')}><PatternsTab separate /></PanelBoundary>
+    </div>
+    <SidebarSplit id="patterns" width={props.width} onClose={returnPatterns} />
+  </>;
+}
+
+function PatternsTab(props: { separate?: boolean }) {
+  const rows = () => props.separate ? S.project.patterns : projectPatterns();
+  const handle = sidebarHandle('patterns', returnPatterns);
   const chanMap = createMemo(() => new Map((S.project.channels ?? []).map(c => [c.id, c])));
   return (
-    <div>
-      <div class="bhead">
-        <ProjectHeading section="patterns" count={projectPatterns().length} />
-        <button class="linkbtn add" title={t('d.br.newpat.tip')} onClick={() => { if (searching()) setQuery(''); newPattern(); showPatternWindow(); }}>{t('d.br.new')}</button>
+    <div class="patternSection">
+      <div class="bhead" ref={handle} title={t('d.br.movePanel')}>
+        <Show when={props.separate} fallback={<ProjectHeading section="patterns" count={rows().length} />}>
+          <div class="projectHeading">
+            <span class="ell">{t('d.br.tab.patterns')}</span><span class="hmeta">{rows().length}</span>
+          </div>
+        </Show>
+        <button class="linkbtn add" title={t('d.br.newpat.tip')} onClick={() => { if (!props.separate && searching()) setQuery(''); newPattern(); showPatternWindow(); }}>{t('d.br.new')}</button>
+        <Show when={props.separate}><button class="xbtn" title={t('d.br.inBrowser')} aria-label={t('d.br.inBrowser')} onClick={returnPatterns}>×</button></Show>
       </div>
-      <Show when={expanded('patterns')}><div class="plist">
-        <For each={projectPatterns()}>
+      <Show when={props.separate || expanded('patterns')}><div class="plist">
+        <For each={rows()}>
           {p => {
             // Follow note-array replacement in the plain mirror without subscribing to each
             // note field. During a local note drag only the edited row gets a new array.
             const notes = createMemo(() => { patternDataVersion(); return rawOf(p).notes; });
             return <div class={['pitem', { on: U.patSel.length ? U.patSel.includes(p.id) : U.cur?.kind === 'pat' && U.cur.ref === p.id }]} title={t('d.br.pat.tip')} style={{ '--c': p.color }}
               onContextMenu={e => { e.preventDefault(); patternItemMenu(p, e.clientX, e.clientY); }}
-              onPointerDown={e => pressPattern(p, e)}>
+              onPointerDown={e => pressPattern(p, e, rows())}>
               <div class="prow">
                 <Show when={patternIcon({ name: p.name, notes: notes() }, chanMap(), (id: number) => S.project.sources.find(s => s.id === id))} fallback={<span style={{ width: '8px', height: '8px', 'border-radius': '2px', flex: 'none', background: p.color }} />}>
                   {id => <span class="picon" style={{ color: p.color }}><InstIcon id={id()} size={12} /></span>}
@@ -1325,6 +1351,8 @@ function customize(e: MouseEvent) {
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
   openMenu(rect.left, rect.bottom, [
     toggle('localSearch', t('d.br.searchAll'), true),
+    { t: 'sub', label: t('a.mn.browser'), items: sidebarMenu('browser', returnPatterns) },
+    { t: 'sub', label: t('d.br.tab.patterns'), items: sidebarMenu('patterns', returnPatterns) },
     { t: 'sec', label: t('d.br.tab.library') },
     toggle('hideRecent', t('d.br.recent'), true),
     toggle('downloads', t('d.br.more')),
@@ -1333,7 +1361,8 @@ function customize(e: MouseEvent) {
   ]);
 }
 
-export function Browser() {
+export function Browser(props: { width?: number }) {
+  const handle = sidebarHandle('browser', returnPatterns);
   const controls: BrowserControls = {};
   const global = () => searching() && !U.browserSec.localSearch;
   const revealAdded = (section: ProjectSection, count: () => number) => {
@@ -1347,15 +1376,10 @@ export function Browser() {
   revealAdded('audio', () => S.project.sources.length);
   revealAdded('recordings', () => S.project.comps?.length ?? 0);
   revealAdded('automation', () => S.project.automations?.length ?? 0);
-  const split = (e: PointerEvent) => {
-    if (e.button !== 0) return; e.preventDefault(); e.stopPropagation();
-    const sx = e.clientX, w0 = U.pickW;
-    track(ev => setU('pickW', clamp(w0 + ev.clientX - sx, 160, 460)), null, 'col-resize');
-  };
   return (
     <>
-      <div class="browser" style={{ width: U.pickW + 'px' }}>
-        <div class="btabs" style={{ '--tab': BROWSER_TABS.indexOf(U.browserTab), '--tabs': BROWSER_TABS.length }}>
+      <div class="browser" style={{ width: (props.width ?? U.pickW) + 'px', order: sidebarOrder('browser') }}>
+        <div class="btabs" ref={handle} title={t('d.br.movePanel')} style={{ '--tab': BROWSER_TABS.indexOf(U.browserTab), '--tabs': BROWSER_TABS.length }}>
           <For each={BROWSER_TABS}>{k => <button class={{ on: U.browserTab === k }} onClick={() => setU('browserTab', k)}>{t(`d.br.tab.${k}`)}</button>}</For>
         </div>
       <div class="bsearch" title={t('d.br.search.tip')}>
@@ -1391,7 +1415,7 @@ export function Browser() {
           )}</For>
         </div>
       </div>
-      <div class="vsplit" onPointerDown={split} onDblClick={() => setU('pickOpen', false)} title={t('d.br.resize')} />
+      <SidebarSplit id="browser" width={props.width ?? U.pickW} onClose={() => setU('pickOpen', false)} />
     </>
   );
 }

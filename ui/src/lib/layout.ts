@@ -2,7 +2,7 @@
 // F6/F7 key logic. Where docked panels go is `lib/dock.ts`.
 // Pure: tested in layout.test.ts.
 import type { Tool, UiState } from '../state/ui';
-import { migrateDock, migrateSizes, PANES, parseDock, parseHomes, parseSizes, type PaneId } from './dock';
+import { fitStrips, migrateDock, migrateSizes, PANES, parseDock, parseHomes, parseSizes, type PaneId } from './dock';
 
 /** Floating window geometry (px). */
 export interface Geo { x: number; y: number; w: number; h: number }
@@ -11,6 +11,18 @@ export interface Geo { x: number; y: number; w: number; h: number }
 export const SPLIT = 5;
 /** The Playlist never gets narrower / lower than this while panels are docked beside / under it. */
 export const PLAYLIST_MIN_W = 320, PLAYLIST_MIN_H = 140;
+
+export type SidebarSide = 'left' | 'right';
+const sidebarSide = (v: unknown) => v === 'left' || v === 'right' ? v : undefined;
+export const sidebarDefaults = { browserSide: 'left', patternsSide: 'browser', pickW: 220, patternsW: 200 } as const;
+
+/** Keep the requested widths across a temporary squeeze. Zero means the sidebar is hidden. */
+export function fitSidebars(row: number, browser: number, patterns: number) {
+  const count = Number(!!browser) + Number(!!patterns);
+  const [b, p] = fitStrips([browser, patterns], [browser ? 160 : 0, patterns ? 160 : 0],
+    row - count * SPLIT, PLAYLIST_MIN_W);
+  return { browser: b, patterns: p, total: b + p + count * SPLIT };
+}
 
 /**
  * F6 / F7 on a docked panel: hidden → show it (and give it the keyboard); shown but the keyboard
@@ -71,7 +83,9 @@ export function parseLayout(raw: string | null): Partial<UiState> {
     // a layout saved with the mixer closed opens with it hidden
     mixMin: v.mixOpen === false || v.mixMin === true ? true : bool(v.mixMin),
     headW: num(v.headW, 120, 600), pickW: num(v.pickW, 140, 800), pickOpen: bool(v.pickOpen), playlistOpen: bool(v.playlistOpen),
-    // 'project' (Patterns and Audio in one tab, before they were split) opens on Patterns
+    browserSide: sidebarSide(v.browserSide), patternsSide: v.patternsSide === 'browser' ? 'browser' : sidebarSide(v.patternsSide),
+    patternsW: num(v.patternsW, 160, 460),
+    // Old standalone Patterns and Audio tabs are now sections in Project.
     browserTab: v.browserTab === 'patterns' || v.browserTab === 'audio' ? 'project' : v.browserTab === 'project' || v.browserTab === 'library' || v.browserTab === 'plugins' ? v.browserTab : undefined,
     browserSec: parseSec(v.browserSec),
     rackFloat: parseGeo(v.rackFloat), rollFloat: parseGeo(v.rollFloat), rollMax: bool(v.rollMax), rollLaneH: num(v.rollLaneH, 60, 2000),

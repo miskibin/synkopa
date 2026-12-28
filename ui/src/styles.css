@@ -4696,6 +4696,11 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
 .projectHeading { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; border: 0; background: transparent; padding: 0; height: 100%; color: var(--fg3); font: inherit; cursor: pointer; }
 .projectHeading:disabled { cursor: default; opacity: 1; }
 .projectHeading:hover { color: var(--fg-hi); }
+.btabs > button.on, .patternSection .projectHeading:enabled, .patternsPanel .projectHeading { cursor: grab; }
+.btabs, .patternSection .projectHeading { touch-action: none; }
+.patternsPanel .patternSection { display: flex; flex-direction: column; min-height: 0; }
+.patternsPanel .bhead { height: 30px; gap: 5px; padding-inline: 8px 4px; }
+.patternsPanel .xbtn { flex: none; }
 .projectAudio:focus { outline: none; }
 .projectAudio:focus-visible { box-shadow: inset 0 0 0 1px var(--sel-ring); }
 .browserGroup .bfilter { gap: 4px; padding-inline: 5px; }
