@@ -48,6 +48,18 @@ fn err(e: impl std::fmt::Display) -> String {
     format!("Stem Fission: {e}")
 }
 
+// Desktop instances and offline CLI jobs share one runtime. Keep the file in place
+// so concurrent installers always lock the same inode, even after a crash.
+fn lock_install(dir: &std::path::Path) -> Result<fs::File, String> {
+    fs::create_dir_all(dir).map_err(err)?;
+    let file = fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join(".install.lock")).map_err(err)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => Err(err("another Synkopa instance is installing a model. Try again when it finishes.")),
+        Err(fs::TryLockError::Error(e)) => Err(err(e)),
+    }
+}
+
 impl Asset {
     fn path(&self) -> PathBuf {
         root().join(self.url.rsplit('/').next().unwrap())
@@ -78,6 +90,7 @@ impl Spec {
 
     pub fn install(&self, cancel: &AtomicBool, progress: impl Fn(u64, u64)) -> Result<(), String> {
         let _slot = wave_stems::separation_slot()?;
+        let _install = lock_install(&root())?;
         if !ready() {
             progress(0, 0);
             setup(cancel)?;
@@ -134,7 +147,6 @@ fn worker() -> Result<Command, String> {
 
 fn setup(cancel: &AtomicBool) -> Result<(), String> {
     let dir = root();
-    fs::create_dir_all(&dir).map_err(err)?;
     let _ = fs::remove_file(dir.join("ready"));
     let tmp = tempfile::tempdir_in(&dir).map_err(err)?;
     let wheel = tmp.path().join("uv.whl");
@@ -214,4 +226,14 @@ fn run(cmd: &mut Command, cancel: &AtomicBool, progress: impl Fn(f64)) -> Result
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+#[test]
+fn concurrent_installs_are_excluded_until_the_guard_drops() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("StemFission-v1");
+    let first = lock_install(&dir).unwrap();
+    assert!(lock_install(&dir).unwrap_err().contains("another Synkopa"));
+    drop(first);
+    lock_install(&dir).unwrap();
 }

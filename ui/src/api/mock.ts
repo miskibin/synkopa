@@ -3477,7 +3477,7 @@ export class MockBackend implements Backend {
       picked.forEach((stem, k) => {
         const meta = model === 'dereverb' && stem === 'vocals' ? { ...STEM_META.vocals, label: 'Dry vocal' } : STEM_META[stem];
         const sname = `${name} – ${meta.label}`, id = this.p.nextId++;
-        const src: MockSource = { id, name: sname, color: meta.color, path: `C:\\Users\\michal\\Music\\${name} - ${meta.label}.wav`, dur: toS - fromS, sr: 44100, ch: 2, peakDb: s.peakDb - 3, seed: hash(sname) };
+        const src: MockSource = { id, name: sname, color: meta.color, path: `C:\\Users\\michal\\Music\\${name} - ${meta.label}.wav`, dur: toS - fromS, sr: model === 'htdemucs' ? 44100 : s.sr, ch: 2, peakDb: s.peakDb - 3, seed: hash(sname) };
         this.srcMeta.set(id, src); this.p.sources.push(strip(src));
         this.recPeaks.set(id, pk.slice(Math.floor(fromS * 100) * 2, Math.ceil(toS * 100) * 2).map((v, i) => v * meta.scale * (stem === 'drums' && (i >> 4) % 3 ? 0.35 : 1)));
         this.p.tracks.splice(at + k, 0, { id: this.p.nextId++, name: sname, color: meta.color, muted: false, solo: false, arm: false, vol: 0.7937, h: tr.h, insert: tr.insert });

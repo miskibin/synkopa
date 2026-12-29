@@ -66,6 +66,7 @@ test('vocal dereverb is opt-in and separate from the mix selection', async ({ ap
   await expect(dialog).toBeHidden();
   expect(await installed()).toEqual(['dereverb']);
   const project = (await engine(app)).project;
+  expect(project.sources.slice(before.sources.length).map(s => s.sr)).toEqual([48000, 48000]);
   expect(project.tracks.slice(1, 3).map(t => t.name)).toEqual(['Lead Vocal – Dry vocal', 'Lead Vocal – Reverb']);
   expect(project.clips.find(c => c.id === clipIds[0])?.muted).toBe(true);
   await app.keyboard.press(MOD + '+z');
