@@ -1144,19 +1144,21 @@ fn choir_short_attack_supports_the_first_syllable() {
 }
 
 #[test]
-fn choir_breath_can_articulate_a_held_vowel() {
-    let patch = presets::by_name("Choir • Solo").unwrap().patch;
-    let mut s = SynthInst::new(54, patch, SR as f32);
-    s.key_down(55, 0.82, Dest::Click);
-    let brightness = |s: &mut SynthInst, breath| {
-        s.set_param(ix::CH_BREATH, breath);
-        let (l, _) = lab::run(s, 0.5, SR as f32);
-        let steady = &l[l.len() / 2..];
-        steady.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>() / steady.iter().map(|x| x * x).sum::<f32>()
-    };
-    let before = brightness(&mut s, 25.);
-    let airy = brightness(&mut s, 100.);
-    let after = brightness(&mut s, 25.);
-    assert!(airy > 2. * before.max(after), "brightness {before}, {airy}, {after}");
-    assert_eq!(s.active_voices(), 1);
+fn choir_breath_automation_preserves_the_sung_tone() {
+    // Reproduce simultaneous breath accents at syllable boundaries.
+    // The difference from the dry take should only be quiet aspiration.
+    for name in ["Choir • Solo", "Choir • Soprano"] {
+        let sing = |breath: f32| {
+            let mut p = presets::by_name(name).unwrap().patch;
+            p[ix::AMP_A] = 38.;
+            p[ix::CH_BREATH] = 0.;
+            let mut s = SynthInst::new(54, p, SR as f32);
+            s.key_down(60, 0.82, Dest::Click);
+            lab::run(&mut s, 0.25, SR as f32);
+            s.set_param(ix::CH_BREATH, breath);
+            lab::run(&mut s, 0.08, SR as f32).0
+        };
+        let residual = residual_db(&sing(100.), &sing(0.));
+        assert!((-70.0..-20.0).contains(&residual), "{name} breath residual {residual} dB");
+    }
 }

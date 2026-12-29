@@ -114,9 +114,6 @@ pub(super) struct Solo {
     slope: f32,
     noise: [Cavity; 3],
     air: f32,
-    turbulence: Cavity,
-    constriction: Pole,
-    friction: f32,
     air_poles: [Pole; 3],
 }
 
@@ -182,7 +179,7 @@ impl Solo {
         let settle = (-((entry_time - 0.17) * 14.).powi(2)).exp() * (1. - mouth);
         let vibr = self.vibrato.sin();
         self.vibrato = (self.vibrato + TAU * seconds * (self.rate + 0.9 * pressure + 0.35 * drift)) % TAU;
-        let depth = (0.18 + 0.82 * ((t - 0.18) * 2.).clamp(0., 1.)) * (1. + 0.46 * pressure + 0.23 * lips) * (1. - 0.6 * movement);
+        let depth = (0.22 + 0.78 * ((t - 0.08) * 3.1).clamp(0., 1.)) * (1. + 0.46 * pressure + 0.23 * lips) * (1. - 0.6 * movement);
         let approach = if self.soprano {
             let entry = 0.55 + 0.6 * back - 1.08 * mouth - 1.7 * front * mouth;
             self.scoop * entry * (-entry_time * 13.).exp() - 34. * entering - 24. * self.release
@@ -192,8 +189,14 @@ impl Solo {
                 - 34. * back * (-((entry_time - 0.31) * 12.).powi(2)).exp()
                 - (122. - 154. * front - 103. * mouth.powi(2)) * self.release
         };
-        let motion = vibr * p[ix::CH_VIB] * 0.245 * depth + 14. * drift + 8. * pressure + 5. * jaw + 4. * focus;
-        let cents = approach * self.weight + motion * if self.soprano { 0.79 } else { 1. };
+        // A brief catch in pitch and pressure as the vocal folds engage.
+        let catch = (-((entry_time - 0.10) * 12.).powi(2)).exp() * (1. - self.weight);
+        let start = (-t * 15.).exp();
+        let rebound = (-((t - 0.145) * 13.).powi(2)).exp();
+        let entry = (1. - self.weight) * (self.scoop * 1.35 * start - (24. + 13. * pressure) * rebound);
+        let pulse = vibr * depth * (p[ix::CH_VIB] * 0.02);
+        let motion = -entry - (0.20 * self.scoop + 25. * jaw) * catch + 27. * pulse + 14. * drift + 8. * pressure + 5. * jaw + 4. * focus;
+        let cents = approach * self.weight + motion * if self.soprano { 0.92 } else { 1. };
         let tune = (cents / 1200.).exp2();
         if self.elapsed == 0 {
             self.tuning = tune;
@@ -209,8 +212,13 @@ impl Solo {
                 - 0.24 * (-entry_time * 2.7).exp() * mouth * (1. - mouth)
                 - 0.22 * (-entry_time * 11.).exp() * (1. - mouth)
         };
-        let support = attack * (1. + 0.139 * pressure + 0.064 * drift + 0.034 * focus - 0.30 * movement + 0.025 * vibr * depth);
-        let effort = (velocity - 0.82) * 0.63 + 0.26 * colour + 0.14 * pressure + 0.080 * focus
+        let bloom = (-((t - 0.23) * 6.).powi(2)).exp();
+        // Vary breath pressure independently of the pitch oscillator.
+        let swell = 0.91 - 0.47 * catch + 0.19 * bloom - 0.15 * start;
+        let support =
+            attack * swell * (1. + 0.20 * pressure + 0.057 * drift + 0.058 * focus - 0.31 * movement + 0.053 * pulse + 0.067 * jaw);
+        let effort = (velocity - 0.82) * 0.63 + 0.26 * colour + 0.18 * pressure + 0.11 * focus + 0.074 * pulse - 0.36 * catch
+            + 0.08 * bloom
             - 0.20 * movement
             - 0.09 * high
             - 0.27 * onset
@@ -218,7 +226,7 @@ impl Solo {
             - 0.52 * self.release;
         // Open the tract as the pitch rises. F1 follows the fundamental
         // when a closed vowel would otherwise put the note above it.
-        let (freq, width, length, tilt, rolloff, fundamental) = if self.soprano {
+        let (mut freq, width, length, tilt, rolloff, fundamental) = if self.soprano {
             let shape = super::interpolate(p[ix::VOWEL_X], p[ix::VOWEL_Y], |i, _| SOPRANO[i]);
             for (f, target) in self.tract.iter_mut().zip(shape) {
                 *f += ease * (target - *f);
@@ -226,30 +234,34 @@ impl Solo {
             let [r1, r2, r3, r4, r5, lift, opening, tilt, emphasis, rise] = self.tract;
             let register = ((f0 - 310.) / 410.).clamp(0., 1.);
             let length = (1. + 0.105 * colour) * (1. + 0.007 * pressure + 0.004 * focus);
-            let first = ((r1 + register * lift + 13. * jaw) * length * (1. - 0.08 * onset - 0.06 * self.release)).max(1.10 * f0);
-            let second = ((r2 + register * opening + 14. * lips) * length).max(first + 150.);
-            let upper = 65. * register + 14. * focus;
+            let first =
+                ((r1 + register * lift + 31. * jaw + 21. * pulse + 9. * focus) * length * (1. - 0.08 * onset - 0.06 * self.release))
+                    .max(1.10 * f0);
+            let second = ((r2 + register * opening + 28. * lips) * length).max(first + 150.);
+            let upper = 65. * register + 30. * focus + 26. * lips;
             let freq = [first, second, (r3 + upper) * length, (r4 + upper) * length, (r5 + upper) * length];
             let fundamental = emphasis + rise * register + 0.18 * pressure + 1.2 * onset + 1.5 * self.release;
-            (freq, [104., 105., 202., 280., 365.], length, tilt, 1.22 * register, fundamental)
+            (freq, [135., 145., 240., 320., 380.], length, tilt, 0.95 * register, fundamental)
         } else {
             let length = (1. + 0.12 * colour + 0.205 * high) * (1. + 0.008 * pressure + 0.006 * focus);
             let first = ((f1 * (0.955 - 0.237 * mouth)
                 + front * mouth * 303.
                 + reg * 24.
                 + high * mouth * 106.
-                + jaw * 16.
+                + jaw * 26.
+                + pulse * 15.
+                + 7. * focus
                 + 33. * covered
                 + back * (43. * settle + 85. * onset))
                 * length
                 * (1. - onset * 0.16 * mouth - 0.12 * entering - 0.12 * self.release))
                 .max(f0 * 1.04);
             let second =
-                ((f2 * 0.897 + back * 36. - front * (187. + 618. * mouth) + lips * 23. - back * 38. * onset) * length).max(first + 155.);
+                ((f2 * 0.897 + back * 36. - front * (187. + 618. * mouth) + lips * 35. - back * 38. * onset) * length).max(first + 155.);
             let third = (f3 * 0.96 + back * (194. - 108. * mouth) - front * (386. - mouth * 110.) + focus * 19. + pressure * 23.) * length;
             let freq = [first, second, third, (2880. + (110. - mouth * 540.) * front) * length, (3580. + 65. * back) * length];
-            let width = [78. + reg * 10., 56. + reg * 10., 190. + 105. * back, 247., 297.];
-            let fundamental = self.weight * (onset * (3.25 - 2.9 * back) + entering * 1.87) + 0.25 * pressure - 1.79 * mouth
+            let width = [103. + reg * 10., 90. + reg * 10., 230. + 105. * back, 247., 297.];
+            let fundamental = self.weight * (onset * (3.25 - 2.9 * back) + entering * 1.87) + 0.25 * pressure + 0.60 - 1.79 * mouth
                 + 1.23 * high
                 + 0.73 * (1. - reg * 1.7).max(0.) * mouth
                 + 1.37 * back
@@ -257,6 +269,12 @@ impl Solo {
                 + (2.6 + 1.7 * mouth) * self.release;
             (freq, width, length, 0., 1.8 * high, fundamental)
         };
+        // Extend the tract at onset, then open into the vowel. Jaw
+        // travel and lip rounding move the first two formants separately.
+        let opening = (1. - self.weight * 0.7) * (-t * 10.).exp();
+        freq[0] = (freq[0] * (1. - (0.32 + jaw * 0.10) * opening) + 32. * rebound * mouth).max(1.03 * f0);
+        freq[1] = (freq[1] + (1550. - freq[1]) * 0.70 * opening).max(freq[0] + 150.);
+        let fundamental = fundamental + 2.25 * opening - 0.40 * rebound + 0.14 * lips - 0.14 * pulse;
         let [first, second, third, _, _] = freq;
         let mut power = 0.;
         let limit = (sr * 0.46).min(8400.);
@@ -276,10 +294,10 @@ impl Solo {
             if i == 0 {
                 mag *= fundamental.exp2();
             }
+            let centre = h / length;
             if !self.soprano {
                 // The broad singer’s formant and the valley below it travel
                 // with vocal tract length, independently of oscillator pitch.
-                let centre = h / length;
                 let peak = 1. / (1. + ((centre - 2360.) / 490.).powi(2));
                 let notch = 1. / (1. + ((centre - 1350.) / 170.).powi(2));
                 // Lip rounding increases the low-mid shoulder. Front vowels
@@ -301,6 +319,16 @@ impl Solo {
                 (x, y) = (x * a - y * b, x * b + y * a);
             }
             let norm = x * x + y * y;
+            // Reduce the narrow middle peak and recover voiced upper
+            // harmonics lost in the cascade, without boosting aspiration.
+            let edge = ((centre - 2500.) / 2200.).clamp(0., 1.);
+            let presence = (centre - 2150.) / 800.;
+            mag *= (1. + 7. * edge * edge) / (1. + 0.55 / (1. + presence * presence));
+            if self.soprano && i > 0 {
+                // In the upper register the fundamental can monopolize a
+                // closed vowel. Keep some upper harmonics in the radiated sound.
+                mag *= 1. + (0.9 - 0.55 * mouth) * high;
+            }
             mag /= norm;
             *pair = (x * mag, -y * mag);
             power += mag * mag * norm;
@@ -309,25 +337,20 @@ impl Solo {
         // the harmonics first as the folds disengage.
         let closure = 1. - (-(entry_time * (29. - 14. * mouth)).powi(2)).exp();
         let level = if self.soprano { 0.219 } else { 0.205 };
-        // At the top of Breath, turbulent airflow through a narrow
-        // opening progressively replaces voicing. A short automation
-        // gesture can articulate a syllable without restarting the pitch.
-        let breath = p[ix::CH_BREATH] * 0.01;
-        let friction = ((breath - 0.5).max(0.) * 2.).powi(2);
-        let gain = (1. - 0.84 * friction) * level * support * closure * (1. - 0.32 * self.release.powi(2)) / (power + 0.015).sqrt();
+        let gain = level * support * closure * (1. - 0.32 * self.release.powi(2)) / (power + 0.015).sqrt();
         for (a, (x, y)) in self.harmonics.iter_mut().zip(target) {
             a.dx = (gain * x - a.x) / INTERVAL as f32;
             a.dy = (gain * y - a.y) / INTERVAL as f32;
         }
         self.instability =
-            (0.031 + 0.24 * entering + 0.24 * onset + 0.29 * self.release + 0.062 * movement) * if self.soprano { 0.49 } else { 1. };
+            (0.037 + 0.24 * entering + 0.24 * onset + 0.29 * self.release + 0.062 * movement) * if self.soprano { 0.65 } else { 1. };
         self.air_poles = [(first, 195.), (second, 240.), (third, 465.)].map(|(f, w)| Pole::new(f, w, sr));
-        let scale = (sr / 48000.).sqrt();
-        self.constriction = Pole::new((4750. + 1450. * front - 1250. * back) * length, 3200., sr);
-        self.friction = 0.10 * friction * scale;
-        self.air = breath
-            * (0.0034 + 0.046 * (1. - closure) + 0.007 * onset + 0.002 * entering + 0.012 * self.release + 0.004 * movement)
-            * scale
+        // Breath stays in the vowel resonances, even at 100%. A separate
+        // broadband burst on each attack builds up quickly in unison.
+        self.air = p[ix::CH_BREATH]
+            * 0.01
+            * (0.0034 + 0.024 * (1. - closure) + 0.005 * onset + 0.002 * entering + 0.006 * self.release + 0.004 * movement)
+            * (sr / 48000.).sqrt()
             * (0.82 + ring)
             * if self.soprano { 0.52 } else { 1. };
     }
@@ -361,9 +384,7 @@ impl Solo {
             for (pole, res) in self.air_poles.iter().zip(&mut self.noise) {
                 pole.tick(res, air);
             }
-            self.constriction.tick(&mut self.turbulence, noise);
-            let sample = self.friction * self.turbulence.band
-                + voiced * (1. + self.shimmer * (0.21 + 3.4 * self.instability))
+            let sample = voiced * (1. + self.shimmer * (0.29 + 2.8 * self.instability))
                 + self.air * (self.noise[0].band + 0.67 * self.noise[1].band + 1.46 * self.noise[2].band);
             // Soft knee for extreme colour/velocity combinations.
             let excess = (sample.abs() - 0.50).max(0.);
