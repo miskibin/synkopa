@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Install Synkopa, program a beat, add a melody, and export a mix.">
-  <title>First song · Synkopa Docs</title>
+  <meta name="description" content="Beginner DAW tutorial: install Synkopa, program a drum beat, add a melody and export your first mix.">
+  <title>How to make your first beat and song · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -89,10 +89,10 @@
       <article class="prose">
         <section id="guided">
           <h2>New to making music? Take the guided start</h2>
-          <p>The first time you start Synkopa, it opens <strong>Make your first beat</strong>: a simplified screen that takes you from nothing to an exported MP3 in four steps, on the real Channel Rack, Piano roll and Playlist. The strip above the editor shows one task at a time and updates as you edit. Open <strong>Lesson steps</strong> for the full checklist. Open it again any time from <strong>Help → Guided start…</strong>.</p>
+          <p>The first time you start Synkopa, it opens <strong>Make your first beat</strong>: a simplified screen that takes you from nothing to an exported MP3 in four steps, on the real Channel Rack, Piano roll and Playlist. The strip above the editor shows one task at a time. Open <strong>Lesson steps</strong> for the full checklist. Open it again any time from <strong>Help → Guided start…</strong>.</p>
           <ol>
             <li>Pick a style: <strong>Trap</strong> or <strong>Lo-Fi</strong>.<span class="result">A new project opens with that style's drum kit and instruments, its tempo and key, and a looping snare and hi-hat backing (two bars for Trap, one for Lo-Fi).</span></li>
-            <li><strong>1. Drums</strong>: click the numbered squares row by row (click to light, right-click to clear, drag to paint), and listen as the loop changes. Press <kbd>Space</kbd> to stop or restart it.<span class="result">Only the row you are on is outlined, so one thing at a time. <strong>Fill the beat for me</strong> adds the missing drums and keeps your hits.</span></li>
+            <li><strong>1. Drums</strong>: click the numbered squares row by row (click to light, right-click to clear, drag to paint), and listen as the loop changes. Press <kbd>Space</kbd> to stop or restart it.<span class="result"><strong>Fill the beat for me</strong> adds the missing drums and keeps your hits.</span></li>
             <li>In Trap, the beat's last row is the <strong>808</strong>, the bass: put a hit under every kick. The 808 sample sits on the key's root (Trap is in C minor), so plain steps already play the right note. The fill leaves this row to you.</li>
             <li><strong>2. Melody</strong>: the backing chords come in (and Lo-Fi's bass), and the Piano roll opens on the melody instrument. Open <strong>Lesson steps</strong> to see which instruments were added. The melody is yours: there is no fill for it. Draw at least four notes on at least three different pitches. While the guide is open the melody is kept simple: every note snaps to the song's key (the shaded rows) and stays inside the four-bar loop, so a note drawn past the end comes back in. Both limits end when you leave for the full studio. The blue rows are the key's root note: a tune that starts and ends there sounds finished.</li>
             <li><strong>3. Song</strong>: the loop stops looping. In the Playlist, each row is one part (Drums, Chords, Melody, plus Bass in Lo-Fi); make the song at least 8 bars long and leave the drums out somewhere, for an intro or a break. <strong>Arrange it for me</strong> builds a 14-bar song.</li>
@@ -102,15 +102,15 @@
         </section>
         <section id="sketch">
           <h2>The fast way: start from a sketch</h2>
-          <p>Not ready to program a beat yourself? The <strong>Song Starter</strong> writes the first arrangement for you: pick a genre, and Synkopa composes the lanes that genre calls for — drums on the genre's own kit, a bass, chords and a melody — as regular, fully editable patterns. Nothing is baked audio. The genres live in the New project dialog next to the empty project and your saved templates.</p>
+          <p>The <strong>Song Starter</strong> writes the first arrangement for you: pick a genre, and Synkopa composes drums, bass, chords and a melody as fully editable patterns.</p>
           <ol>
             <li>Choose <strong>File → New from template…</strong> .</li>
-            <li>Pick a genre under <strong>Factory templates</strong> — Trap or Lo-Fi. Each card names its tempo and key, so you know what you get.</li>
-            <li>Optional: tick <strong>Generate variation</strong> to create with a fresh seed — a new take of the same genre. Without it, the same genre always opens the same sketch.</li>
-            <li>Click <strong>Create project</strong>.<span class="result">Synkopa starts a fresh project and fills it: one pattern per lane on playlist tracks — two passes, so it already plays as a loop — with the tempo and key set and a mixer strip per lane (the kit's drums on inserts 1–4, then the melodic lanes on their own inserts). The playlist rows are named after the lanes, and each genre brings its own drum kit: Trap's tight kick, clean snare with a warm clap, hat rolls and an 808 in the beat, and Lo-Fi's tape-worn drums with swing. The rack sorts the channels into the <strong>Drums</strong> and <strong>Instruments</strong> filter groups.</span></li>
+            <li>Pick a genre under <strong>Factory templates</strong> — Trap or Lo-Fi. Each card names its tempo and key.</li>
+            <li>Optional: tick <strong>Generate variation</strong> to create with a fresh seed — a new take of the same genre.</li>
+            <li>Click <strong>Create project</strong>.<span class="result">A new project opens with one pattern and mixer strip per part, two passes long, with the tempo and key set.</span></li>
             <li>Press <kbd>Space</kbd>.<span class="result">It plays. Now edit anything: right-click a clip → <strong>Edit pattern…</strong> opens its pattern in the Channel Rack, and from there the melody's channel opens in the Piano roll. Drag the clips to rearrange, swap the chords' instrument, add effects.</span></li>
           </ol>
-          <div class="note"><p>The genres are starting points, not presets that lock anything: every note stays editable in the piano roll, the instruments are the standard library's own one-shots and the built-in synths, and <kbd>Ctrl+Z</kbd> takes the whole sketch back at once.</p></div>
+          <div class="note"><p><kbd>Ctrl+Z</kbd> takes the whole sketch back at once.</p></div>
         </section>
         <section>
           <h2 id="install">1. Check that you hear sound</h2>
@@ -126,13 +126,13 @@
 
         <section>
           <h2 id="drums">2. Program one bar of drums</h2>
-          <p>Drums are written in the <strong>Channel Rack</strong>. Each row is one sound (a <dfn>channel</dfn>), and its 16 buttons are the 16 sixteenth notes of one bar. A lit button plays the sound at that moment.</p>
+          <p>Drums are written in the <strong>Channel Rack</strong>. Each row is one sound (a <dfn>channel</dfn>), and its 16 buttons are the sixteenth notes of one bar.</p>
           <ol>
             <li>Choose <strong>File → New project</strong>.<span class="result">The Channel Rack shows four drum sounds: Kick, Clap, Hat and Snare. If it is hidden, press <kbd>F6</kbd>.</span></li>
             <li>On the <strong>Kick</strong> row, click steps 1, 5, 9 and 13: one kick on every beat.</li>
             <li>On the <strong>Clap</strong> row, click steps 5 and 13: a clap on beats 2 and 4.</li>
             <li>On the <strong>Hat</strong> row, click every odd step (1, 3, 5 … 15).</li>
-            <li>Make sure <strong>PAT</strong> is lit in the toolbar, then press <kbd>Space</kbd>.<span class="result">The bar loops. Keep it playing while you change steps.</span></li>
+            <li>Make sure <strong>PAT</strong> is lit in the toolbar, then press <kbd>Space</kbd>.<span class="result">The bar loops. Keep it playing while you change steps. <kbd>Space</kbd> stops; <kbd>Ctrl</kbd> + <kbd>Space</kbd> pauses.</span></li>
           </ol>
           <p>Clicked a wrong step? Right-click it to clear it.</p>
           <figure class="annotated-shot">
@@ -166,7 +166,7 @@
           <h2 id="melody">3. Add a melody</h2>
           <p>Melodies need pitch, so they are written in the <strong>Piano roll</strong>: keys run from bottom to top, time runs from left to right. First add an instrument to play them.</p>
           <ol>
-            <li>Below the channels in the Channel Rack, click <strong>+ Channel</strong> and choose <strong>Synthesizer → Empty synth</strong>.<span class="result">A new row named <strong>Synth</strong> appears under the drums.</span></li>
+            <li>Below the channels in the Channel Rack, click <strong>+ Channel</strong> and choose <strong>Synthesizer → Empty synth</strong>.<span class="result">A new row named <strong>Synth</strong> appears under the drums.</span> To search every instrument, preset and plugin instead, press <kbd>Shift</kbd> + <kbd>F6</kbd>.</li>
             <li>Right-click the name <strong>Synth</strong> and choose <strong>Piano roll</strong>.</li>
             <li>Click in the grid to place a note. Place two or three notes within the first bar.</li>
             <li>To lengthen a note, drag its right edge. To change its pitch, drag it up or down.</li>

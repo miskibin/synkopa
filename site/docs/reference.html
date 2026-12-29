@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Synkopa keyboard shortcuts by window, a glossary of music-production terms, fixes for common problems and where to get help.">
-  <title>Shortcuts &amp; help · Synkopa Docs</title>
+  <meta name="description" content="Synkopa keyboard shortcuts by window, music production terms, fixes for common problems and where to get help.">
+  <title>Keyboard shortcuts, glossary and troubleshooting · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -90,16 +90,15 @@
           <h2 id="shortcuts">Keyboard shortcuts</h2>
           <p>Most keys match FL Studio. On macOS, use <kbd>⌘</kbd> wherever this page says <kbd>Ctrl</kbd>. Press <kbd>?</kbd> in the app for the complete list.</p>
           <p>A key a window uses for itself wins while that window has the keyboard: <kbd>Ctrl</kbd> + <kbd>L</kbd> makes notes legato in the Piano roll but routes channels elsewhere. Click a window to give it the keyboard.</p>
-          <p>On Windows and macOS, Synkopa handles typing piano keys when enabled, plus <kbd>Space</kbd>, <kbd>Ctrl</kbd> + <kbd>T</kbd> / <kbd>H</kbd> / <kbd>S</kbd>, <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd> (an automation clip for the control tweaked last) and <kbd>F5</kbd>–<kbd>F7</kbd>, <kbd>F9</kbd> in a plugin's own window. Other keys go to the plugin. Use the keyboard button in the header to send all keys to the plugin. The gear in the vendor editor's header flips back to Synkopa's settings window for the channel; beside its keyboard button sit the window's small <strong>PAN</strong> and <strong>VOL</strong> knobs and — on a Music Box or a plugin's settings window (Synkopa's own window for the channel, not the vendor's editor) — <strong>ROOT</strong>, which sets the channel's root note. On Linux, the focused plugin window receives all keys. <a href="instruments.html#plugin-window-keys">Plugin window keyboard details</a>.</p>
+          <p>In a plugin's own window some keys still go to Synkopa: see <a href="instruments.html#plugin-window-keys">plugin window keys</a>.</p>
 
           <h3 id="remap">Change a shortcut</h3>
-          <p>Keys you press every session can move to the ones your hands expect: play and record, undo, copy and paste, save, and the window keys.</p>
           <ol>
             <li>Open <strong>File → Settings… → Keyboard</strong>.</li>
             <li>Click the key next to the command, for example <strong>Play / stop</strong>, then press the new key.<span class="result">The row shows the new key and is marked <strong>changed</strong>. The menus show it too.</span></li>
           </ol>
-          <p><kbd>Esc</kbd> cancels. <kbd>Backspace</kbd> leaves the command without a key. If another command had the key, it moves, and the line under the table names the command that has no key now. Keys Synkopa keeps for itself (<kbd>Esc</kbd>, <kbd>Tab</kbd>, <kbd>Enter</kbd>, the arrows, the Playlist's tool letters, <kbd>Ctrl</kbd> + <kbd>F</kbd> and the number pad) are refused, and the line says so. Once a command has moved, its old key does nothing. <strong>Default</strong> on a row, or <strong>Reset all shortcuts</strong>, brings the keys back. Your keys are kept on this computer across restarts. The Piano roll and the Channel Rack keep their own keys while they have the keyboard. The tables below list the default keys.</p>
-          <p>A letter follows your keyboard layout: on a German keyboard, <kbd>Ctrl</kbd> + <kbd>Z</kbd> is the key labelled Z. A command's second key goes with it: when <strong>Redo</strong> moves, <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> stops redoing too, and when <strong>Delete</strong> moves, so does <kbd>Backspace</kbd>. In a plugin's own window, a moved <strong>Play / stop</strong>, <strong>Save</strong>, typing keyboard or window key works on its new key, and the old key goes to the plugin. While the typing keyboard is on, its note keys keep playing notes. <strong>Help</strong> (<kbd>?</kbd>) lists the keys as they are now.</p>
+          <p><kbd>Esc</kbd> cancels. <kbd>Backspace</kbd> leaves the command without a key. A key taken from another command moves, and the line under the table names it. Keys Synkopa keeps for itself (<kbd>Esc</kbd>, <kbd>Tab</kbd>, <kbd>Enter</kbd>, the arrows, the Playlist's tool letters, <kbd>Ctrl</kbd> + <kbd>F</kbd> and the number pad) are refused. <strong>Default</strong> on a row, or <strong>Reset all shortcuts</strong>, restores them. The Piano roll and the Channel Rack keep their own keys while they have the keyboard. The tables below list the default keys.</p>
+          <p>A letter follows your keyboard layout: on a German keyboard, <kbd>Ctrl</kbd> + <kbd>Z</kbd> is the key labelled Z. A command's second key moves with it (<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd> for redo, <kbd>Backspace</kbd> for delete).</p>
 
           <h3 id="keys-everywhere">Everywhere</h3>
           <div class="table"><table>
@@ -138,7 +137,7 @@
               <tr><td>Deselect, then close the window you are working in (the Playlist too)</td><td><kbd>Esc</kbd></td></tr>
             </tbody>
           </table></div>
-          <p>While <kbd>Ctrl</kbd> + <kbd>T</kbd> is on, the bottom letter row (<kbd>Z</kbd> <kbd>S</kbd> <kbd>X</kbd> <kbd>D</kbd> <kbd>C</kbd>…) plays from C4 and the top row (<kbd>Q</kbd> <kbd>2</kbd> <kbd>W</kbd> <kbd>3</kbd> <kbd>E</kbd>…) an octave higher. <kbd>Page Up</kbd> and <kbd>Page Down</kbd> change the octave. Those keys play notes instead of their shortcuts until you press <kbd>Ctrl</kbd> + <kbd>T</kbd> again. Synkopa remembers whether it was on and its octave the next time it starts.</p>
+          <p>While <kbd>Ctrl</kbd> + <kbd>T</kbd> is on, the bottom letter row (<kbd>Z</kbd> <kbd>S</kbd> <kbd>X</kbd> <kbd>D</kbd> <kbd>C</kbd>…) plays from C4 and the top row (<kbd>Q</kbd> <kbd>2</kbd> <kbd>W</kbd> <kbd>3</kbd> <kbd>E</kbd>…) an octave higher. <kbd>Page Up</kbd> and <kbd>Page Down</kbd> change the octave. Those keys play notes instead of their shortcuts until you press <kbd>Ctrl</kbd> + <kbd>T</kbd> again.</p>
 
           <h3 id="keys-playlist">Playlist</h3>
           <div class="table"><table>
@@ -164,6 +163,7 @@
               <tr><td>Select one clip of a group</td><td><kbd>Ctrl</kbd> + click it</td></tr>
               <tr><td>Group a track with the tracks above / fold a group</td><td>Track menu: <strong>Group with above track</strong> / click the arrow on the group's first track</td></tr>
               <tr><td>Open a pattern clip / an audio clip</td><td>Double-click it</td></tr>
+              <tr><td>Open a pattern clip in the Channel Rack when double-click opens the Piano roll</td><td><kbd>Alt</kbd> + double-click</td></tr>
               <tr><td>Set where playback starts</td><td>Click the ruler</td></tr>
               <tr><td>Draw a loop / remove it</td><td>Drag on the ruler / double-click the ruler</td></tr>
               <tr><td>Zoom in or out at the pointer</td><td><kbd>Page Up</kbd> / <kbd>Page Down</kbd>, or <kbd>Ctrl</kbd> + wheel</td></tr>
@@ -182,6 +182,7 @@
               <tr><td>Paint or clear many steps</td><td>Drag / right-drag over them</td></tr>
               <tr><td>Hear one channel</td><td><kbd>Ctrl</kbd> + click its name</td></tr>
               <tr><td>Channel menu (Piano roll, fill, rename…)</td><td>Right-click the channel</td></tr>
+              <tr><td>Cut the selected channel's notes</td><td><kbd>Ctrl</kbd> + <kbd>X</kbd></td></tr>
               <tr><td>Turn a channel off or on / solo it (repeat to release solo)</td><td>Click its light / right-click or <kbd>Ctrl</kbd> + click it</td></tr>
               <tr><td>Give the channel its own mixer insert</td><td>Double-click the insert box</td></tr>
               <tr><td>Route the channel to another mixer insert</td><td>Drag the insert box up or down, or turn the mouse wheel over it (up: a higher insert number; the Mixer follows)</td></tr>
@@ -220,6 +221,8 @@
               <tr><td>Harmonize the melody (Tools → Harmonize…)</td><td><kbd>Alt</kbd> + <kbd>H</kbd></td></tr>
               <tr><td>Move the selection to a new pattern</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd></td></tr>
               <tr><td>Delete the selected notes</td><td><kbd>Delete</kbd></td></tr>
+              <tr><td>Place a note outside the key while <strong>Lock to scale</strong> or <strong>Fold to scale</strong> is on</td><td>Hold <kbd>Alt</kbd></td></tr>
+              <tr><td>Type notes on the Score view, on or off</td><td><kbd>N</kbd>, then <kbd>A</kbd>–<kbd>G</kbd> for notes, <kbd>0</kbd> for a rest and the arrows to move the caret</td></tr>
             </tbody>
           </table></div>
           <p>With nothing selected, quantize, chop, glue, legato, duplicate and the arrow keys act on every note of the channel. Delete only removes a selection.</p>
@@ -254,12 +257,12 @@
               <tr><td>Load a Browser sample into the open Sampler, else the selected Sampler channel (keeps its settings)</td><td>Middle-click the sample, or right-click it → <strong>Send to selected sampler</strong></td></tr>
             </tbody>
           </table></div>
+          <p id="browser-search">The Browser has one search box for all its tabs: see <a href="basics.html#browser">Search the Browser</a>.</p>
           <p>If letter keys play notes instead of running shortcuts, turn off <strong>View → Computer keyboard as piano</strong>. If your laptop's function keys control volume or brightness, hold its <kbd>Fn</kbd> key, or open the windows from the <strong>View</strong> menu.</p>
         </section>
 
         <section>
           <h2 id="glossary">Glossary</h2>
-          <p>The words you meet in Synkopa and in this guide, in plain language.</p>
           <dl class="terms">
             <dt id="term-automation">Automation</dt>
             <dd>A curve on the Playlist that moves a control by itself while the song plays, such as a filter opening over eight bars. See <a href="automation.html">Automate controls</a>.</dd>
@@ -349,6 +352,7 @@
           <ol>
             <li>In <strong>File → Settings… → Audio</strong>, choose your device under <strong>Input</strong>.</li>
             <li>Check that the interface is connected and that your operating system allows Synkopa to use the microphone.</li>
+            <li id="mac-microphone">On a Mac, turn Synkopa on in <strong>System Settings → Privacy &amp; Security → Microphone</strong>, then tick <strong>Audio</strong> again in the Record button's right-click menu (<a href="record.html#input">details</a>).</li>
             <li>Right-click the Record button and make sure <strong>Audio</strong> is on.</li>
             <li>Make sure <strong>Record</strong> is red. If it is off, press <kbd>R</kbd>, then speak or play.<span class="result">The <strong>IN</strong> meter moves.</span></li>
             <li>If the sound is on one side or from the wrong socket, set <strong>Input channel</strong> in Settings to the socket your microphone is plugged into.</li>
@@ -358,39 +362,38 @@
 
         <section>
           <h2 id="third-party-plugins">A plugin does not show up</h2>
-          <p>Synkopa hosts VST3 and CLAP instruments and effects on Windows, macOS and Linux, and LV2 effects on Linux. On a Mac, install the Apple Silicon or Universal version of the plugin. Its own editor opens in a window under Synkopa’s header, as on Windows and Linux. Intel-only plugins require an update from the vendor. AU plugins are not supported.</p>
+          <p>Synkopa hosts VST3 and CLAP instruments and effects, and LV2 effects on Linux. On a Mac, install the Apple Silicon or Universal version; Intel-only and AU plugins do not work.</p>
           <ol>
             <li>Install the plugin into a standard folder: <code>C:\Program Files\Common Files\VST3</code> or <code>C:\Program Files\Common Files\CLAP</code> on Windows, <code>/Library/Audio/Plug-Ins/VST3</code>, <code>~/Library/Audio/Plug-Ins/VST3</code>, <code>/Library/Audio/Plug-Ins/CLAP</code> or <code>~/Library/Audio/Plug-Ins/CLAP</code> on macOS, or <code>~/.vst3</code>, <code>/usr/lib/vst3</code>, <code>~/.clap</code>, <code>/usr/lib/clap</code> or <code>/usr/local/lib/clap</code> on Linux (<code>CLAP_PATH</code> is also scanned).</li>
             <li>Rescan. For an instrument: in the Channel Rack, <strong>+ Channel → Rescan plugins</strong> (at the end of the plugin instruments). For an effect: select an insert, click <strong>Add effect…</strong> (<kbd>Shift</kbd> + <kbd>F9</kbd>), scroll to <strong>Plugins</strong> and click <strong>Rescan</strong>.<span class="result">The plugin appears in the list. If it shows a reason it cannot run, that reason applies to this plugin.</span></li>
           </ol>
           <p>To add a folder outside the standard ones, open <strong>File → Settings… → Plugins → VST3 search folders → Add folder…</strong>. On Linux, “LV2 is unavailable” means the <code>lilv</code> library is missing: install <code>liblilv-0-0</code> (Debian, Ubuntu), <code>lilv-libs</code> (Fedora) or <code>lilv</code> (Arch) and restart Synkopa.</p>
           <h3>A plugin says it is not loaded</h3>
-          <p>Synkopa tests each new plugin in a separate process first. If the test crashes, the plugin is not loaded: an effect lets the sound pass through unchanged, an instrument stays silent, and its settings stay in the project. Update the plugin, choose <strong>Run in a separate process</strong> (below), or choose <strong>Load anyway</strong> to load it inside Synkopa from now on. If Synkopa closed while a plugin was loaded, the next start lists the loaded plugins. When Synkopa can tell which plugin the crash happened in, that plugin comes first, marked <strong>crashed</strong> (or <strong>likely cause</strong> when the crash only passed through it), with the error and the plugin's thread; <strong>Separate process</strong> runs one in a process of its own from then on, and <strong>Block</strong> keeps one out of future scans. A plugin you loaded anyway that was loaded during that crash is not loaded again, so the project (also when it reopens at start) opens without it instead of crashing once more; choose <strong>Load anyway</strong> again to retry it.</p>
-          <p>If Synkopa closes while it is opening a project (at start, or from <strong>File → Open</strong>), the next start does not open that project again. Instead it asks what to do: <strong>Open without plugins</strong> opens the project with every plugin unloaded — each plugin slot says why and offers <strong>Load anyway</strong>, so you can load them one at a time, find the one that crashes, remove or replace it, and save. <strong>Open with plugins</strong> tries again as before; <strong>Not now</strong> starts with an empty project (the project stays in <strong>File → Open recent</strong>). Until you open it and save it again, Synkopa does not reopen that project by itself at start. You can add a fresh instance of the same plugin while its saved instances stay unloaded. Each saved slot has its own Load anyway action.</p>
-          <p>When Synkopa can tell which plugin crashed it, the same dialog names that plugin in its title (<em>Analog Lab V likely crashed Synkopa</em>) and gives it one choice: <strong>Separate process</strong> (selected for you), <strong>Keep as is</strong>, or <strong>Block</strong>, which keeps it out of future scans until you remove it from the block list. The other plugins that were loaded at the time are listed under <strong>Other loaded plugins</strong>, each set to Keep as is. Block hides the plugin from the plugin list, but a project that already uses it still loads it, so open such a project without plugins. Nothing changes until you answer: with the crashing plugin moved to a separate process, <strong>Open</strong> <em>project name</em> applies your choices and opens the project with its plugins; otherwise <strong>Open without plugins</strong> is the main button. A plugin is listed once however many slots it was loaded in. <strong>Not now</strong> or <kbd>Esc</kbd> changes nothing. After a crash that did not happen while opening a project, <strong>Apply</strong> saves the choices. To help get the crash fixed, <strong>Copy crash report</strong> copies a short report (how and where Synkopa crashed, the modules on the crashing thread, the plugins that were loaded with their file size and date, the project's file name and your Synkopa version and system; your home folder is written as <code>~</code>), and <strong>Report on GitHub</strong> opens a new issue with that report filled in, for you to describe what you were doing and submit. The report is also copied, in case it is too long for the link.</p>
+          <p>Synkopa tests each new plugin first. If the test crashes, the plugin is not loaded (an effect passes the sound through, an instrument is silent) and its settings stay in the project. Update it, choose <strong>Run in a separate process</strong> (below) or <strong>Load anyway</strong>.</p>
+          <h3>After a plugin crash</h3>
+          <p>On the next start Synkopa lists the plugins that were loaded and marks the likely culprit. Choose <strong>Separate process</strong>, <strong>Keep as is</strong> or <strong>Block</strong> (keeps it out of future scans until you remove it from the block list; a project that already uses it still loads it). If the crash happened while a project was opening, it is not reopened by itself: choose <strong>Open without plugins</strong>, then <strong>Load anyway</strong> on one slot at a time to find the broken one, or <strong>Open with plugins</strong> to try again. <strong>Copy crash report</strong> or <strong>Report on GitHub</strong> helps get it fixed.</p>
           <h3 id="separate-process">Run a plugin in a separate process</h3>
-          <p>A plugin that crashes inside Synkopa closes Synkopa. In a separate process, a crash or hang stops only that plugin: playback, the other plugins and your unsaved work carry on. Open the plugin's window in Synkopa (click its slot in the mixer, or its channel in the Channel Rack) and turn on <strong>Separate process</strong>. The choice is for this plugin on this computer, in every project; every slot with it reloads at once and keeps its settings. Turn the button off to load it inside Synkopa again.</p>
-          <p>If its process stops, the slot goes silent and says why (in the mixer: <em>stopped · reload in its window</em>). Click <strong>Reload</strong> in the plugin's window to start it again with the settings it had. An export or bounce during which the plugin's process stops fails with that reason instead of writing a file with silence in it.</p>
-          <p>Its own window opens as before, from its slot or channel, with Synkopa's header on top (the gear, pin, keyboard button, <strong>PAN</strong> and <strong>VOL</strong> all work); it runs in the plugin's process, so it goes away if that process stops, and <strong>Reload</strong> brings the plugin back. Switching <strong>Separate process</strong> on or off closes the window of the instance it replaces: open it again. On Windows and macOS an unpinned window there can go behind Synkopa's window when you click Synkopa; pin it (the pin in its header) to keep it on top.</p>
+          <p>In a separate process, a crash or hang stops only that plugin instead of closing Synkopa. Open the plugin's window (click its mixer slot, or its channel in the Channel Rack) and turn on <strong>Separate process</strong>. It applies to this plugin in every project on this computer. It costs a little CPU and adds no latency.</p>
+          <p>If its process stops, the slot goes silent: click <strong>Reload</strong> in the plugin's window. An export or bounce during which it stops fails instead of writing silence.</p>
+          <p>Switching <strong>Separate process</strong> closes the plugin's window; open it again. On Windows and macOS, pin an unpinned window to keep it in front of Synkopa.</p>
           <p>A VST3 or CLAP effect with a sidechain input can listen to another insert: see <a href="mix.html#sidechain-plugin">Sidechain into a plugin</a>. This works in a separate process too.</p>
-          <p>What it costs: a little CPU per plugin for the hand-over, no added latency. From the command line: <code>synkopa plugin-isolate --fx ID</code>, <code>synkopa plugin-in-process --fx ID</code> and <code>synkopa plugin-reload --fx ID</code>.</p>
+          
           <h3 id="one-core">Keep an instrument on one core</h3>
-          <p>Synkopa spreads heavy plugin instruments over several processor cores, so a song with many of them plays without dropouts. A single instrument still runs on one core at a time: if one plugin alone is too heavy, raise the audio buffer or its own quality setting instead. A few plugins do not cope with running beside others. If one crackles or crashes only when several instruments play, open its channel’s parameter view and turn on <strong>One core</strong>. It takes effect at once, for this plugin on this computer, in every project. From the command line: <code>synkopa plugin-one-core --fx ID</code> and <code>synkopa plugin-multi-core --fx ID</code>.</p>
+          <p>Heavy plugin instruments are spread over processor cores. If one crackles or crashes only when several instruments play, turn on <strong>One core</strong> in its channel's parameter view. It applies to this plugin in every project on this computer. If one instrument alone is too heavy, raise the audio buffer or lower its quality setting instead.</p>
           <h3 id="plugin-check">Check a plugin before you rely on it</h3>
-          <p>The <a href="https://miskibin.github.io/awesome-free-vst/">awesome-free-vst catalog</a> lists free VST3 plugins that were installed and run in Synkopa’s plugin host on Windows and Linux. It shows the result of each check and a screenshot of the plugin’s editor. To check a plugin yourself, build Synkopa from source and run <code>cargo run --release -p wave-plugin-check -- path\to\Plugin.vst3</code>. The checker loads the plugin in a separate process and reports each stage: scan, load, audio, other sample rates and block sizes, saving and restoring its settings, its editor, and unloading. A crash or a hang is reported with the stage it happened in. Add <code>--screenshot editor.png</code> to save a picture of the editor window, or <code>--json report.json</code> to save the report.</p>
+          <p>The <a href="https://miskibin.github.io/awesome-free-vst/">awesome-free-vst catalog</a> lists free VST3 plugins that were installed and run in Synkopa’s plugin host on Windows and Linux. It shows the result of each check and a screenshot of the plugin's editor.</p>
         </section>
 
         <section>
           <h2 id="find-command">Find a command or ask for help</h2>
-          <p>You do not need to remember where every command lives.</p>
           <ol>
             <li>Press <kbd>Ctrl</kbd> + <kbd>K</kbd> (<strong>Help → Find a command</strong>).</li>
             <li>Type what you want to do, such as <em>export</em>, <em>mixer</em> or <em>reset window layout</em>.<span class="result">Matching commands appear with their shortcuts.</span></li>
             <li>Pick one and press <kbd>Enter</kbd> to run it.</li>
           </ol>
           <p><strong>Help → User guide</strong> opens this documentation in your default browser.</p>
-          <p>If you type a question rather than a command, the list offers <strong>Ask ChatGPT</strong> with your question. It opens ChatGPT in your browser with the question, your Synkopa version and the windows you have open, and asks ChatGPT to consult this user guide before answering. <kbd>F1</kbd>, the <strong>Ask ChatGPT</strong> button next to the menus and <strong>Help → Ask ChatGPT</strong> start a general Synkopa help chat. To hide the button, turn off <strong>File → Settings… → Ask ChatGPT button</strong>; <kbd>F1</kbd> and the Help menu still work. If the question is long, Synkopa copies it instead: paste it into the chat.</p>
-          <p><strong>Help → About Synkopa</strong> shows the version you are running, the date it was released, your system and the licence (GNU AGPL-3.0). From there, <strong>User guide</strong> opens this documentation, <strong>Release notes</strong> opens the GitHub release of your version, <strong>Source code</strong> opens the Synkopa repository on GitHub, and <strong>Copy version info</strong> copies the version, release date and system as plain text for a bug report. A development build that is not in the changelog shows no release date.</p>
+          <p>If you type a question rather than a command, the list offers <strong>Ask ChatGPT</strong>: it opens ChatGPT with your question, Synkopa version and open windows. <kbd>F1</kbd>, the <strong>Ask ChatGPT</strong> button and <strong>Help → Ask ChatGPT</strong> start a general help chat; hide the button under <strong>File → Settings… → Ask ChatGPT button</strong>. A long question is copied instead: paste it into the chat.</p>
+          <p><strong>Help → About Synkopa</strong> shows your version and licence (GNU AGPL-3.0); <strong>Copy version info</strong> copies it for a bug report.</p>
           <p>Elsewhere in Synkopa, the status line under the menus explains the control under the mouse and reports what just happened.</p>
         </section>
 
@@ -417,7 +420,6 @@
             <li>To follow up yourself, <a href="https://github.com/miskibin/synkopa/issues">browse the issues on GitHub</a>.</li>
             <li>Ask other users on <a href="https://discord.gg/zHMjE3fCY">Discord</a> (<strong>Help → Join the Discord</strong>).</li>
             <li>See what changed in each version in the <a href="https://github.com/miskibin/synkopa/blob/main/CHANGELOG.md">changelog</a>, or in the app with <strong>Help → What's new</strong>.</li>
-            <li>Script Synkopa from a terminal: <a href="cli.html">CLI and coding agents</a>.</li>
           </ul>
         </section>
       </article>

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Find the tempo, key and chords of a recording, turn a melody into notes and split a song into stems in Synkopa.">
-  <title>Analyze and extract from audio · Synkopa Docs</title>
+  <meta name="description" content="Detect the tempo, key and chords of a song, turn a melody into MIDI notes and separate a track into stems.">
+  <title>Find BPM and key, split stems, audio to MIDI · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -91,11 +91,11 @@
           <p>Matching your project's tempo to a sample keeps it on the grid, and knowing its key tells you which notes fit over it.</p>
           <ol>
             <li>Right-click the audio clip's name and choose <strong>Detect tempo, key and chords…</strong>.<span class="result">The dialog lists tempo candidates, key candidates and a strip of chords.</span></li>
-            <li>Play the clip and count along. Pick the BPM that matches the pulse you feel. Detectors often suggest half or double the real tempo, so the dialog shows those too. A result within a tenth of a whole number, such as 99.97, is shown as that whole number (100) when the difference would move the beat grid by less than a sixteenth note over the clip.</li>
+            <li>Play the clip and count along. Pick the BPM that matches the pulse you feel. Detectors often suggest half or double the real tempo, so the dialog shows those too.</li>
             <li>Click <strong>Set tempo</strong>.<span class="result">The project takes that tempo, and the clip's length is adjusted so it still plays the same audio.</span></li>
             <li>Check the key candidates against a held bass note or chord in the recording.</li>
           </ol>
-          <p>When the clip's file name states a key (<strong>Pluck 140 Am</strong>), the dialog reports that key (or its relative major or minor, which uses the same notes) unless the audio clearly plays another key, as a transposed render that kept its name does; the pitch-class bars still show what was heard.</p>
+          <p>When the clip’s file name states a key (<strong>Pluck 140 Am</strong>), the dialog reports it (or its relative key) unless the audio clearly plays another; the pitch-class bars still show what was heard.</p>
           <p>To estimate the tempo and key of everything in the project instead, right-click the BPM display in the toolbar and choose <strong>Detect tempo and key from the project…</strong>.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
@@ -132,14 +132,14 @@
           <ol>
             <li>In the same dialog, click <strong>Download model</strong> if asked. Chord detection uses the ChordMini model, downloaded once.</li>
             <li>Choose <strong>Simple</strong> for plain major and minor chords, or <strong>Detailed</strong> to include sevenths, suspended and diminished chords.</li>
-            <li>Pick what to send. Most songs repeat a progression, so the dialog lists the <strong>loops</strong> it found as cards: <strong>A</strong> is the one that plays longest (usually the verse), <strong>B</strong> the next (often the chorus). Each card shows the loop's chords in time, with each chord's Roman numeral in the key picked above (for example i – VI – III – VII in C minor), how many times the loop repeats and its length in bars. On the <strong>Whole clip</strong> timeline below the cards, the strip above the chords shows the song's form: where each loop plays, by its letter. Click a letter there, or a card, to pick that loop. Pick another key candidate and the numerals follow it. The longest loop is picked when the dialog opens.<span class="result">Each chord of a loop is the one most repetitions play, so a bar the detector misheard once does not end up in your pattern. A chord shown faded and underlined was played by fewer than 60% of the repetitions; hover it to see the share.</span></li>
+            <li>Pick what to send. The dialog lists the <strong>loops</strong> the song repeats as cards: <strong>A</strong> plays longest (usually the verse), <strong>B</strong> next (often the chorus). Each card shows the chords with Roman numerals in the key picked above, the repeat count and the length in bars. The <strong>Whole clip</strong> timeline shows where each loop plays; click a letter or a card to pick it.<span class="result">Each chord of a loop is the one most repetitions play, so a bar the detector misheard once does not end up in your pattern. A chord shown faded and underlined was played by fewer than 60% of the repetitions; hover it to see the share.</span></li>
             <li>Hear a loop before you send it: click <strong>▶</strong> next to its card. The loop plays over and over, the chord that sounds is outlined and a line moves through the card. Under the card, pick what you hear:
               <ul>
                 <li><strong>Song</strong>: the recording's own bars.</li>
                 <li><strong>Chords</strong>: the detected chords as block chords on the instrument picked at the bottom of the dialog (or a piano), so you can play along on a MIDI keyboard.</li>
                 <li><strong>Both</strong>: the chords under the recording, to check that they fit.</li>
               </ul>
-              Switching the mix or instrument keeps the loop at the same position. The moving line and chord outline follow the project's tempo changes. Click <strong>■</strong> or press <strong>Esc</strong> to stop, even while the preview is preparing. Closing the dialog stops its preview. With no loop playing, click a chord on a card to hear the chord shown there once, or click a chord on the strip to hear what was detected at that point in the clip.<span class="result">Nothing is added to the project until you send it.</span>
+              Click <strong>■</strong> or press <strong>Esc</strong> to stop. With no loop playing, click a chord on a card to hear the chord shown there once, or click a chord on the strip to hear what was detected at that point in the clip.<span class="result">Nothing is added to the project until you send it.</span>
               <figure class="annotated-shot">
                 <div class="shot-frame">
                   <a class="shot" href="images/audio-analysis-play.webp"><img src="images/audio-analysis-play.webp" width="1098" height="659" alt="Chords section playing loop B: the stop button lit, the sounding chord outlined, and the Song, Chords and Both switch under the card." loading="lazy"></a>
@@ -168,8 +168,9 @@
             <li>Click <strong>Send loop to piano roll</strong> (or <strong>Send to piano roll</strong> for a part).<span class="result">The loop is written once, into a pattern as long as the loop. Its Playlist clip, placed under the audio, repeats it for the stretch of the song where the loop plays. A part is written as it is, into a pattern that starts on its first bar.</span></li>
             <li>Play both together and fix any wrong chord or octave in the Piano roll.</li>
           </ol>
-          <p>Loops are found on the song's own bars. The project's bar lines are moved onto the places where the chords change, so a recording that does not start on a bar line, or whose tempo drifts a little from the project's, is still read bar by bar. They need at least two clean repetitions, and periods of 1, 2, 3, 4, 6 or 8 bars. A chord change strummed half a beat early still counts as on the bar line, and a chord heard sometimes as a seventh (Gm7) and sometimes as a triad (Gm) counts as one chord. Stretches of the song that play the same progression, even with a misheard bar or entering it on another bar, are one loop. A loop starts on its bar that starts with the key's root (Dm in D minor) when it has one; otherwise where it first plays in the clip. If you trimmed the start of the clip, the loop starts on the project's bar grid instead. For the most accurate bars, turn on <strong>Sections</strong> (below) or set the project's tempo from the clip first. If no loop is found, for example in a through-composed piece, pick a part instead.</p>
+          <p>Loops need at least two clean repetitions of 1, 2, 3, 4, 6 or 8 bars. A recording that does not start on a bar line, or drifts a little from the project tempo, is still read bar by bar, but if you trimmed the start of the clip, the loop starts on the project’s bar grid. For the most accurate bars, turn on <strong>Sections</strong> (below) or set the project’s tempo from the clip first. If no loop is found, pick a part instead.</p>
 
+          <p id="auto-chords">Want new chords under a part instead of the recording's own? Right-click the clip on the Playlist and choose <a href="arrangement.html#auto-chords"><strong>Auto chords…</strong></a>, which listens to what plays there and offers progressions to audition. For a single melody, use <a href="patterns.html#harmonize">Harmonize</a> in the Piano roll (<kbd>Alt</kbd> + <kbd>H</kbd>).</p>
           <h3 id="sections">See the song's sections</h3>
           <p>Click <strong>Sections</strong> next to Detailed and Simple to hear the song's form: intro, verse, chorus, bridge, instrumental, solo, break and outro, and where each bar really starts.</p>
           <figure class="annotated-shot">
@@ -194,7 +195,7 @@
             <li>Wait while the dialog shows what it is doing, such as <em>Separating the instruments… 40%</em>. The chords stay usable meanwhile. Click <strong>Cancel</strong> to stop; the chords stay as they were.<span class="result">On the <strong>Whole clip</strong> timeline, the sections replace the loop letters, coloured by role. The loops are now found on the bars the model heard, even where the project's grid drifts from the recording, and each card is named after the section it plays in, for example <strong>Verse</strong> and <strong>Chorus</strong>. A loop that plays across several sections keeps its letter.</span></li>
             <li>Click a section on the timeline to pick its bars, then send them with <strong>Send to piano roll</strong>.</li>
           </ol>
-          <p>The first run on a song takes a while: about 15 seconds for a four-minute song that is already split into stems, about two minutes when it has to be split first. While Synkopa runs, the result is kept, so opening the dialog again, switching Simple and Detailed or moving the clip is quick. Sections are an estimate: check a boundary by ear before you rely on it. The project's tempo and bars are not changed. Click <strong>Sections</strong> again to switch them off.</p>
+          <p>The first run takes about 15 seconds for a four-minute song already split into stems, about two minutes if it must be split first. Sections are an estimate: check a boundary by ear before you rely on it. The project’s tempo and bars are not changed. Click <strong>Sections</strong> again to switch them off.</p>
         </section>
 
         <section>
@@ -205,7 +206,7 @@
             <li>In the Mixer, select the song's insert (or the <strong>Master</strong> to follow everything), click <strong>Add effect</strong> and choose <strong>Chords</strong> (under <strong>Play along</strong>).<span class="result">The window opens. If the song is audio and the chord model is not installed yet, click <strong>Download model</strong> (17 MB, once).</span></li>
             <li>Press play.<span class="result"><strong>Now</strong> shows the chord that sounds, <strong>Next</strong> the following one, with a countdown in beats and a bar that fills up to the change. The strip below shows the chords around the playhead.</span></li>
             <li>Under each chord, <strong>Piano</strong> lights the keys: the darker key is the root for your left hand, the others the chord for your right hand, in the inversion nearest the chord before so your hand moves as little as possible. <strong>Guitar</strong> shows a chord box in standard tuning: × means do not play the string, ○ an open string, a bar across strings is a barre, and a number beside the box is the first fret shown.</li>
-            <li>Set <strong>Chords</strong> to <strong>Simple</strong> to see only major and minor chords (sevenths and suspended chords folded in), which is easier while you learn. With a capo on the guitar, set <strong>Capo</strong> to its fret: the chord names stay what sounds, and the shapes change to what you finger, for example a B with a capo on 2 is played as an A shape. To read the chords the way a capo chord sheet writes them, set <strong>Names</strong> (shown once a capo is set) to <strong>Capo shapes</strong>: every chord, in the cards and on the strip, is named by the shape you finger, for example a Cm with a capo on 3 reads <strong>Am</strong>, with <strong>Sounds as Cm</strong> under it. <strong>Sounding</strong> brings the real names back. The piano keys always show what sounds.</li>
+            <li>Set <strong>Chords</strong> to <strong>Simple</strong> to see only major and minor chords (sevenths and suspended chords folded in), which is easier while you learn. With a capo on the guitar, set <strong>Capo</strong> to its fret: the chord names stay what sounds, and the shapes change to what you finger, for example a B with a capo on 2 is played as an A shape. To read them like a capo chord sheet, set <strong>Names</strong> to <strong>Capo shapes</strong>; <strong>Sounding</strong> brings the real names back. The piano keys always show what sounds.</li>
           </ol>
           <p>When the song is stopped, the window shows the chord at the song position marker, so you can click through the Playlist and study each change.</p>
           <ul>

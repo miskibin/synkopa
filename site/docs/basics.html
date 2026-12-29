@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Channels, patterns, the Playlist and the Mixer: how a Synkopa song is built and which window does what.">
-  <title>How Synkopa works · Synkopa Docs</title>
+  <meta name="description" content="How a song is built in an FL Studio style DAW: channels, patterns, the Playlist and the Mixer, and which window does what.">
+  <title>DAW basics: patterns, Channel Rack, Playlist, Mixer · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -74,7 +74,7 @@
         <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Docs</a><span aria-hidden="true">›</span><span>Start here</span></nav>
         <h1>How Synkopa works</h1>
         <p class="lede">A song in Synkopa is built from four things: <strong>channels</strong> make sound, <strong>patterns</strong> hold notes, the <strong>Playlist</strong> arranges patterns into a song, and the <strong>Mixer</strong> shapes what you hear. Read this page once and every other guide will make sense.</p>
-        <p>To change the interface language, open <strong>File → Settings… → General → Language</strong> and choose English, Polski, Deutsch, Русский, Español, or Français. Synkopa remembers the choice on this computer. See the General tab in <a href="images/settings-general-de.webp" lang="de">Deutsch</a>, <a href="images/settings-general-ru.webp" lang="ru">Русский</a>, <a href="images/settings-general-es.webp" lang="es">Español</a>, or <a href="images/settings-general-fr.webp" lang="fr">Français</a>.</p>
+        <p>To change the interface language, open <strong>File → Settings… → General → Language</strong> and choose English, Polski, Deutsch, Русский, Español, or Français. See the General tab in <a href="images/settings-general-de.webp" lang="de">Deutsch</a>, <a href="images/settings-general-ru.webp" lang="ru">Русский</a>, <a href="images/settings-general-es.webp" lang="es">Español</a>, or <a href="images/settings-general-fr.webp" lang="fr">Français</a>.</p>
       </header>
       <nav class="contents" aria-label="On this page">
         <a href="#model">The four building blocks</a>
@@ -89,7 +89,7 @@
       <article class="prose">
         <section>
           <h2 id="model">The four building blocks</h2>
-          <p>If you have used FL Studio, this is the same model. If you come from a track-based DAW such as Ableton Live or Logic, read this section carefully: here a pattern is not tied to one track or one instrument.</p>
+          <p>If you come from a track-based DAW such as Ableton Live or Logic, note that here a pattern is not tied to one track or one instrument.</p>
           <figure class="chain">
           <ol class="signal" aria-label="How a note becomes sound">
             <li><span class="node-icon"><svg class="i" aria-hidden="true"><use href="images/ui-icons.svg#channel"/></svg></span><b>Channel</b><span>an instrument</span><kbd>F6</kbd></li>
@@ -112,7 +112,7 @@
             <dt>Master</dt>
             <dd>The last insert. Every other insert ends here, and its effects (a Limiter in a new project) process the whole song.</dd>
           </dl>
-          <div class="note"><p>The surprise for newcomers: a pattern has no fixed place in the song. You decide where and how often it plays by placing clips on the Playlist.</p></div>
+          <div class="note"><p>A pattern has no fixed place in the song. You decide where and how often it plays by placing clips on the Playlist.</p></div>
         </section>
 
         <section>
@@ -129,35 +129,35 @@
             </tbody>
           </table>
           <h3 id="browser">Search the Browser</h3>
-          <p>Drag the Browser’s tab bar to the left or right edge and release when the blue preview appears. To keep patterns visible while browsing samples, drag the <strong>Patterns</strong> heading in <strong>Project</strong> to either edge. You can also right-click either heading and choose <strong>Dock left</strong> or <strong>Dock right</strong>. Press <kbd>Esc</kbd> to cancel a drag.</p>
-          <p>Drag the inside divider to resize a panel. Synkopa remembers both positions and widths. Drag the Patterns heading back onto the Browser tabs or click <strong>×</strong> on the panel to return to Project and clear the search. <kbd>Alt</kbd> + <kbd>F8</kbd> hides the Browser while a separate Patterns panel stays open.</p>
+          <p>Drag the Browser’s tab bar to the left or right edge and release on the blue preview. To keep patterns visible while browsing samples, drag the <strong>Patterns</strong> heading in <strong>Project</strong> to either edge. You can also right-click either heading and choose <strong>Dock left</strong> or <strong>Dock right</strong>. Press <kbd>Esc</kbd> to cancel a drag.</p>
+          <p>Drag the inside divider to resize a panel. Drag the Patterns heading back onto the Browser tabs or click <strong>×</strong> on the panel to return to Project and clear the search. <kbd>Alt</kbd> + <kbd>F8</kbd> hides the Browser while a separate Patterns panel stays open.</p>
           <p>Open <strong>Project</strong> for patterns and audio. Click a heading to collapse it. Click an automation clip or a recording with grouped takes to find it in the Playlist. <strong>Library</strong> holds samples and folders. <strong>Plugins</strong> lists instruments and effects.</p>
           <p>Press <kbd>Ctrl</kbd> + <kbd>F</kbd> to focus search in Library. Try <code>bass</code>. Results from the selected tab come first. Switch tabs to keep the same query, or press <kbd>Esc</kbd> in the field to clear it. Sample and plugin filters still apply.</p>
-          <p>Click the sliders beside search (<strong>Customize browser</strong>). Turn off <strong>Search all tabs</strong> to narrow results to the current tab. The same menu controls recent samples, downloadable kits, instrument samples and desktop voicebanks. Synkopa remembers these choices.</p>
+          <p>Click the sliders beside search (<strong>Customize browser</strong>). Turn off <strong>Search all tabs</strong> to narrow results to the current tab. The same menu controls recent samples, downloadable kits, instrument samples and desktop voicebanks.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/overview.webp"><img src="images/overview.webp" width="1600" height="900" alt="Synkopa with the Browser on the left, the Playlist in the center, and the Mixer docked below." loading="lazy"></a>
             </div>
             <figcaption>The Browser on the left, the Playlist in the middle, the Mixer docked at the bottom.</figcaption>
           </figure>
-          <p>The Channel Rack, Piano roll and Mixer can float or dock to an edge: drag a window's title bar until the pointer reaches the left, right or bottom edge (anywhere along it), or onto one of the arrows that appear. A blue area shows where the window will go; let go to dock it. Let go anywhere else and it stays a floating window. <strong>View → Window layout → Reset window layout</strong> puts everything back.</p>
-          <p><strong>Maximize by dragging to the top.</strong> Drag the title bar of the Piano roll, the Playlist or the Mixer to the top edge of the Synkopa window: a blue area shows what it will fill, and letting go there maximizes it (the Mixer switches to the Mix view). <strong>Restore</strong> brings the window back to the size and place it had before the drag. The window buttons are the familiar ones: one square maximizes, two stacked squares restore, the arrow button docks the window to its edge (or pops a docked one out as a window), and <strong>×</strong> closes it. The <strong>|↔|</strong> button beside an overview bar only zooms the view to fit; it does not change the window.</p>
-          <p><strong>Esc works the same in every window.</strong> It first lets go of what you are doing there (a selection of notes or clips), and a second <kbd>Esc</kbd> closes the window you are working in: the Piano roll, the Channel Rack, a plugin, a docked Mixer, or the Playlist itself. A hidden Playlist comes back with <kbd>F5</kbd> or the toolbar's <strong>Playlist</strong> button.</p>
+          <p>The Channel Rack, Piano roll and Mixer can float or dock to an edge: drag a window's title bar to the left, right or bottom edge, or onto one of the arrows that appear. <strong>View → Window layout → Reset window layout</strong> puts everything back.</p>
+          <p><strong>Maximize by dragging to the top.</strong> Drag the title bar of the Piano roll, the Playlist or the Mixer to the top edge of the Synkopa window: that maximizes it (the Mixer switches to the Mix view). <strong>Restore</strong> brings the window back to the size and place it had before the drag. The window buttons are the familiar ones: one square maximizes, two stacked squares restore, the arrow button docks the window to its edge (or pops a docked one out as a window), and <strong>×</strong> closes it.</p>
+          <p><strong>Esc works the same in every window.</strong> It first lets go of what you are doing there (a selection of notes or clips), and a second <kbd>Esc</kbd> closes the window you are working in: the Piano roll, the Channel Rack, a plugin, a docked Mixer, or the Playlist itself.</p>
           <p><strong>The Playlist is a window too.</strong> By default it is maximized: it fills the space between the docked panels. Its title bar is its tools row, and the small Playlist icon at its left end is the handle. The empty strips either side of the overview bar (and the row's top and bottom edges) work as the handle too:</p>
           <ul>
             <li><strong>Make it smaller:</strong> click the restore button at the right end of the row, or double-click the handle. It becomes a floating window you can move by the handle and resize from its corner; the space behind it shows the workspace backdrop. The same button (or double-click) maximizes it again.</li>
             <li><strong>Dock it:</strong> drag the handle to the left, right or bottom edge, or onto one of the arrows that appear. Dragging the handle of the maximized Playlist pulls it out as a window first. Right-click the handle for the same places as menu items: <strong>Dock left</strong>, <strong>Dock right</strong>, <strong>Dock at the bottom</strong>, <strong>Float as a window</strong> and <strong>Maximized</strong> (also under <strong>View → Window layout</strong>).</li>
-            <li><strong>Hide it:</strong> the <strong>Playlist</strong> button in the toolbar, <strong>View → Playlist</strong>, or <kbd>Esc</kbd> with nothing selected; a floating or docked Playlist also has a <strong>×</strong>. It comes back where it was. When a floating Playlist is behind another window, the toolbar button brings it to the front first.</li>
+            <li><strong>Hide it:</strong> the <strong>Playlist</strong> button in the toolbar, <strong>View → Playlist</strong>, or <kbd>Esc</kbd> with nothing selected; a floating or docked Playlist also has a <strong>×</strong>. <kbd>F5</kbd> or the toolbar button brings it back.</li>
           </ul>
-          <p>Wherever it is, it is the same Playlist: its scroll position and zoom stay, and its shortcuts (<kbd>Delete</kbd>, <kbd>Ctrl</kbd> + <kbd>C</kbd> / <kbd>V</kbd>, the tool letters, <kbd>Esc</kbd> to deselect and then hide it) work as in the maximized one. The Playlist has no detached window of its own.</p>
-          <p><strong>On a second monitor.</strong> Right-click the title bar of the Channel Rack, Piano roll or Mixer and choose <strong>Detached (own window)</strong> (also under <strong>View → Window layout</strong>, or press <strong>Ctrl+K</strong> and type “Detach”). The panel moves into a window of its own that you can drag to any screen and resize. The Mixer lists the selected insert's effects on the right, beside the channels; only in a narrow window do they move under them. It is the same panel: edits, shortcuts, undo (<strong>Ctrl+Z</strong>), menus and drags all work there. Closing the panel (its <strong>×</strong>, the window's own close button, or <strong>F6</strong> / <strong>F7</strong> / <strong>F9</strong>) hides it; opening it again brings its window back where you left it, also after a restart. The button at the right of its title bar, or the same menu item again, brings it back into the main window; docking it to an edge does too. Press <kbd>Esc</kbd> in a detached window to close that panel.</p>
-          <p>While a dialog is open in the main window (Save, Export…), a detached window ignores clicks and keys and brings the main window forward instead. Dialogs and notices always open in the main window. On macOS a detached window does not minimize together with the main one.</p>
+          <p>Floating or docked, the Playlist keeps its zoom and shortcuts. It has no detached window of its own.</p>
+          <p><strong>On a second monitor.</strong> Right-click the title bar of the Channel Rack, Piano roll or Mixer and choose <strong>Detached (own window)</strong> (also under <strong>View → Window layout</strong>, or press <strong>Ctrl+K</strong> and type “Detach”). The panel moves into a window of its own that you can drag to any screen and resize. Edits, shortcuts, undo, menus and drags all work there. Closing the panel (its <strong>×</strong>, the window's own close button, or <strong>F6</strong> / <strong>F7</strong> / <strong>F9</strong>) hides it; opening it again brings its window back where you left it, also after a restart. The button at the right of its title bar, or the same menu item again, brings it back into the main window; docking it to an edge does too. Press <kbd>Esc</kbd> in a detached window to close that panel.</p>
+          <p>While a dialog is open in the main window (Save, Export…), a detached window ignores clicks and keys and brings the main window forward instead. Dialogs always open in the main window. On macOS a detached window does not minimize together with the main one.</p>
         </section>
 
         <section>
           <h2 id="pat-song">PAT and SONG: what Space plays</h2>
           <p>The <strong>PAT / SONG</strong> switch in the toolbar decides what <kbd>Space</kbd> plays. Press <kbd>L</kbd> to flip it.</p>
-          <p>The position next to the tempo reads <strong>bar:beat:16th</strong>. Click it to show <strong>minutes:seconds:hundredths</strong> instead, and click again to switch back; Synkopa remembers your choice. The <strong>Browser</strong>, <strong>Piano roll</strong>, <strong>Channel rack</strong> and <strong>Mixer</strong> buttons at the right of the toolbar show or hide those windows. <strong>Piano roll</strong> opens the notes of the selected channel, like <kbd>F7</kbd>. In a narrow window (a 1366-pixel laptop screen) the toolbar makes room by hiding the Piano roll button first; <kbd>F7</kbd> and <strong>View → Piano roll</strong> still open it.</p>
+          <p>The position next to the tempo reads <strong>bar:beat:16th</strong>. Click it to show <strong>minutes:seconds:hundredths</strong> instead, and click again to switch back. The <strong>Browser</strong>, <strong>Playlist</strong>, <strong>Piano roll</strong>, <strong>Channel rack</strong> and <strong>Mixer</strong> buttons in the toolbar show or hide those windows. <strong>Piano roll</strong> opens the notes of the selected channel, like <kbd>F7</kbd>. If buttons are hidden for lack of room, the <strong>View</strong> menu and the function keys still open every window.</p>
           <ul>
             <li><strong>PAT</strong> loops the current pattern only. Use it while you write a beat or a melody.</li>
             <li><strong>SONG</strong> plays the Playlist. Clicking the Playlist's ruler or grid switches to SONG for you.</li>
@@ -169,7 +169,7 @@
             <li><kbd>Ctrl</kbd> + <kbd>Space</kbd> pauses: the playhead stays where it is, and the next Play goes on from there. The Play button does the same: while something plays it shows a pause sign.</li>
           </ul>
           <p>To leave a pause, press <strong>Stop</strong> or click a new position on the ruler. A recording cannot be paused: the button shows a square and stops the take. If your system uses <kbd>Ctrl</kbd> + <kbd>Space</kbd> itself (macOS can switch the keyboard language with it), click the button or give <strong>Play / pause</strong> another key in <strong>File → Settings… → Keyboard</strong>. In a plugin's own window <kbd>Ctrl</kbd> + <kbd>Space</kbd> goes to the plugin.</p>
-          <p>Adjust <strong>Main volume</strong> in the toolbar by dragging the knob up to raise it and down to lower it. Hold <kbd>Ctrl</kbd> or <kbd>Shift</kbd> for fine adjustment. Double-click it, <kbd>Alt</kbd>-click it or click it with the middle button to return to 0 dB. Main volume sets how loudly you hear playback and previews on your device.</p>
+          <p>Adjust <strong>Main volume</strong> in the toolbar by dragging the knob up to raise it and down to lower it. Hold <kbd>Ctrl</kbd> or <kbd>Shift</kbd> for fine adjustment. Double-click it, <kbd>Alt</kbd>-click it or click it with the middle button to return to 0 dB. It sets how loudly you hear playback and previews.</p>
         </section>
 
         <section>
@@ -200,12 +200,14 @@
           <h2 id="safety">Undo, save and recover</h2>
           <ul>
             <li><kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes any edit; <kbd>Ctrl</kbd> + <kbd>Y</kbd> redoes it (or <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd>). <strong>Edit → Undo</strong> names the step it will undo; the toolbar's undo and redo buttons sit beside the panel buttons and hide when the window narrows.</li>
-            <li><strong>Edit → Undo history</strong> (the toolbar's clock) shows the <strong>Undo history</strong> panel: every named step of the session on a timeline, newest first, with the steps you can redo (hollow dots) on top, the glowing <strong>Now</strong> dot for where the project stands, and the steps you can undo below it. Click a step you can undo to take back that step and everything after it; click a hollow step to redo up to it. Jumping back keeps the skipped steps ready for redo, and a new edit after a jump back drops them — exactly what repeated <kbd>Ctrl</kbd> + <kbd>Z</kbd> would do. The panel docks to the left, right or bottom edge like the Mixer (<strong>View → Window layout</strong>), detaches into a window of its own, and its <strong>×</strong> hides it. The last 200 steps are kept.</li>
-            <li><kbd>Ctrl</kbd> + <kbd>S</kbd> saves a <code>.synkopa</code> project. Each save keeps the previous file as a backup next to it.</li>
-            <li><kbd>Ctrl</kbd> + <kbd>N</kbd> saves a new version beside the current file (<code>Beat_2</code>, <code>Beat_3</code>…), so you can try an idea without losing the old one.</li>
+            <li><strong>Edit → Undo history</strong> (the toolbar's clock) lists the last 200 steps; click one to jump there. The panel docks like the Mixer or detaches into its own window.</li>
+            <li><kbd>Ctrl</kbd> + <kbd>S</kbd> saves a <code>.synkopa</code> project. Each save keeps the previous file as a backup.</li>
+            <li><kbd>Ctrl</kbd> + <kbd>N</kbd> saves a new version beside the current file (<code>Beat_2</code>, <code>Beat_3</code>…).</li>
             <li>Autosave keeps a recovery copy every few minutes. If Synkopa closes unexpectedly, it offers that copy the next time it starts.</li>
           </ul>
           <p>More in <a href="projects.html">Save and recover projects</a>.</p>
+          <h3 id="startup">Choose what opens at startup</h3>
+          <p>In <strong>File → Settings… → General</strong>, under <strong>Project</strong>, set <strong>Open at startup</strong> to <strong>An empty project</strong>, <strong>The default template</strong> or <strong>The last project</strong>. <strong>Default template</strong> picks what new projects start from: empty, a factory template or one of your own. <strong>Effect slots in the Mixer</strong>, just below, sets how many empty effect slots the Mixer shows.</p>
         </section>
 
         <section>
@@ -213,6 +215,8 @@
           <ul>
             <li><kbd>Ctrl</kbd> + <kbd>K</kbd> opens <strong>Find a command</strong>. Type what you want to do (export, mixer, quantize) and pick it from the list, with its shortcut.</li>
             <li><kbd>?</kbd> shows the keyboard shortcuts.</li>
+            <li>To change the keys for transport, editing and views, open <strong>File → Settings… → Keyboard</strong>, click a key and press the new one. Menus and <strong>Find a command</strong> show your keys.</li>
+            <li>Found a problem? Click <strong>Report bug</strong> in the toolbar or choose <strong>Help → Report a bug…</strong>. See <a href="reference.html#more">Report a problem</a>.</li>
             <li>The status line under the menus narrates what you just did. Hover a tool button to see what the tool does.</li>
           </ul>
           <p>Ready? <a href="first-song.html">Make your first song</a>.</p>

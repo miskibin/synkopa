@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Choose between Pitch Correct, the pitch editor and Tune to Reference, fix an off-key word, and give a vocal its own effects in Synkopa.">
-  <title>Edit and mix a vocal · Synkopa Docs</title>
+  <meta name="description" content="Fix off-key singing with pitch correction or the pitch editor, tune to a reference and build a vocal effect chain.">
+  <title>Vocal tuning, pitch correction and vocal mixing · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -102,6 +102,7 @@
         <section>
           <h2 id="open-pitch">Open the pitch editor</h2>
           <p>The pitch editor works on one ordinary audio clip. If your vocal is a comp of several takes, flatten it first; flattening removes the takes, so keep a copy of the project that still has them.</p>
+          <p>If the take has hiss, mains hum or clicks, <a href="audio-analysis.html#cleanup">clean up the recording</a> before you tune it.</p>
           <ol>
             <li>Play the comp once and check that the joins between takes sound natural.</li>
             <li>Press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save the project with its takes.</li>
@@ -176,7 +177,7 @@
           </figure>
 
           <h3>Let Synkopa pull a note into tune</h3>
-          <p>The editor starts in Natural. With a scale selected and Speed at 50 ms or slower, it favors a nearby chord tone when a note lies within 15 cents of the midpoint between two scale notes. It uses audible MIDI chords and leaves short notes under 120 ms out of this decision. Click the block, pick the <strong>Natural</strong> style in the toolbar (beside <strong>STRENGTH</strong>), then click <strong>Correct 1 selected</strong>. With nothing selected, the button reads <strong>Correct all</strong>.</p>
+          <p>The editor starts in Natural. Click the block, pick the <strong>Natural</strong> style in the toolbar (beside <strong>STRENGTH</strong>), then click <strong>Correct 1 selected</strong>. With nothing selected, the button reads <strong>Correct all</strong>.</p>
           <dl class="terms">
             <dt>STRENGTH</dt>
             <dd>How far each note moves toward the target: 100% lands exactly on it.</dd>
@@ -260,7 +261,7 @@
                 <source src="audio/pitch-example-tuned.mp3" type="audio/mpeg">
               </audio>
             </p>
-            <p>The example uses three synthesized vowel-like notes, tuned with the built-in detector. The tuned notes measured within 1 cent of the targets.</p>
+            <p>The example uses three synthesized vowel-like notes.</p>
             <p>To reproduce it from the command line, download the <a href="audio/pitch-example-take.mp3" download>original take</a> and the <a href="audio/pitch-example-reference.mp3" download>guide melody</a> and run this command in that folder.</p>
             <pre style="overflow-x: auto;"><code>synkopa tune-file --yin --take pitch-example-take.mp3 --reference pitch-example-reference.mp3 --out pitch-example-tuned.wav</code></pre>
           </details>
@@ -282,7 +283,7 @@
             <li>Right-click the vocal clip's name, open <strong>Audio tools</strong> (or <strong>Auto vocal</strong> on a comp) and choose <strong>Auto vocal — singing</strong>, or <strong>Auto vocal — rap</strong> for faster leveling and harder tuning.<span class="result">Synkopa analyzes the take, may even out its volume in the recording itself, and adds effects to the insert: leveling, compression, a de-esser, pitch correction in the song's key, a little reverb and a limiter.</span></li>
             <li>Play the vocal in the full mix and adjust or bypass effects you do not need.</li>
           </ol>
-          <p>The track must play through its own insert, not the Master. On a comp, Auto vocal flattens it first. When it bakes the volume-evening — normally the first time on a clip — it adds <strong>two undo steps</strong>: the bake, and the inserted effect chain, so <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes the chain first and a second press removes the bake. When the audio was already baked, only the chain changes and a single <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes it.</p>
+          <p>The track must play through its own insert, not the Master. On a comp, Auto vocal flattens it first. If it also evens the volume in the recording (normally the first time on a clip), that is <strong>two undo steps</strong>: <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes the chain first, a second press the volume change.</p>
           <dl class="terms">
             <dt>Compression</dt>
             <dd>Turns down the loudest moments so the quiet and loud words sit closer together.</dd>
@@ -298,7 +299,7 @@
             <li>Press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save the editable project.</li>
             <li>To send someone the project with its recordings, choose <strong>File → Export → Project as ZIP…</strong>.</li>
             <li>For a file to listen to, choose <strong>File → Export → Audio…</strong>, click <strong>Mix</strong> and <strong>Song</strong>, or <strong>Selection</strong> for just the looped phrase. Keep the tail on <strong>Auto</strong> so reverb can ring out after the end.</li>
-            <li>To hand over the vocal as a separate file, choose <strong>Stems</strong> instead of <strong>Mix</strong>: each insert becomes its own file.</li>
+            <li>To hand over the vocal as a separate file, choose <strong>Stems</strong> instead of <strong>Mix</strong>: each insert becomes its own file. They are saved as one ZIP; to choose a folder instead, turn off <strong>More → ZIP</strong>.</li>
             <li>Play the exported file and check the edited word and the end of the phrase.</li>
           </ol>
           <p>Next: <a href="mix.html#effects">mix the song</a> or <a href="export.html">see every export option</a>.</p>
