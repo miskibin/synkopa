@@ -36,7 +36,7 @@ export function selectRows(el: HTMLSelectElement): Row[] {
   }
   return rows;
 }
-const optRow = (o: HTMLOptionElement, groupOff: boolean): Opt => ({ kind: 'opt', label: o.label || o.text, value: o.value, disabled: o.disabled || groupOff });
+const optRow = (o: HTMLOptionElement, groupOff: boolean): Opt => ({ kind: 'opt', label: o.label || o.text, value: o.value, badge: o.dataset.badge, disabled: o.disabled || groupOff });
 
 const usable = (el: Element | null): el is HTMLSelectElement =>
   el instanceof HTMLSelectElement && !el.disabled && !el.multiple && el.size <= 1;
@@ -75,7 +75,9 @@ function showList(el: HTMLElement, rows: Row[], value: string, choose: (value: s
   const want = rows.length * 27 + 12;
   const up = below < Math.min(want, 240) && above > below;
   el.focus({ preventScroll: true });
-  setOpen({ el, rows, value, choose, x: r.left, y: up ? r.top - 6 : r.bottom + 6, w: Math.min(Math.max(128, r.width), winOf(el).innerWidth - 8), maxH: Math.max(120, up ? above : below), up });
+  // Leave room for badges when a narrow select sits near the right screen edge.
+  const minWidth = rows.some(row => row.kind === 'opt' && row.badge) ? 314 : 128;
+  setOpen({ el, rows, value, choose, x: r.left, y: up ? r.top - 6 : r.bottom + 6, w: Math.min(Math.max(minWidth, r.width), winOf(el).innerWidth - 8), maxH: Math.max(120, up ? above : below), up });
   setHot(rows.findIndex(x => x.kind === 'opt' && x.value === value));
 }
 
@@ -180,6 +182,7 @@ export function SelectPopup() {
                     <Show when={o().el.classList.contains('setlanguage')}><span class="language-flag" aria-hidden="true" data-flag={r.value} /></Show>
                     <span class="ell">{r.label}</span>
                   </span>
+                  <Show when={r.badge}><span class="choice-badge">{r.badge}</span></Show>
                 </button>
               )}</For>
           </div>

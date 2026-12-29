@@ -3,13 +3,29 @@ import { DemoMessage } from '../ui/DownloadSynkopa';
 // takes, download the model on first use, then follow the background job here or as a chip in the
 // corner while working on. The job itself lives in state/stems.ts.
 import { createMemo, For, Show } from 'solid-js';
+import { INST_ICONS } from '../ui/instIcons';
+import { FXMETA, Icon } from '../ui/icons';
+import { Glyph } from '../ui/Glyph';
+import { CHECK_GLYPH } from '../ui/menuIcons';
 import type { StemId } from '../api/types';
-import { t } from '../lib/i18n';
+import { lang, t } from '../lib/i18n';
 import { fmtBytes } from '../lib/format';
 import { S } from '../state/store';
 import { cancelStems, chooseModel, closeStems, currentModel, selectedOutputs, fmtEta, fmtSpan, openStems, runStems, STEM_COLORS, STEM_IDS, STEMS, stemsEta, toggleStem } from '../state/stems';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
+
+const stemIcon: Record<StemId, string> = {
+  drums: INST_ICONS.drums.d, bass: INST_ICONS.bass.d, other: INST_ICONS.other.d, vocals: INST_ICONS.vocal.d, reverb: FXMETA.reverb.icon,
+};
+const modelBadge = (id: string) => {
+  switch (id) {
+    case 'htdemucs': return t('d.stems.fast');
+    case 'fission-small': return t('d.stems.balanced');
+    case 'fission-large': return t('d.stems.detailed');
+    case 'dereverb': return t('d.stems.vocalOnly');
+  }
+};
 
 const pct = (f: number) => Math.round(Math.max(0, Math.min(1, f)) * 100) + ' %';
 const STAGE_KEY = { runtime: 'd.stems.runtimeStage', download: 'd.stems.stage.download', prepare: 'd.stems.stage.prepare', load: 'd.stems.stage.load', separate: 'd.stems.stage.separate', place: 'd.stems.stage.place' } as const;
@@ -37,7 +53,8 @@ export function StemsDialog() {
   const splitModels = () => STEMS.models.filter(m => m.id !== 'dereverb');
   const fission = () => currentModel()?.id !== 'htdemucs';
   const nameOf = (s: StemId) => STEMS.dereverb && s === 'vocals' ? 'dry' : s;
-  const size = () => fmtBytes(currentModel()?.bytes ?? 0);
+  const modelSize = (bytes: number) => lang() === 'en' ? fmtBytes(bytes) : fmtBytes(bytes).replace('.', ',');
+  const size = () => modelSize(currentModel()?.bytes ?? 0);
   const needModel = () => currentModel() != null && !currentModel()?.installed;
   const label = () => (needModel() ? t('d.stems.downloadExtract', { size: size() }) : n() === 1 ? t('d.stems.extract1') : t('d.stems.extract', { n: n() }));
   const stretched = () => { const c = clip(); return !!c && ((c.stretch ?? 1) !== 1 || !!c.pitch || !!c.gain || !!c.fadeIn || !!c.fadeOut); };
@@ -53,38 +70,25 @@ export function StemsDialog() {
         {c => (
           <DialogBoundary name={t('d.stems.title')} close={closeStems}>
           <div class="overlay" onPointerDown={closeStems}>
-            <div class="dialog stemsdlg" aria-labelledby="stems-title" ref={el => modal(el, { close: closeStems })} onPointerDown={e => e.stopPropagation()} data-stems-dialog
+            <div class="dialog stemsdlg" aria-label={t(STEMS.dereverb ? 'd.stems.dereverb' : 'd.stems.title')} aria-describedby="stems-title" ref={el => modal(el, { close: closeStems })} onPointerDown={e => e.stopPropagation()} data-stems-dialog
               onKeyDown={e => {
-                if (e.key === 'Enter' && !mine() && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); go(); }
+                if (e.key === 'Enter' && !mine() && e.target === e.currentTarget) { e.preventDefault(); go(); }
               }}>
-              <div class="stems-hd">
-                <div class="stems-hd-txt">
-                  <span id="stems-title" class="stems-title">{t('d.stems.title')}</span>
-                  <span class="stems-sub">
-                    <span class="ell" title={src()?.name}>{src()?.name}</span>
-                    <span class="mono stems-len">{fission() ? fmtSpan(audioS()) : t('d.stems.length', { len: fmtSpan(audioS()), eta: fmtEta(stemsEta(audioS())) })}</span>
-                  </span>
+              <div class="stem-head">
+                <div class="stem-modes" role="group" aria-label={t('d.stems.title')}>
+                  <button data-mode="split" aria-pressed={!STEMS.dereverb ? 'true' : 'false'} disabled={!!job()} onClick={() => chooseModel(STEMS.splitModel)}>{t('d.stems.title')}</button>
+                  <Show when={STEMS.models.some(m => m.id === 'dereverb')}>
+                    <button data-mode="dereverb" aria-pressed={STEMS.dereverb ? 'true' : 'false'} disabled={!!job()} onClick={() => chooseModel('dereverb')}>{t('d.stems.dereverb')}</button>
+                  </Show>
                 </div>
                 <button class="stems-x" onClick={closeStems} title={t('d.stems.close')} aria-label={t('d.stems.close')}>×</button>
               </div>
-              <Show when={STEMS.models.some(m => m.id === 'dereverb')}>
-                <div class="stem-modes" role="group" aria-labelledby="stems-title">
-                  <button data-mode="split" aria-pressed={!STEMS.dereverb ? 'true' : 'false'} disabled={!!job()} onClick={() => chooseModel(STEMS.splitModel)}>{t('d.stems.split')}</button>
-                  <button data-mode="dereverb" aria-pressed={STEMS.dereverb ? 'true' : 'false'} disabled={!!job()} onClick={() => chooseModel('dereverb')}>{t('d.stems.dereverb')}</button>
-                </div>
-                <Show when={!STEMS.dereverb} fallback={
-                  <div class="stem-advice">{t('d.stems.isolated')}</div>
-                }>
-                  <div class="stem-models" role="group" aria-label={t('d.stems.model')}>
-                    <For each={splitModels()}>{m => (
-                      <button data-model={m.id} aria-pressed={STEMS.splitModel === m.id ? 'true' : 'false'} disabled={!!job()} onClick={() => chooseModel(m.id)}>
-                        <span>{m.id === 'htdemucs' ? 'HTDemucs' : m.name}</span>
-                        <small>{m.installed ? t('d.stems.ready') : fmtBytes(m.bytes)} · {m.id === 'htdemucs' ? 'CPU' : m.id === 'fission-small' ? '4 GB VRAM' : '7 GB VRAM'}</small>
-                      </button>
-                    )}</For>
-                  </div>
-                </Show>
-              </Show>
+              <div class="stem-source" id="stems-title">
+                <Icon d={INST_ICONS.synth.d} size={16} sw={2.2} />
+                <span class="ell" title={src()?.name}>{src()?.name}</span>
+                <span class="mono">{fmtSpan(audioS())}</span>
+              </div>
+              <Show when={STEMS.dereverb}><div class="stem-advice">{t('d.stems.isolated')}</div></Show>
               <div class="stems-picks" role="group" aria-label={t('d.stems.title')}>
                 <For each={currentModel()?.stems ?? STEM_IDS}>
                   {(s: StemId) => {
@@ -92,21 +96,51 @@ export function StemsDialog() {
                     return (
                       <button type="button" class={['stem-pick', { on: on() }]} style={{ '--stem': STEM_COLORS[s] }}
                         aria-pressed={on() ? 'true' : 'false'} disabled={!!job()} title={t(`d.stems.${nameOf(s)}.hint` as 'd.stems.drums.hint')} onClick={() => toggleStem(s)} data-stem={s}>
-                        <span class="stem-dot" />
+                        <span class="stem-symbol" aria-hidden="true"><Icon d={stemIcon[s]} size={20} sw={2.2} /></span>
                         <span class="stem-name">{t(`d.stems.${nameOf(s)}` as 'd.stems.drums')}</span>
                         <span class="stem-hint">{t(`d.stems.${nameOf(s)}.hint` as 'd.stems.drums.hint')}</span>
+                        <span class="stem-tick" aria-hidden="true"><Show when={on()}><Glyph g={CHECK_GLYPH} size={11} /></Show></span>
                       </button>
                     );
                   }}
                 </For>
               </div>
               <Show when={mine()} fallback={
-                <ul class="stems-notes">
-                  <li>{t('d.stems.what')}</li>
-                  <Show when={stretched()}><li>{t('d.stems.stretchNote')}</li></Show>
-                  <Show when={c().tune?.notes?.length}><li>{t('d.stems.tuneNote')}</li></Show>
-                  <Show when={!S.path}><li>{t('d.stems.unsavedNote')}</li></Show>
-                </ul>
+                <>
+                  <Show when={currentModel()}>
+                    {m => (
+                      <div class="stem-engine">
+                        <div class="stem-model" title={m().licenseNote + ' · ' + m().licenseUrl}>
+                          <span class="stem-model-label">
+                            {t('d.stems.model')}
+                            <Show when={modelBadge(m().id)}>{badge => <span class="choice-badge" id="stem-badge">{badge()}</span>}</Show>
+                          </span>
+                          <Show when={!STEMS.dereverb && splitModels().length > 1} fallback={<strong>{m().name}</strong>}>
+                            <select class="sel" aria-label={t('d.stems.model')} aria-describedby="stem-badge" value={STEMS.splitModel} disabled={!!job()} onChange={e => chooseModel(e.currentTarget.value)}>
+                              <For each={splitModels()}>{model => (
+                                <option value={model.id} data-badge={modelBadge(model.id)} selected={model.id === STEMS.splitModel}>
+                                  {model.id === 'htdemucs' ? 'HTDemucs' : model.name} · {model.installed ? t('d.stems.ready') : modelSize(model.bytes)}
+                                </option>
+                              )}</For>
+                            </select>
+                          </Show>
+                        </div>
+                        <Show when={fission()}>
+                          <span>{t('d.stems.gpu', { gb: m().id === 'fission-small' ? 4 : 7 })}</span>
+                          <Show when={m().runtimeNeeded}><span>{t('d.stems.runtime')}</span></Show>
+                        </Show>
+                      </div>
+                    )}
+                  </Show>
+                  <details class="stem-notes">
+                    <summary>{t('d.stems.what')}</summary>
+                    <div>{t('d.stems.undo')}</div>
+                    <Show when={stretched()}><div>{t('d.stems.stretchNote')}</div></Show>
+                    <Show when={!S.path}><div>{t('d.stems.unsavedNote')}</div></Show>
+                    <div>{t('d.stems.license')} · {currentModel()?.licenseNote}</div>
+                  </details>
+                  <Show when={c().tune?.notes?.length}><div class="stem-advice">{t('d.stems.tuneNote')}</div></Show>
+                </>
               }>
                 <div class="stems-progress" data-stems-progress>
                   <span>{stageText()}</span>
@@ -115,21 +149,15 @@ export function StemsDialog() {
                   </div>
                 </div>
               </Show>
-              <Show when={!mine() && (needModel() || fission()) && currentModel()}>
-                <div class="stems-box" title={currentModel()?.licenseNote + " · " + currentModel()?.licenseUrl}>
-                  <Show when={fission()} fallback={<span>{t('d.stems.modelNeeded', { size: size() })}</span>}>
-                    <Show when={STEMS.dereverb}><span>{currentModel()?.name} · {needModel() ? size() : t('d.stems.ready')} · MIT</span></Show>
-                    <Show when={currentModel()?.runtimeNeeded}><span>{t('d.stems.runtime')}</span></Show>
-                    <span>{t('d.stems.gpu', { gb: currentModel()?.id === 'fission-small' ? 4 : 7 })}</span>
-                  </Show>
-                </div>
-              </Show>
               <Show when={failed()}>
                 <div class="stems-box err" role="alert" data-stems-error><DemoMessage text={STEMS.error} /></div>
               </Show>
               <div class="stems-foot dlgfoot">
                 <Show when={mine()} fallback={
                   <>
+                    <Show when={blocked()} fallback={<Show when={currentModel()?.id === 'htdemucs'}><span class="stem-eta">CPU · ~{fmtEta(stemsEta(audioS()))}</span></Show>}>
+                      <span class="stem-eta">{blocked()}</span>
+                    </Show>
                     <button class="smallbtn" onClick={closeStems}>{t('d.stems.close')}</button>
                     <button class="smallbtn primary" data-autofocus disabled={!!blocked() || currentModel() == null} title={blocked() ?? ''} onClick={go} data-stems-go>
                       {failed() ? t('d.stems.retry') : label()}
