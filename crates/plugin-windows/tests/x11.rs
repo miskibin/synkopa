@@ -291,13 +291,31 @@ fn focused_editor_plays_chords_and_releases_on_focus_loss_and_close() {
     x.map_window(child).unwrap().check().unwrap();
     let focus = |id| x.set_input_focus(x11rb::protocol::xproto::InputFocus::PARENT, id, 0u32).unwrap().check().unwrap();
     let key = |down, code| x.xtest_fake_input(if down { 2 } else { 3 }, code, 0, root, 0, 0, 0).unwrap().check().unwrap();
+    let widget = |parent| {
+        let id = x.generate_id().unwrap();
+        let mask = EventMask::KEY_PRESS | EventMask::KEY_RELEASE;
+        x.create_window(0, id, parent, 0, 0, 40, 40, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new().event_mask(mask)).unwrap();
+        x.map_window(id).unwrap().check().unwrap();
+        id
+    };
+    // This widget exists before the client is adopted. A second one appears later.
+    let nested = widget(child);
     focus(child);
     assert!(until(&lp, || window.has_child_window().unwrap()));
     lp.run_once(Duration::from_millis(20));
     key(true, 52); // Z
+    focus(nested);
     key(true, 53); // X
     assert!(until(&lp, || seen.borrow().len() == 2));
+    let late = widget(nested);
+    let watching = || {
+        let mask = x.get_window_attributes(late).unwrap().reply().unwrap().all_event_masks;
+        mask.contains(EventMask::SUBSTRUCTURE_NOTIFY)
+    };
+    assert!(until(&lp, watching));
+    focus(late);
     key(false, 52);
+    assert!(until(&lp, || seen.borrow().len() == 3), "release in the nested widget reaches the host");
     focus(root);
     assert!(until(&lp, || seen.borrow().len() == 4));
     assert_eq!(*seen.borrow(), [(882, "KeyZ", true), (882, "KeyX", true), (882, "KeyZ", false), (882, "KeyX", false)]);
@@ -317,6 +335,12 @@ fn focused_editor_plays_chords_and_releases_on_focus_loss_and_close() {
         lp.run_once(Duration::from_millis(5));
     }
     assert_eq!(seen.borrow().len(), 4);
+    // A detached subtree is no longer part of the editor.
+    x.reparent_window(nested, root, 0, 0).unwrap().check().unwrap();
+    assert!(until(&lp, || !watching()));
+    focus(late);
+    key(true, 52);
+    key(false, 52);
     wave_plugin_windows::set_keys_to_plugin(882, true);
     focus(child);
     key(true, 52);

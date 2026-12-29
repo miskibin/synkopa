@@ -58,7 +58,7 @@ pub fn capture(main: Window, editors: &[Window]) -> Option<String> {
         let mut data = x.get_image(ImageFormat::Z_PIXMAP, pixmap, 0, 0, g.width, g.height, u32::MAX).ok()?.reply().ok()?.data;
         let _ = x.free_pixmap(pixmap);
         // Standard little-endian XRGB. The unused byte is often zero.
-        for pixel in data.chunks_exact_mut(4) {
+        for pixel in data.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
             pixel[3] = 255;
         }
@@ -80,7 +80,7 @@ pub fn capture(main: Window, editors: &[Window]) -> Option<String> {
         picture = picture.resize(1920, u32::MAX, imageops::FilterType::Triangle);
     }
     let mut jpeg = Vec::new();
-    picture.write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85)).ok()?;
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85).encode_image(&picture.into_rgb8()).ok()?;
     Some(format!("data:image/jpeg;base64,{}", STANDARD.encode(jpeg)))
 }
 

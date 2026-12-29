@@ -30,7 +30,7 @@
 //! the keyboard focus when the window gets it, so text fields in plugin UIs can be typed in.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::fd::AsRawFd;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -115,6 +115,7 @@ struct Win {
     border: Cell<u32>,
     /// The plugin's own window inside `embed`, once it appeared.
     client: Cell<XWindow>,
+    key_windows: RefCell<HashSet<XWindow>>,
 }
 
 struct Conn {
@@ -455,6 +456,7 @@ fn make_window(
         size: Cell::new((fw, fh)),
         border: Cell::new(border),
         client: Cell::new(x11rb::NONE),
+        key_windows: RefCell::default(),
     });
     w.state.embed.set(embed as isize);
     set_size_hints(c, &w, Some(size));
@@ -743,19 +745,71 @@ fn send_xembed(c: &Conn, to: XWindow, message: u32, detail: u32, data1: u32) {
     let _ = c.conn.send_event(false, to, EventMask::NO_EVENT, msg);
 }
 
+// A focused widget that selects key events stops their propagation. Watch the
+// embedded subtree on our connection, without grabbing keys or pointer events.
+// Subscribe before querying so children created during the walk are seen too.
+fn watch_keys(c: &Conn, w: &Win, start: XWindow) {
+    use x11rb::protocol::xproto::ChangeWindowAttributesAux;
+    let mut pending = vec![start];
+    let mut queries = Vec::new();
+    let mut watched = w.key_windows.borrow_mut();
+    // Send sibling queries together to avoid a round trip per widget.
+    while !pending.is_empty() {
+        for id in pending.drain(..) {
+            if !watched.insert(id) {
+                continue;
+            }
+            let mut mask = EventMask::KEY_PRESS | EventMask::KEY_RELEASE | EventMask::SUBSTRUCTURE_NOTIFY;
+            if id == w.client.get() {
+                mask |= EventMask::PROPERTY_CHANGE;
+            }
+            let _ = c.conn.change_window_attributes(id, &ChangeWindowAttributesAux::new().event_mask(mask));
+            queries.push((id, c.conn.query_tree(id)));
+        }
+        for (id, query) in queries.drain(..) {
+            if let Some(tree) = query.ok().and_then(|r| r.reply().ok()) {
+                pending.extend(tree.children);
+            } else {
+                watched.remove(&id);
+            }
+        }
+    }
+}
+
+// Reparenting can move a whole subtree out of the editor. Stop listening to
+// detached windows even if the plugin keeps them alive in another top level.
+fn refresh_keys(c: &Conn, w: &Win) {
+    let old = w.key_windows.take();
+    if w.state.activate && w.client.get() != x11rb::NONE {
+        watch_keys(c, w, w.client.get());
+    }
+    let clear = x11rb::protocol::xproto::ChangeWindowAttributesAux::new().event_mask(EventMask::NO_EVENT);
+    for id in old.difference(&w.key_windows.borrow()) {
+        let _ = c.conn.change_window_attributes(*id, &clear);
+    }
+}
+
+fn child_added(c: &Conn, parent: XWindow, child: XWindow) {
+    let Some(w) = frame_of(c, parent) else { return };
+    if w.embed == parent {
+        adopt(c, &w, child);
+    } else if w.key_windows.borrow().contains(&parent) {
+        watch_keys(c, &w, child);
+    }
+}
+
 /// A window appeared in (or was reparented into) the embed child: the plugin's.
 fn adopt(c: &Conn, w: &Win, client: XWindow) {
     if w.client.get() == client {
         return;
     }
     w.client.set(client);
-    // Select on the embedded client too: key events do not bubble past a plugin that
-    // selects them itself. A keyboard grab would also take shortcuts from other windows.
-    let mut mask = EventMask::PROPERTY_CHANGE;
     if w.state.activate {
-        mask |= EventMask::KEY_PRESS | EventMask::KEY_RELEASE;
+        refresh_keys(c, w);
+    } else {
+        let attrs = x11rb::protocol::xproto::ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+        let _ = c.conn.change_window_attributes(client, &attrs);
     }
-    let _ = c.conn.change_window_attributes(client, &x11rb::protocol::xproto::ChangeWindowAttributesAux::new().event_mask(mask));
     send_xembed(c, client, XEMBED_EMBEDDED_NOTIFY, 0, w.embed);
     map_if_wanted(c, client);
     // the plugin watches its parent from now on: give it the parent's place
@@ -833,7 +887,15 @@ fn mods_of(state: KeyButMask) -> crate::Mods {
 fn frame_of(c: &Conn, window: XWindow) -> Option<Rc<Win>> {
     let ws = c.windows.borrow();
     ws.get(&window).cloned().or_else(|| {
-        ws.values().find(|w| w.header == window || w.embed == window || w.borders.contains(&window) || w.client.get() == window).cloned()
+        ws.values()
+            .find(|w| {
+                w.header == window
+                    || w.embed == window
+                    || w.borders.contains(&window)
+                    || w.client.get() == window
+                    || w.key_windows.borrow().contains(&window)
+            })
+            .cloned()
     })
 }
 
@@ -999,23 +1061,30 @@ fn dispatch(c: &Rc<Conn>, event: Event) {
                 }
             }
         }
-        Event::CreateNotify(e) => {
-            if let Some(w) = frame_of(c, e.parent).filter(|w| w.embed == e.parent) {
-                adopt(c, &w, e.window);
-            }
-        }
-        Event::ReparentNotify(e) => {
-            if let Some(w) = frame_of(c, e.parent).filter(|w| w.embed == e.parent) {
-                adopt(c, &w, e.window);
-            } else if let Some(w) = win(c, e.window as isize) {
+        // Only the server can report changes to the tree we subscribe to.
+        Event::CreateNotify(e) if e.response_type & 0x80 == 0 => child_added(c, e.parent, e.window),
+        Event::ReparentNotify(e) if e.response_type & 0x80 == 0 => {
+            if let Some(w) = win(c, e.window as isize) {
                 // the window manager framed (or unframed) the frame
                 announce_position(c, &w);
+            } else if e.event == e.parent {
+                child_added(c, e.parent, e.window);
+            } else if let Some(w) = frame_of(c, e.event) {
+                // The old parent receives its own notification.
+                if w.client.get() == e.window {
+                    crate::keys::release_window(w.state.tag);
+                    w.client.set(x11rb::NONE);
+                }
+                refresh_keys(c, &w);
             }
         }
-        Event::DestroyNotify(e) => {
-            if let Some(w) = frame_of(c, e.window).filter(|w| w.client.get() == e.window) {
-                crate::keys::release_window(w.state.tag);
-                w.client.set(x11rb::NONE);
+        Event::DestroyNotify(e) if e.response_type & 0x80 == 0 => {
+            if let Some(w) = frame_of(c, e.window) {
+                w.key_windows.borrow_mut().remove(&e.window);
+                if w.client.get() == e.window {
+                    crate::keys::release_window(w.state.tag);
+                    w.client.set(x11rb::NONE);
+                }
             }
         }
         Event::PropertyNotify(e) if e.window == c.root && e.atom == a.RESOURCE_MANAGER => {
