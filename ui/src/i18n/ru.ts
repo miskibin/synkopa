@@ -4310,7 +4310,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.stems.other": "Прочие",
   "d.stems.vocals": "Вокал",
   "d.stems.drums.hint": "Бочка, малый, тарелки и перкуссия",
-  "d.stems.bass.hint": "Бас-гитара, синтезатор и саб-бас",
+  "d.stems.bass.hint": "Бас-гитара, синтезаторный бас и саб-бас",
   "d.stems.other.hint": "Клавиши, гитары, пэды и эффекты",
   "d.stems.vocals.hint": "Основной и бэк-вокал",
   "d.stems.what": "Новые дорожки под клипом, оригинал заглушён",

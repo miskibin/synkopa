@@ -383,6 +383,7 @@ const SWITCHES: &[&str] = &[
     "help",
     "install",
     "keys",
+    "list",
     "musicbox",
     "new",
     "no-bake",
@@ -1313,6 +1314,7 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 }),
             )
         }
+        "stems" if a.has("model") && a.get("model").is_none_or(|id| id.trim().is_empty()) => Err(u("--model needs a model ID".into())),
         "stems" if a.has("list") => send(cx, a, "stems_models", json!({})),
         "stems" if a.has("install") => send(cx, a, "stems_model_install", json!({"model":a.get("model")})),
         "stems" => match a.num("clip").map_err(u)? {
