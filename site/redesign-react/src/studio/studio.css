@@ -59,6 +59,42 @@ nav {
   pointer-events: auto;
   font-size: 0.94em;
 }
+.repo-star {
+  display: inline-flex;
+  align-items: center;
+  gap: .45em;
+  min-height: 36px;
+  padding: .38em .7em;
+  border: 1px solid #fff5;
+  border-radius: 6px;
+  background: #171411de;
+  color: #fffaf1;
+  font-size: clamp(13px, .82em, 17px);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow: none;
+  pointer-events: auto;
+}
+.repo-star:hover, .repo-star:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.repo-star svg {
+  display: block;
+  position: static;
+  stroke: none;
+  filter: none;
+  width: 1.15em;
+  height: 1.15em;
+  fill: currentColor;
+}
+.star-count {
+  padding-left: .5em;
+  border-left: 1px solid #fff4;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
 .download {
   background: #fffcf3;
   color: #171614;
@@ -237,7 +273,7 @@ dialog button {
     padding: 15px 4%;
     font-size: 14px;
   }
-  header span {
+  header > span {
     display: none;
   }
   h1 {
@@ -783,5 +819,39 @@ video {
   100% {
     opacity: 0;
     transform: scale(1.35);
+  }
+}
+
+/* Let the centre controls share the space between the brand and navigation;
+   an absolutely centred group could cover the count as it grows. */
+@media (min-width: 861px) {
+  #mode {
+    position: static;
+    transform: none;
+    margin-left: auto;
+  }
+}
+@media (max-width: 860px) {
+  .repo-star { min-height: 44px; }
+}
+@media (max-width: 520px) {
+  header {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .repo-star { justify-self: end; }
+  #mode {
+    order: 0;
+    justify-content: flex-start;
+    gap: 10px;
+    font-size: 13px;
+  }
+  header nav {
+    justify-self: end;
+    gap: 8px;
+    font-size: 13px;
+    white-space: nowrap;
   }
 }
