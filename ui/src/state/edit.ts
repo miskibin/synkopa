@@ -275,7 +275,14 @@ export class Gesture {
     applyLocal(ops);
     this.changed = true;
     for (const op of ops) {
-      if (op.op === 'putClips') { for (const c of op.clips) { this.putClips.set(c.id, c); this.removed.delete(c.id); } this.mark('clips'); }
+      if (op.op === 'putClips') {
+        for (const c of op.clips) { this.putClips.set(c.id, c); this.removed.delete(c.id); }
+        // Keep the merged batch at the last putClips. An XY take creates X, its clip,
+        // then Y and its clip in one frame. Both sources must exist before either clip is sent.
+        const prev = this.order.indexOf('clips');
+        if (prev >= 0) this.order.splice(prev, 1);
+        this.order.push('clips');
+      }
       else if (op.op === 'removeClips') { for (const id of op.ids) { this.removed.add(id); this.putClips.delete(id); } this.mark('remove'); }
       else { this.other.set(opKey(op), op); this.mark(opKey(op)); }
     }

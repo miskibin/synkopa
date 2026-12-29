@@ -571,6 +571,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2350.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -693,7 +698,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -718,6 +725,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1800.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -840,7 +852,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -865,6 +879,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 900.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -987,7 +1006,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -1012,6 +1033,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 3000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -1134,7 +1160,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 1.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -1159,6 +1187,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1700.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -1281,7 +1314,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -1306,6 +1341,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 3200.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -1428,7 +1468,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -1453,6 +1495,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1800.0,
         "flt_drive": 0.0,
         "flt_env": 1.5,
@@ -1575,7 +1622,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 1.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -1600,6 +1649,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1500.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -1722,7 +1776,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -1747,6 +1803,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1400.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -1869,7 +1930,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 1.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -1894,6 +1957,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 12000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -2016,7 +2084,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2041,6 +2111,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2500.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -2163,7 +2238,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2188,6 +2265,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 820.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -2310,7 +2392,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 2.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2335,6 +2419,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2400.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -2457,7 +2546,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 1.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2482,6 +2573,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 3000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -2604,7 +2700,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2629,6 +2727,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 12000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -2751,7 +2854,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2776,6 +2881,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2800.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -2898,7 +3008,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 2.0,
         "uni_width": 80.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2923,6 +3035,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1400.0,
         "flt_drive": 0.0,
         "flt_env": 1.0,
@@ -3045,7 +3162,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 1.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3070,6 +3189,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 3500.0,
         "flt_drive": 0.0,
         "flt_env": 2.0,
@@ -3192,7 +3316,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3217,6 +3343,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 12000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -3339,7 +3470,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3364,6 +3497,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 4000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -3486,7 +3624,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3511,6 +3651,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 980.0,
         "flt_drive": 0.0,
         "flt_env": 2.0,
@@ -3633,7 +3778,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3658,6 +3805,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2150.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -3780,7 +3932,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3805,6 +3959,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 3600.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -3927,7 +4086,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3952,6 +4113,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1900.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -4074,7 +4240,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4099,6 +4267,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 4200.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -4221,7 +4394,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4246,6 +4421,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 6000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -4368,7 +4548,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4393,6 +4575,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 5000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -4515,7 +4702,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4540,6 +4729,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 5600.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -4662,7 +4856,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4687,6 +4883,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1600.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -4809,7 +5010,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4834,6 +5037,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 900.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -4956,7 +5164,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 1.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4981,6 +5191,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 12000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -5103,7 +5318,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5128,6 +5345,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1600.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -5250,7 +5472,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 1.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5275,6 +5499,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 500.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -5397,7 +5626,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5422,6 +5653,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -5544,7 +5780,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5569,6 +5807,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 300.0,
         "flt_drive": 0.0,
         "flt_env": 2.6,
@@ -5691,7 +5934,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5716,6 +5961,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 800.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -5838,7 +6088,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 60.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5863,6 +6115,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1500.0,
         "flt_drive": 18.0,
         "flt_env": 0.0,
@@ -5985,7 +6242,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6010,6 +6269,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 12000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -6132,7 +6396,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 30.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6157,6 +6423,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2600.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -6279,7 +6550,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6304,6 +6577,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2300.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -6426,7 +6704,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 2.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6451,6 +6731,11 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 12000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -6573,7 +6858,9 @@ export const HYBRID_CATALOG: HybridCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     }
   ]

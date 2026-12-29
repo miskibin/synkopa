@@ -1512,6 +1512,79 @@ export const SYNTH_CATALOG: SynthCatalog = {
           "log": false
         }
       ]
+    },
+    {
+      "id": "choir",
+      "name": "Choir",
+      "params": [
+        {
+          "id": "choir",
+          "label": "Source",
+          "min": 0.0,
+          "max": 1.0,
+          "def": 0.0,
+          "unit": "",
+          "log": false,
+          "options": [
+            "Oscillators",
+            "Choir"
+          ]
+        },
+        {
+          "id": "vowel_x",
+          "label": "Vowel X",
+          "min": 0.0,
+          "max": 100.0,
+          "def": 50.0,
+          "unit": "%",
+          "log": false
+        },
+        {
+          "id": "vowel_y",
+          "label": "Vowel Y",
+          "min": 0.0,
+          "max": 100.0,
+          "def": 100.0,
+          "unit": "%",
+          "log": false
+        },
+        {
+          "id": "ch_breath",
+          "label": "Breath",
+          "min": 0.0,
+          "max": 100.0,
+          "def": 32.0,
+          "unit": "%",
+          "log": false
+        },
+        {
+          "id": "ch_vib",
+          "label": "Vibrato",
+          "min": 0.0,
+          "max": 100.0,
+          "def": 42.0,
+          "unit": "%",
+          "log": false
+        },
+        {
+          "id": "ch_spread",
+          "label": "Scatter",
+          "min": 0.0,
+          "max": 100.0,
+          "def": 48.0,
+          "unit": "%",
+          "log": false
+        },
+        {
+          "id": "ch_tone",
+          "label": "Colour",
+          "min": -100.0,
+          "max": 100.0,
+          "def": 0.0,
+          "unit": "%",
+          "log": false
+        }
+      ]
     }
   ],
   "categories": [
@@ -1526,7 +1599,8 @@ export const SYNTH_CATALOG: SynthCatalog = {
     "Arp",
     "Lo-fi",
     "Textures",
-    "FX"
+    "FX",
+    "Choir"
   ],
   "presets": [
     {
@@ -1544,6 +1618,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 6000.0,
         "flt_drive": 22.0,
         "flt_env": 0.0,
@@ -1633,7 +1712,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 120.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -1651,6 +1732,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2600.0,
         "flt_drive": 70.0,
         "flt_env": 0.0,
@@ -1740,7 +1826,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 160.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -1758,6 +1846,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 3500.0,
         "flt_drive": 40.0,
         "flt_env": 0.0,
@@ -1847,7 +1940,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 240.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -1865,6 +1960,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -1954,7 +2054,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -1972,6 +2074,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 650.0,
         "flt_drive": 45.0,
         "flt_env": 0.0,
@@ -2061,7 +2168,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 55.0,
         "v_glide": 40.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2079,6 +2188,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1000.0,
         "flt_drive": 50.0,
         "flt_env": 0.0,
@@ -2168,7 +2282,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 80.0,
         "v_glide": 30.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2186,6 +2302,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 4000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -2275,7 +2396,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2293,6 +2416,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 700.0,
         "flt_drive": 35.0,
         "flt_env": 2.5,
@@ -2382,7 +2510,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 25.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2400,6 +2530,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1700.0,
         "flt_drive": 45.0,
         "flt_env": 0.0,
@@ -2489,7 +2624,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 50.0,
         "v_glide": 60.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2507,6 +2644,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 380.0,
         "flt_drive": 65.0,
         "flt_env": 3.8,
@@ -2596,7 +2738,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 65.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2614,6 +2758,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 340.0,
         "flt_drive": 35.0,
         "flt_env": 3.0,
@@ -2703,7 +2852,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2721,6 +2872,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 330.0,
         "flt_drive": 25.0,
         "flt_env": 2.4,
@@ -2810,7 +2966,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2828,6 +2986,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 260.0,
         "flt_drive": 30.0,
         "flt_env": 3.4,
@@ -2917,7 +3080,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 25.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -2935,6 +3100,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 260.0,
         "flt_drive": 20.0,
         "flt_env": 2.8,
@@ -3024,7 +3194,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 70.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3042,6 +3214,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 420.0,
         "flt_drive": 15.0,
         "flt_env": 2.4,
@@ -3131,7 +3308,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 25.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3149,6 +3328,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 300.0,
         "flt_drive": 15.0,
         "flt_env": 3.5,
@@ -3238,7 +3422,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 40.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3256,6 +3442,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 230.0,
         "flt_drive": 20.0,
         "flt_env": 3.0,
@@ -3345,7 +3536,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 10.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3363,6 +3556,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 9000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -3452,7 +3650,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 80.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3470,6 +3670,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 650.0,
         "flt_drive": 0.0,
         "flt_env": 4.2,
@@ -3559,7 +3764,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 100.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3577,6 +3784,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 380.0,
         "flt_drive": 0.0,
         "flt_env": 4.6,
@@ -3666,7 +3878,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 3.0,
         "uni_width": 100.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3684,6 +3898,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 900.0,
         "flt_drive": 0.0,
         "flt_env": 4.2,
@@ -3773,7 +3992,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3791,6 +4012,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 850.0,
         "flt_drive": 0.0,
         "flt_env": 2.6,
@@ -3880,7 +4106,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 80.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -3898,6 +4126,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2800.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -3987,7 +4220,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 90.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4005,6 +4240,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 420.0,
         "flt_drive": 0.0,
         "flt_env": 4.6,
@@ -4094,7 +4334,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4112,6 +4354,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 340.0,
         "flt_drive": 0.0,
         "flt_env": 3.2,
@@ -4201,7 +4448,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4219,6 +4468,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 5200.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -4308,7 +4562,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 3.0,
         "uni_width": 100.0,
         "v_glide": 45.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4326,6 +4582,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 3100.0,
         "flt_drive": 30.0,
         "flt_env": 0.0,
@@ -4415,7 +4676,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 70.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4433,6 +4696,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 5000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -4522,7 +4790,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 60.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4540,6 +4810,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1300.0,
         "flt_drive": 40.0,
         "flt_env": 1.8,
@@ -4629,7 +4904,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 60.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4647,6 +4924,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 4200.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -4736,7 +5018,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 100.0,
         "v_glide": 35.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4754,6 +5038,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 7000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -4843,7 +5132,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 20.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4861,6 +5152,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 900.0,
         "flt_drive": 30.0,
         "flt_env": 2.0,
@@ -4950,7 +5246,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 60.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -4968,6 +5266,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 800.0,
         "flt_drive": 10.0,
         "flt_env": 2.6,
@@ -5057,7 +5360,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 35.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5075,6 +5380,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1100.0,
         "flt_drive": 20.0,
         "flt_env": 1.8,
@@ -5164,7 +5474,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 70.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5182,6 +5494,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1200.0,
         "flt_drive": 0.0,
         "flt_env": 1.2,
@@ -5271,7 +5588,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 100.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5289,6 +5608,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2100.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -5378,7 +5702,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 100.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5396,6 +5722,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 3200.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -5485,7 +5816,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 100.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5503,6 +5836,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 650.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -5592,7 +5930,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 90.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5610,6 +5950,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 4500.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -5699,7 +6044,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 100.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5717,6 +6064,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1400.0,
         "flt_drive": 0.0,
         "flt_env": 1.0,
@@ -5806,7 +6158,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5824,6 +6178,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 950.0,
         "flt_drive": 0.0,
         "flt_env": 1.1,
@@ -5913,7 +6272,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -5931,6 +6292,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 650.0,
         "flt_drive": 0.0,
         "flt_env": 1.4,
@@ -6020,7 +6386,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 90.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6038,6 +6406,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 4500.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -6127,7 +6500,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6145,6 +6520,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1200.0,
         "flt_drive": 0.0,
         "flt_env": 2.5,
@@ -6234,7 +6614,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6252,6 +6634,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 3200.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -6341,7 +6728,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6359,6 +6748,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1100.0,
         "flt_drive": 0.0,
         "flt_env": 1.8,
@@ -6448,7 +6842,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 3.0,
         "uni_width": 100.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6466,6 +6862,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 750.0,
         "flt_drive": 0.0,
         "flt_env": 2.6,
@@ -6555,7 +6956,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6573,6 +6976,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 800.0,
         "flt_drive": 0.0,
         "flt_env": 2.6,
@@ -6662,7 +7070,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6680,6 +7090,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 650.0,
         "flt_drive": 0.0,
         "flt_env": 2.2,
@@ -6769,7 +7184,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6787,6 +7204,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 800.0,
         "flt_drive": 0.0,
         "flt_env": 2.5,
@@ -6876,7 +7298,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -6894,6 +7318,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 9000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -6983,7 +7412,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -7001,6 +7432,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 8000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -7090,7 +7526,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -7108,6 +7546,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 3800.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -7197,7 +7640,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -7215,6 +7660,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 5000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -7304,7 +7754,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -7322,6 +7774,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2600.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -7411,7 +7868,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 100.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -7429,6 +7888,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 600.0,
         "flt_drive": 25.0,
         "flt_env": 2.6,
@@ -7518,7 +7982,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 80.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -7536,6 +8002,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 480.0,
         "flt_drive": 20.0,
         "flt_env": 3.0,
@@ -7625,7 +8096,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -7643,6 +8116,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 900.0,
         "flt_drive": 0.0,
         "flt_env": 2.5,
@@ -7732,7 +8210,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -7750,6 +8230,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 4000.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -7839,7 +8324,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -7857,6 +8344,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2600.0,
         "flt_drive": 0.0,
         "flt_env": 2.0,
@@ -7946,7 +8438,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 80.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -7964,6 +8458,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 850.0,
         "flt_drive": 0.0,
         "flt_env": 3.0,
@@ -8053,7 +8552,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 100.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -8071,6 +8572,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2200.0,
         "flt_drive": 0.0,
         "flt_env": 1.5,
@@ -8160,7 +8666,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 90.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -8178,6 +8686,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 360.0,
         "flt_drive": 0.0,
         "flt_env": 2.6,
@@ -8267,7 +8780,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -8285,6 +8800,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1700.0,
         "flt_drive": 25.0,
         "flt_env": 0.0,
@@ -8374,7 +8894,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -8392,6 +8914,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1400.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -8481,7 +9008,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -8499,6 +9028,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 250.0,
         "flt_drive": 0.0,
         "flt_env": 5.5,
@@ -8588,7 +9122,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 3.0,
         "uni_width": 100.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -8606,6 +9142,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 200.0,
         "flt_drive": 30.0,
         "flt_env": 5.5,
@@ -8695,7 +9236,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 100.0,
         "v_glide": 0.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -8713,6 +9256,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1100.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -8802,7 +9350,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -8820,6 +9370,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 900.0,
         "flt_drive": 50.0,
         "flt_env": 4.0,
@@ -8909,7 +9464,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -8927,6 +9484,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 900.0,
         "flt_drive": 0.0,
         "flt_env": 2.0,
@@ -9016,7 +9578,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 20.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -9034,6 +9598,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 950.0,
         "flt_drive": 0.0,
         "flt_env": 1.8,
@@ -9123,7 +9692,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -9141,6 +9712,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1400.0,
         "flt_drive": 0.0,
         "flt_env": 1.4,
@@ -9230,7 +9806,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 75.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -9248,6 +9826,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1200.0,
         "flt_drive": 18.0,
         "flt_env": 1.6,
@@ -9337,7 +9920,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -9355,6 +9940,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2400.0,
         "flt_drive": 0.0,
         "flt_env": 1.5,
@@ -9444,7 +10034,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 85.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -9462,6 +10054,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 680.0,
         "flt_drive": 0.0,
         "flt_env": 1.1,
@@ -9551,7 +10148,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 75.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -9569,6 +10168,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 660.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -9658,7 +10262,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 80.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -9676,6 +10282,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1250.0,
         "flt_drive": 0.0,
         "flt_env": 1.0,
@@ -9765,7 +10376,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 82.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -9783,6 +10396,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 620.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -9872,7 +10490,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -9890,6 +10510,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 700.0,
         "flt_drive": 0.0,
         "flt_env": 2.8,
@@ -9979,7 +10604,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -9997,6 +10624,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1400.0,
         "flt_drive": 0.0,
         "flt_env": 2.2,
@@ -10086,7 +10718,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -10104,6 +10738,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1100.0,
         "flt_drive": 0.0,
         "flt_env": 2.4,
@@ -10193,7 +10832,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -10211,6 +10852,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 750.0,
         "flt_drive": 0.0,
         "flt_env": 2.2,
@@ -10300,7 +10946,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -10318,6 +10966,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 420.0,
         "flt_drive": 16.0,
         "flt_env": 1.2,
@@ -10407,7 +11060,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 65.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -10425,6 +11080,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 480.0,
         "flt_drive": 12.0,
         "flt_env": 1.6,
@@ -10514,7 +11174,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 35.0,
-        "v_mode": 1.0
+        "v_mode": 1.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -10532,6 +11194,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 520.0,
         "flt_drive": 20.0,
         "flt_env": 1.8,
@@ -10621,7 +11288,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 90.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -10639,6 +11308,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1150.0,
         "flt_drive": 14.0,
         "flt_env": 1.4,
@@ -10728,7 +11402,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 70.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -10746,6 +11422,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1400.0,
         "flt_drive": 0.0,
         "flt_env": 1.2,
@@ -10835,7 +11516,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 85.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -10853,6 +11536,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1800.0,
         "flt_drive": 0.0,
         "flt_env": 0.9,
@@ -10942,7 +11630,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 55.0,
-        "v_mode": 2.0
+        "v_mode": 2.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -10960,6 +11650,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2600.0,
         "flt_drive": 0.0,
         "flt_env": 1.4,
@@ -11049,7 +11744,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -11067,6 +11764,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1900.0,
         "flt_drive": 0.0,
         "flt_env": 1.6,
@@ -11156,7 +11858,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -11174,6 +11878,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 580.0,
         "flt_drive": 0.0,
         "flt_env": 1.3,
@@ -11263,7 +11972,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -11281,6 +11992,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 980.0,
         "flt_drive": 0.0,
         "flt_env": 1.5,
@@ -11370,7 +12086,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -11388,6 +12106,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1900.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -11477,7 +12200,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 85.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -11495,6 +12220,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1050.0,
         "flt_drive": 0.0,
         "flt_env": 0.0,
@@ -11584,7 +12314,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 88.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -11602,6 +12334,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 5.0,
         "arp_oct": 1.0,
         "arp_rate": 2.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1100.0,
         "flt_drive": 0.0,
         "flt_env": 1.8,
@@ -11691,7 +12428,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 82.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -11709,6 +12448,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 5.0,
         "arp_oct": 2.0,
         "arp_rate": 2.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 820.0,
         "flt_drive": 0.0,
         "flt_env": 1.4,
@@ -11798,7 +12542,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 88.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -11816,6 +12562,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 880.0,
         "flt_drive": 18.0,
         "flt_env": 1.6,
@@ -11905,7 +12656,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 72.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -11923,6 +12676,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 3.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1150.0,
         "flt_drive": 0.0,
         "flt_env": 2.4,
@@ -12012,7 +12770,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -12030,6 +12790,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 4.0,
         "arp_oct": 2.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1500.0,
         "flt_drive": 0.0,
         "flt_env": 1.8,
@@ -12119,7 +12884,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 0.0,
         "uni_width": 70.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -12137,6 +12904,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 1.0,
         "arp_oct": 0.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 880.0,
         "flt_drive": 0.0,
         "flt_env": 2.3,
@@ -12226,7 +12998,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 42.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -12244,6 +13018,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 3.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 740.0,
         "flt_drive": 0.0,
         "flt_env": 2.0,
@@ -12333,7 +13112,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 68.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -12351,6 +13132,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 920.0,
         "flt_drive": 0.0,
         "flt_env": 1.8,
@@ -12440,7 +13226,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 92.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -12458,6 +13246,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 680.0,
         "flt_drive": 0.0,
         "flt_env": 1.2,
@@ -12547,7 +13340,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 60.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -12565,6 +13360,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 980.0,
         "flt_drive": 0.0,
         "flt_env": 1.5,
@@ -12654,7 +13454,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 76.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -12672,6 +13474,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 640.0,
         "flt_drive": 0.0,
         "flt_env": 1.4,
@@ -12761,7 +13568,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 1.0,
         "uni_width": 86.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -12779,6 +13588,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 780.0,
         "flt_drive": 0.0,
         "flt_env": 2.0,
@@ -12868,7 +13682,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 88.0,
         "v_glide": 0.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -12886,6 +13702,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2800.0,
         "flt_drive": 48.0,
         "flt_env": 2.2,
@@ -12975,7 +13796,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 3.0,
         "uni_width": 96.0,
         "v_glide": 50.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -12993,6 +13816,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 4200.0,
         "flt_drive": 56.0,
         "flt_env": 1.8,
@@ -13082,7 +13910,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 3.0,
         "uni_width": 100.0,
         "v_glide": 70.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -13100,6 +13930,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1950.0,
         "flt_drive": 46.0,
         "flt_env": 2.5,
@@ -13189,7 +14024,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 92.0,
         "v_glide": 60.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -13207,6 +14044,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 1450.0,
         "flt_drive": 54.0,
         "flt_env": 2.8,
@@ -13296,7 +14138,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 3.0,
         "uni_width": 90.0,
         "v_glide": 75.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -13314,6 +14158,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 0.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2400.0,
         "flt_drive": 58.0,
         "flt_env": 2.2,
@@ -13403,7 +14252,9 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 2.0,
         "uni_width": 86.0,
         "v_glide": 65.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
       }
     },
     {
@@ -13421,6 +14272,11 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "arp_mode": 5.0,
         "arp_oct": 1.0,
         "arp_rate": 4.0,
+        "ch_breath": 32.0,
+        "ch_spread": 48.0,
+        "ch_tone": 0.0,
+        "ch_vib": 42.0,
+        "choir": 0.0,
         "flt_cutoff": 2600.0,
         "flt_drive": 38.0,
         "flt_env": 2.0,
@@ -13510,7 +14366,465 @@ export const SYNTH_CATALOG: SynthCatalog = {
         "uni_voices": 3.0,
         "uni_width": 96.0,
         "v_glide": 55.0,
-        "v_mode": 0.0
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
+      }
+    },
+    {
+      "name": "Choir • Cathedral",
+      "category": "Choir",
+      "params": {
+        "amp_a": 230.0,
+        "amp_d": 300.0,
+        "amp_r": 1280.0,
+        "amp_s": 100.0,
+        "an_drift": 0.0,
+        "an_phase": 0.0,
+        "an_var": 0.0,
+        "arp_gate": 55.0,
+        "arp_mode": 0.0,
+        "arp_oct": 1.0,
+        "arp_rate": 4.0,
+        "ch_breath": 30.0,
+        "ch_spread": 52.0,
+        "ch_tone": 0.0,
+        "ch_vib": 44.0,
+        "choir": 1.0,
+        "flt_cutoff": 12000.0,
+        "flt_drive": 0.0,
+        "flt_env": 0.0,
+        "flt_hpf": 62.0,
+        "flt_key": 0.0,
+        "flt_model": 0.0,
+        "flt_res": 10.0,
+        "flt_type": 0.0,
+        "fx_air": 0.0,
+        "fx_chorus": 0.0,
+        "fx_cmode": 0.0,
+        "fx_delay": 0.0,
+        "fx_dfb": 35.0,
+        "fx_dim": 0.0,
+        "fx_drive": 0.0,
+        "fx_dtime": 3.0,
+        "fx_out": 0.0,
+        "fx_reverb": 39.0,
+        "fx_rsize": 4.2,
+        "fx_rtone": 0.0,
+        "l1_mode": 0.0,
+        "l1_rate": 2.0,
+        "l1_rise": 0.0,
+        "l1_sync": 0.0,
+        "l1_wave": 0.0,
+        "l2_mode": 0.0,
+        "l2_rate": 0.5,
+        "l2_rise": 0.0,
+        "l2_sync": 0.0,
+        "l2_wave": 0.0,
+        "m1_amt": 0.0,
+        "m1_dst": 7.0,
+        "m1_src": 0.0,
+        "m2_amt": 0.0,
+        "m2_dst": 0.0,
+        "m2_src": 0.0,
+        "m3_amt": 0.0,
+        "m3_dst": 3.0,
+        "m3_src": 0.0,
+        "m4_amt": 0.0,
+        "m4_dst": 9.0,
+        "m4_src": 0.0,
+        "m5_amt": 0.0,
+        "m5_dst": 7.0,
+        "m5_src": 0.0,
+        "m6_amt": 0.0,
+        "m6_dst": 7.0,
+        "m6_src": 0.0,
+        "m7_amt": 0.0,
+        "m7_dst": 7.0,
+        "m7_src": 0.0,
+        "m8_amt": 0.0,
+        "m8_dst": 7.0,
+        "m8_src": 0.0,
+        "macro1": 0.0,
+        "macro2": 0.0,
+        "macro3": 0.0,
+        "macro4": 0.0,
+        "mod_a": 1.0,
+        "mod_d": 300.0,
+        "mod_r": 200.0,
+        "mod_s": 0.0,
+        "noise_color": 0.0,
+        "noise_level": 0.0,
+        "noise_mode": 0.0,
+        "o1_coarse": 0.0,
+        "o1_level": 80.0,
+        "o1_pan": 0.0,
+        "o1_shape": 0.0,
+        "o1_wamt": 0.0,
+        "o1_warp": 0.0,
+        "o1_wave": 2.0,
+        "o2_coarse": 0.0,
+        "o2_detune": 25.0,
+        "o2_fine": 0.0,
+        "o2_level": 0.0,
+        "o2_pan": 0.0,
+        "o2_shape": 0.0,
+        "o2_uni": 0.0,
+        "o2_wamt": 0.0,
+        "o2_warp": 0.0,
+        "o2_wave": 2.0,
+        "sub_level": 0.0,
+        "sub_oct": 0.0,
+        "uni_blend": 100.0,
+        "uni_detune": 25.0,
+        "uni_voices": 0.0,
+        "uni_width": 84.0,
+        "v_glide": 0.0,
+        "v_mode": 0.0,
+        "vowel_x": 50.0,
+        "vowel_y": 100.0
+      }
+    },
+    {
+      "name": "Choir • Vespers",
+      "category": "Choir",
+      "params": {
+        "amp_a": 260.0,
+        "amp_d": 300.0,
+        "amp_r": 1250.0,
+        "amp_s": 100.0,
+        "an_drift": 0.0,
+        "an_phase": 0.0,
+        "an_var": 0.0,
+        "arp_gate": 55.0,
+        "arp_mode": 0.0,
+        "arp_oct": 1.0,
+        "arp_rate": 4.0,
+        "ch_breath": 35.0,
+        "ch_spread": 41.0,
+        "ch_tone": -38.0,
+        "ch_vib": 32.0,
+        "choir": 1.0,
+        "flt_cutoff": 12000.0,
+        "flt_drive": 0.0,
+        "flt_env": 0.0,
+        "flt_hpf": 62.0,
+        "flt_key": 0.0,
+        "flt_model": 0.0,
+        "flt_res": 10.0,
+        "flt_type": 0.0,
+        "fx_air": 0.0,
+        "fx_chorus": 0.0,
+        "fx_cmode": 0.0,
+        "fx_delay": 0.0,
+        "fx_dfb": 35.0,
+        "fx_dim": 0.0,
+        "fx_drive": 0.0,
+        "fx_dtime": 3.0,
+        "fx_out": 1.7,
+        "fx_reverb": 30.0,
+        "fx_rsize": 3.2,
+        "fx_rtone": 0.0,
+        "l1_mode": 0.0,
+        "l1_rate": 2.0,
+        "l1_rise": 0.0,
+        "l1_sync": 0.0,
+        "l1_wave": 0.0,
+        "l2_mode": 0.0,
+        "l2_rate": 0.5,
+        "l2_rise": 0.0,
+        "l2_sync": 0.0,
+        "l2_wave": 0.0,
+        "m1_amt": 0.0,
+        "m1_dst": 7.0,
+        "m1_src": 0.0,
+        "m2_amt": 0.0,
+        "m2_dst": 0.0,
+        "m2_src": 0.0,
+        "m3_amt": 0.0,
+        "m3_dst": 3.0,
+        "m3_src": 0.0,
+        "m4_amt": 0.0,
+        "m4_dst": 9.0,
+        "m4_src": 0.0,
+        "m5_amt": 0.0,
+        "m5_dst": 7.0,
+        "m5_src": 0.0,
+        "m6_amt": 0.0,
+        "m6_dst": 7.0,
+        "m6_src": 0.0,
+        "m7_amt": 0.0,
+        "m7_dst": 7.0,
+        "m7_src": 0.0,
+        "m8_amt": 0.0,
+        "m8_dst": 7.0,
+        "m8_src": 0.0,
+        "macro1": 0.0,
+        "macro2": 0.0,
+        "macro3": 0.0,
+        "macro4": 0.0,
+        "mod_a": 1.0,
+        "mod_d": 300.0,
+        "mod_r": 200.0,
+        "mod_s": 0.0,
+        "noise_color": 0.0,
+        "noise_level": 0.0,
+        "noise_mode": 0.0,
+        "o1_coarse": 0.0,
+        "o1_level": 80.0,
+        "o1_pan": 0.0,
+        "o1_shape": 0.0,
+        "o1_wamt": 0.0,
+        "o1_warp": 0.0,
+        "o1_wave": 2.0,
+        "o2_coarse": 0.0,
+        "o2_detune": 25.0,
+        "o2_fine": 0.0,
+        "o2_level": 0.0,
+        "o2_pan": 0.0,
+        "o2_shape": 0.0,
+        "o2_uni": 0.0,
+        "o2_wamt": 0.0,
+        "o2_warp": 0.0,
+        "o2_wave": 2.0,
+        "sub_level": 0.0,
+        "sub_oct": 0.0,
+        "uni_blend": 100.0,
+        "uni_detune": 25.0,
+        "uni_voices": 0.0,
+        "uni_width": 68.0,
+        "v_glide": 0.0,
+        "v_mode": 0.0,
+        "vowel_x": 100.0,
+        "vowel_y": 52.0
+      }
+    },
+    {
+      "name": "Choir • Halo",
+      "category": "Choir",
+      "params": {
+        "amp_a": 430.0,
+        "amp_d": 300.0,
+        "amp_r": 1700.0,
+        "amp_s": 100.0,
+        "an_drift": 0.0,
+        "an_phase": 0.0,
+        "an_var": 0.0,
+        "arp_gate": 55.0,
+        "arp_mode": 0.0,
+        "arp_oct": 1.0,
+        "arp_rate": 4.0,
+        "ch_breath": 54.0,
+        "ch_spread": 55.0,
+        "ch_tone": 46.0,
+        "ch_vib": 30.0,
+        "choir": 1.0,
+        "flt_cutoff": 12000.0,
+        "flt_drive": 0.0,
+        "flt_env": 0.0,
+        "flt_hpf": 62.0,
+        "flt_key": 0.0,
+        "flt_model": 0.0,
+        "flt_res": 10.0,
+        "flt_type": 0.0,
+        "fx_air": 0.0,
+        "fx_chorus": 0.0,
+        "fx_cmode": 0.0,
+        "fx_delay": 0.0,
+        "fx_dfb": 35.0,
+        "fx_dim": 0.0,
+        "fx_drive": 0.0,
+        "fx_dtime": 3.0,
+        "fx_out": 0.0,
+        "fx_reverb": 39.0,
+        "fx_rsize": 5.0,
+        "fx_rtone": 0.0,
+        "l1_mode": 0.0,
+        "l1_rate": 2.0,
+        "l1_rise": 0.0,
+        "l1_sync": 0.0,
+        "l1_wave": 0.0,
+        "l2_mode": 0.0,
+        "l2_rate": 0.5,
+        "l2_rise": 0.0,
+        "l2_sync": 0.0,
+        "l2_wave": 0.0,
+        "m1_amt": 0.0,
+        "m1_dst": 7.0,
+        "m1_src": 0.0,
+        "m2_amt": 0.0,
+        "m2_dst": 0.0,
+        "m2_src": 0.0,
+        "m3_amt": 0.0,
+        "m3_dst": 3.0,
+        "m3_src": 0.0,
+        "m4_amt": 0.0,
+        "m4_dst": 9.0,
+        "m4_src": 0.0,
+        "m5_amt": 0.0,
+        "m5_dst": 7.0,
+        "m5_src": 0.0,
+        "m6_amt": 0.0,
+        "m6_dst": 7.0,
+        "m6_src": 0.0,
+        "m7_amt": 0.0,
+        "m7_dst": 7.0,
+        "m7_src": 0.0,
+        "m8_amt": 0.0,
+        "m8_dst": 7.0,
+        "m8_src": 0.0,
+        "macro1": 0.0,
+        "macro2": 0.0,
+        "macro3": 0.0,
+        "macro4": 0.0,
+        "mod_a": 1.0,
+        "mod_d": 300.0,
+        "mod_r": 200.0,
+        "mod_s": 0.0,
+        "noise_color": 0.0,
+        "noise_level": 0.0,
+        "noise_mode": 0.0,
+        "o1_coarse": 0.0,
+        "o1_level": 80.0,
+        "o1_pan": 0.0,
+        "o1_shape": 0.0,
+        "o1_wamt": 0.0,
+        "o1_warp": 0.0,
+        "o1_wave": 2.0,
+        "o2_coarse": 0.0,
+        "o2_detune": 25.0,
+        "o2_fine": 0.0,
+        "o2_level": 0.0,
+        "o2_pan": 0.0,
+        "o2_shape": 0.0,
+        "o2_uni": 0.0,
+        "o2_wamt": 0.0,
+        "o2_warp": 0.0,
+        "o2_wave": 2.0,
+        "sub_level": 0.0,
+        "sub_oct": 0.0,
+        "uni_blend": 100.0,
+        "uni_detune": 25.0,
+        "uni_voices": 0.0,
+        "uni_width": 96.0,
+        "v_glide": 0.0,
+        "v_mode": 0.0,
+        "vowel_x": 100.0,
+        "vowel_y": 0.0
+      }
+    },
+    {
+      "name": "Choir • Chamber",
+      "category": "Choir",
+      "params": {
+        "amp_a": 75.0,
+        "amp_d": 300.0,
+        "amp_r": 480.0,
+        "amp_s": 100.0,
+        "an_drift": 0.0,
+        "an_phase": 0.0,
+        "an_var": 0.0,
+        "arp_gate": 55.0,
+        "arp_mode": 0.0,
+        "arp_oct": 1.0,
+        "arp_rate": 4.0,
+        "ch_breath": 20.0,
+        "ch_spread": 32.0,
+        "ch_tone": 8.0,
+        "ch_vib": 36.0,
+        "choir": 1.0,
+        "flt_cutoff": 12000.0,
+        "flt_drive": 0.0,
+        "flt_env": 0.0,
+        "flt_hpf": 62.0,
+        "flt_key": 0.0,
+        "flt_model": 0.0,
+        "flt_res": 10.0,
+        "flt_type": 0.0,
+        "fx_air": 0.0,
+        "fx_chorus": 0.0,
+        "fx_cmode": 0.0,
+        "fx_delay": 0.0,
+        "fx_dfb": 35.0,
+        "fx_dim": 0.0,
+        "fx_drive": 0.0,
+        "fx_dtime": 3.0,
+        "fx_out": 0.0,
+        "fx_reverb": 12.0,
+        "fx_rsize": 1.65,
+        "fx_rtone": 0.0,
+        "l1_mode": 0.0,
+        "l1_rate": 2.0,
+        "l1_rise": 0.0,
+        "l1_sync": 0.0,
+        "l1_wave": 0.0,
+        "l2_mode": 0.0,
+        "l2_rate": 0.5,
+        "l2_rise": 0.0,
+        "l2_sync": 0.0,
+        "l2_wave": 0.0,
+        "m1_amt": 0.0,
+        "m1_dst": 7.0,
+        "m1_src": 0.0,
+        "m2_amt": 0.0,
+        "m2_dst": 0.0,
+        "m2_src": 0.0,
+        "m3_amt": 0.0,
+        "m3_dst": 3.0,
+        "m3_src": 0.0,
+        "m4_amt": 0.0,
+        "m4_dst": 9.0,
+        "m4_src": 0.0,
+        "m5_amt": 0.0,
+        "m5_dst": 7.0,
+        "m5_src": 0.0,
+        "m6_amt": 0.0,
+        "m6_dst": 7.0,
+        "m6_src": 0.0,
+        "m7_amt": 0.0,
+        "m7_dst": 7.0,
+        "m7_src": 0.0,
+        "m8_amt": 0.0,
+        "m8_dst": 7.0,
+        "m8_src": 0.0,
+        "macro1": 0.0,
+        "macro2": 0.0,
+        "macro3": 0.0,
+        "macro4": 0.0,
+        "mod_a": 1.0,
+        "mod_d": 300.0,
+        "mod_r": 200.0,
+        "mod_s": 0.0,
+        "noise_color": 0.0,
+        "noise_level": 0.0,
+        "noise_mode": 0.0,
+        "o1_coarse": 0.0,
+        "o1_level": 80.0,
+        "o1_pan": 0.0,
+        "o1_shape": 0.0,
+        "o1_wamt": 0.0,
+        "o1_warp": 0.0,
+        "o1_wave": 2.0,
+        "o2_coarse": 0.0,
+        "o2_detune": 25.0,
+        "o2_fine": 0.0,
+        "o2_level": 0.0,
+        "o2_pan": 0.0,
+        "o2_shape": 0.0,
+        "o2_uni": 0.0,
+        "o2_wamt": 0.0,
+        "o2_warp": 0.0,
+        "o2_wave": 2.0,
+        "sub_level": 0.0,
+        "sub_oct": 0.0,
+        "uni_blend": 100.0,
+        "uni_detune": 25.0,
+        "uni_voices": 0.0,
+        "uni_width": 60.0,
+        "v_glide": 0.0,
+        "v_mode": 0.0,
+        "vowel_x": 0.0,
+        "vowel_y": 55.0
       }
     }
   ],

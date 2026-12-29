@@ -648,6 +648,7 @@ impl Grains {
 
 #[derive(Clone)]
 pub struct Voice {
+    choir: Option<super::choir::Choir>,
     pub on: bool,
     /// The note's own pan (-1..1), added to the patch's pan.
     pub npan: f32,
@@ -735,6 +736,7 @@ pub struct Voice {
 impl Default for Voice {
     fn default() -> Self {
         Self {
+            choir: None,
             on: false,
             npan: 0.0,
             fine: 0.0,
@@ -1292,6 +1294,7 @@ impl Voice {
         let n_uni2 = [1, 3, 5, 7][uni_row2];
         let drive_mod = (0..SLOTS).any(|s| p[ix::M1_SRC + 3 * s] > 0.5 && p[ix::M1_DST + 3 * s] as usize == dst::DRIVE);
         *self = Voice {
+            choir: (p[ix::CH_SOURCE] > 0.5).then(|| super::choir::Choir::new(seed)),
             on: true,
             note,
             key,
@@ -1603,104 +1606,109 @@ impl Voice {
                 store(&mut w.dt, v, simd::exp2((load(&w.note, v) - 69.0) * (1.0 / 12.0)) * dt_a4);
             }
         }
-        let (mut dt1, mut dt2) = (w.dt, w.dt);
-        for (dt, tune, ds) in [(&mut dt1, c1, dst::P1), (&mut dt2, c2, dst::P2)] {
-            if w.on(ds) {
-                for v in 0..VECS {
-                    let f = simd::exp2((load(&w.d[ds], v) + tune) * (1.0 / 12.0));
-                    store(dt, v, load(dt, v) * f);
+        if let Some(choir) = &mut self.choir {
+            choir.render(p, c.sr, &w.dt[..n], self.vel, &mut w.x);
+        } else {
+            let (mut dt1, mut dt2) = (w.dt, w.dt);
+            for (dt, tune, ds) in [(&mut dt1, c1, dst::P1), (&mut dt2, c2, dst::P2)] {
+                if w.on(ds) {
+                    for v in 0..VECS {
+                        let f = simd::exp2((load(&w.d[ds], v) + tune) * (1.0 / 12.0));
+                        store(dt, v, load(dt, v) * f);
+                    }
+                } else {
+                    let f = (tune / 12.0).exp2();
+                    dt.iter_mut().for_each(|x| *x *= f);
                 }
-            } else {
-                let f = (tune / 12.0).exp2();
-                dt.iter_mut().for_each(|x| *x *= f);
             }
-        }
 
-        // unison: detune ratios and stereo gains for this chunk
-        let width = p[ix::UNI_WIDTH] * 0.01;
-        let blend = (p[ix::UNI_BLEND] * 0.01).clamp(0.0, 1.0);
-        let spread = |det: f32| {
-            let det = (det * 0.01 + det_mod).clamp(0.0, 1.0);
-            MAX_SPREAD_ST * det * det
-        };
-        let sp1 = spread(p[ix::UNI_DETUNE]);
-        self.uni[0].set(self.n_uni, self.uni_row, sp1, width, blend);
-        let sp2 = if self.o2_uni_indep { spread(p[ix::O2_DETUNE]) } else { sp1 };
-        self.uni[1].set(self.n_uni2, self.uni_row2, sp2, width, blend);
+            // unison: detune ratios and stereo gains for this chunk
+            let width = p[ix::UNI_WIDTH] * 0.01;
+            let blend = (p[ix::UNI_BLEND] * 0.01).clamp(0.0, 1.0);
+            let spread = |det: f32| {
+                let det = (det * 0.01 + det_mod).clamp(0.0, 1.0);
+                MAX_SPREAD_ST * det * det
+            };
+            let sp1 = spread(p[ix::UNI_DETUNE]);
+            self.uni[0].set(self.n_uni, self.uni_row, sp1, width, blend);
+            let sp2 = if self.o2_uni_indep { spread(p[ix::O2_DETUNE]) } else { sp1 };
+            self.uni[1].set(self.n_uni2, self.uni_row2, sp2, width, blend);
 
-        // oscillators
-        let wamt1 = p[ix::O1_WAMT] * 0.01;
-        let wamt2 = p[ix::O2_WAMT] * 0.01;
-        let warp1 = if wamt1 > 0.0 || w.on(dst::WARP1) { self.warp1 } else { warp::OFF };
-        let warp2 = if wamt2 > 0.0 || w.on(dst::WARP2) { self.warp2 } else { warp::OFF };
-        // osc 2 runs when it is heard or when it is osc 1's FM modulator
-        let do2 = lvl2 > 0.0 || slots.iter().any(|s| s.1 == dst::LVL2 && s.2 > 0.0) || warp1 == warp::FM;
-        let o1 = OscIn::new(self.wave1, warp1, w.moved(dst::SHAPE1, sh1), w.moved(dst::WARP1, wamt1), dt1, &dt2, self.uni[0].rmax, n);
-        // what each unison copy played, row 0 the sample before the chunk: osc 2 is osc 1's FM
-        // modulator in the same sample, osc 1 is osc 2's one sample later
-        let mut y1: Copies = [[0f32; 8]; CHUNK + 1];
-        let mut y2: Copies = [[0f32; 8]; CHUNK + 1];
-        y1[0][..MAX_UNI].copy_from_slice(&self.last1);
-        let mut a1 = [[0f32; CHUNK]; 2];
-        if do2 {
-            let o2 = OscIn::new(self.wave2, warp2, w.moved(dst::SHAPE2, sh2), w.moved(dst::WARP2, wamt2), dt2, &dt1, self.uni[1].rmax, n);
-            let mut a2 = [[0f32; CHUNK]; 2];
-            let (n1, n2) = (self.n_uni, self.n_uni2);
-            let [u1, u2] = &self.uni;
-            let (ph1, ph2) = (&mut self.ph1, &mut self.ph2);
-            let mut run1 = |at: Range<usize>, y1: &mut Copies, y2: &Copies| o1.run(b, u1, ph1, at, &y2[1..], n2, y1, &mut a1);
-            let mut run2 = |at: Range<usize>, y1: &Copies, y2: &mut Copies| o2.run(b, u2, ph2, at, y1, n1, y2, &mut a2);
-            match (warp1 == warp::FM, warp2 == warp::FM) {
-                // each modulates the other: sample by sample
-                (true, true) => {
-                    for i in 0..n {
-                        run2(i..i + 1, &y1, &mut y2);
-                        run1(i..i + 1, &mut y1, &y2);
+            // oscillators
+            let wamt1 = p[ix::O1_WAMT] * 0.01;
+            let wamt2 = p[ix::O2_WAMT] * 0.01;
+            let warp1 = if wamt1 > 0.0 || w.on(dst::WARP1) { self.warp1 } else { warp::OFF };
+            let warp2 = if wamt2 > 0.0 || w.on(dst::WARP2) { self.warp2 } else { warp::OFF };
+            // osc 2 runs when it is heard or when it is osc 1's FM modulator
+            let do2 = lvl2 > 0.0 || slots.iter().any(|s| s.1 == dst::LVL2 && s.2 > 0.0) || warp1 == warp::FM;
+            let o1 = OscIn::new(self.wave1, warp1, w.moved(dst::SHAPE1, sh1), w.moved(dst::WARP1, wamt1), dt1, &dt2, self.uni[0].rmax, n);
+            // what each unison copy played, row 0 the sample before the chunk: osc 2 is osc 1's FM
+            // modulator in the same sample, osc 1 is osc 2's one sample later
+            let mut y1: Copies = [[0f32; 8]; CHUNK + 1];
+            let mut y2: Copies = [[0f32; 8]; CHUNK + 1];
+            y1[0][..MAX_UNI].copy_from_slice(&self.last1);
+            let mut a1 = [[0f32; CHUNK]; 2];
+            if do2 {
+                let o2 =
+                    OscIn::new(self.wave2, warp2, w.moved(dst::SHAPE2, sh2), w.moved(dst::WARP2, wamt2), dt2, &dt1, self.uni[1].rmax, n);
+                let mut a2 = [[0f32; CHUNK]; 2];
+                let (n1, n2) = (self.n_uni, self.n_uni2);
+                let [u1, u2] = &self.uni;
+                let (ph1, ph2) = (&mut self.ph1, &mut self.ph2);
+                let mut run1 = |at: Range<usize>, y1: &mut Copies, y2: &Copies| o1.run(b, u1, ph1, at, &y2[1..], n2, y1, &mut a1);
+                let mut run2 = |at: Range<usize>, y1: &Copies, y2: &mut Copies| o2.run(b, u2, ph2, at, y1, n1, y2, &mut a2);
+                match (warp1 == warp::FM, warp2 == warp::FM) {
+                    // each modulates the other: sample by sample
+                    (true, true) => {
+                        for i in 0..n {
+                            run2(i..i + 1, &y1, &mut y2);
+                            run1(i..i + 1, &mut y1, &y2);
+                        }
+                    }
+                    (false, true) => {
+                        run1(0..n, &mut y1, &y2);
+                        run2(0..n, &y1, &mut y2);
+                    }
+                    _ => {
+                        run2(0..n, &y1, &mut y2);
+                        run1(0..n, &mut y1, &y2);
                     }
                 }
-                (false, true) => {
-                    run1(0..n, &mut y1, &y2);
-                    run2(0..n, &y1, &mut y2);
+                self.last2.copy_from_slice(&y2[n][..MAX_UNI]);
+                let g = w.moved(dst::LVL2, lvl2);
+                let (gl, gr) = balance(p[ix::O2_PAN] * 0.01);
+                for i in 0..CHUNK {
+                    w.x[0][i] = a2[0][i] * g[i] * gl;
+                    w.x[1][i] = a2[1][i] * g[i] * gr;
                 }
-                _ => {
-                    run2(0..n, &y1, &mut y2);
-                    run1(0..n, &mut y1, &y2);
-                }
+            } else {
+                o1.run(b, &self.uni[0], &mut self.ph1, 0..n, &y2[1..], 1, &mut y1, &mut a1);
+                w.x = [[0.0; CHUNK]; 2];
             }
-            self.last2.copy_from_slice(&y2[n][..MAX_UNI]);
-            let g = w.moved(dst::LVL2, lvl2);
-            let (gl, gr) = balance(p[ix::O2_PAN] * 0.01);
+            self.last1.copy_from_slice(&y1[n][..MAX_UNI]);
+            let g = w.moved(dst::LVL1, lvl1);
+            let (gl, gr) = balance(p[ix::O1_PAN] * 0.01);
             for i in 0..CHUNK {
-                w.x[0][i] = a2[0][i] * g[i] * gl;
-                w.x[1][i] = a2[1][i] * g[i] * gr;
+                w.x[0][i] += a1[0][i] * g[i] * gl;
+                w.x[1][i] += a1[1][i] * g[i] * gr;
             }
-        } else {
-            o1.run(b, &self.uni[0], &mut self.ph1, 0..n, &y2[1..], 1, &mut y1, &mut a1);
-            w.x = [[0.0; CHUNK]; 2];
-        }
-        self.last1.copy_from_slice(&y1[n][..MAX_UNI]);
-        let g = w.moved(dst::LVL1, lvl1);
-        let (gl, gr) = balance(p[ix::O1_PAN] * 0.01);
-        for i in 0..CHUNK {
-            w.x[0][i] += a1[0][i] * g[i] * gl;
-            w.x[1][i] += a1[1][i] * g[i] * gr;
-        }
-        let sub = p[ix::SUB_LEVEL] * 0.01;
-        if sub > 0.0 {
-            let sine = b.table(SINE, 0, 0);
-            for i in 0..n {
-                let s = tables::read(sine, self.ph_sub) * sub;
-                self.ph_sub += w.dt[i] * self.sub_div;
-                if self.ph_sub >= 1.0 {
-                    self.ph_sub -= 1.0;
+            let sub = p[ix::SUB_LEVEL] * 0.01;
+            if sub > 0.0 {
+                let sine = b.table(SINE, 0, 0);
+                for i in 0..n {
+                    let s = tables::read(sine, self.ph_sub) * sub;
+                    self.ph_sub += w.dt[i] * self.sub_div;
+                    if self.ph_sub >= 1.0 {
+                        self.ph_sub -= 1.0;
+                    }
+                    w.x[0][i] += s;
+                    w.x[1][i] += s;
                 }
-                w.x[0][i] += s;
-                w.x[1][i] += s;
             }
-        }
-        if p[ix::NOISE_LEVEL] > 0.0 || w.on(dst::NOISE) {
-            let nl = w.moved(dst::NOISE, p[ix::NOISE_LEVEL] * 0.01);
-            self.hiss(p[ix::NOISE_COLOR] * 0.01, c.sr, &nl[..n], &mut w.x);
+            if p[ix::NOISE_LEVEL] > 0.0 || w.on(dst::NOISE) {
+                let nl = w.moved(dst::NOISE, p[ix::NOISE_LEVEL] * 0.01);
+                self.hiss(p[ix::NOISE_COLOR] * 0.01, c.sr, &nl[..n], &mut w.x);
+            }
         }
         // a Hybrid's oscillators can come in under the recording's attack: a struck string or bar
         // takes 10-20 ms to speak, an oscillator none, and the ear hears the two as a flam

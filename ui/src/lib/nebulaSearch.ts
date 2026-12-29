@@ -221,7 +221,7 @@ export interface LiveMeta { name: string; cat: string; role: Role }
 export function roleOfCategory(cat: string): Role | null {
   const m: Record<string, Role> = {
     '808': 'bass', Bas: 'bass', Bass: 'bass', Pluck: 'pluck', Arp: 'pluck', 'Plucks & Bells': 'pluck', Lead: 'lead', 'Leads & Winds': 'lead',
-    Pad: 'pad', Pads: 'pad', Klawisze: 'keys', 'Lo-fi': 'keys', Keys: 'keys', Dzwonki: 'bell', 'Dęte/Smyczki': 'orchestral', Textures: 'texture', FX: 'fx',
+    Pad: 'pad', Pads: 'pad', Klawisze: 'keys', 'Lo-fi': 'keys', Keys: 'keys', Dzwonki: 'bell', 'Dęte/Smyczki': 'orchestral', Choir: 'orchestral', Textures: 'texture', FX: 'fx',
   };
   return m[cat] ?? null;
 }

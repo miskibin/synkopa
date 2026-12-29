@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 use super::params::{defaults, ix, Patch};
 
 pub const CATEGORIES: &[&str] =
-    &["808", "Bas", "Pluck", "Lead", "Pad", "Klawisze", "Dzwonki", "Dęte/Smyczki", "Arp", "Lo-fi", "Textures", "FX"];
+    &["808", "Bas", "Pluck", "Lead", "Pad", "Klawisze", "Dzwonki", "Dęte/Smyczki", "Arp", "Lo-fi", "Textures", "FX", "Choir"];
 
 /// Preset names before 0.9.30, when the factory names were Polish (the app now names them in
 /// English and translates them for display): old name → current name. Projects saved with an old
@@ -4481,6 +4481,90 @@ fn build() -> Vec<Preset> {
                 (FX_OUT, -10.0),
             ],
             &[(VEL, CUT, oct(1.8)), (VEL, DETUNE, 24.0), (MAC1, CUT, oct(2.2)), (MAC2, DETUNE, 55.0)],
+        ),
+        pr(
+            "Choir • Cathedral",
+            "Choir",
+            &[
+                (CH_SOURCE, 1.0),
+                (VOWEL_X, 50.0),
+                (VOWEL_Y, 100.0),
+                (CH_BREATH, 30.0),
+                (CH_VIB, 44.0),
+                (CH_SPREAD, 52.0),
+                (CH_TONE, 0.0),
+                (AMP_A, 230.0),
+                (AMP_R, 1280.0),
+                (UNI_WIDTH, 84.0),
+                (FLT_HPF, 62.0),
+                (FX_REVERB, 39.0),
+                (FX_RSIZE, 4.2),
+                (FX_OUT, 0.0),
+            ],
+            &[],
+        ),
+        pr(
+            "Choir • Vespers",
+            "Choir",
+            &[
+                (CH_SOURCE, 1.0),
+                (VOWEL_X, 100.0),
+                (VOWEL_Y, 52.0),
+                (CH_BREATH, 35.0),
+                (CH_VIB, 32.0),
+                (CH_SPREAD, 41.0),
+                (CH_TONE, -38.0),
+                (AMP_A, 260.0),
+                (AMP_R, 1250.0),
+                (UNI_WIDTH, 68.0),
+                (FLT_HPF, 62.0),
+                (FX_REVERB, 30.0),
+                (FX_RSIZE, 3.2),
+                (FX_OUT, 1.7),
+            ],
+            &[],
+        ),
+        pr(
+            "Choir • Halo",
+            "Choir",
+            &[
+                (CH_SOURCE, 1.0),
+                (VOWEL_X, 100.0),
+                (VOWEL_Y, 0.0),
+                (CH_BREATH, 54.0),
+                (CH_VIB, 30.0),
+                (CH_SPREAD, 55.0),
+                (CH_TONE, 46.0),
+                (AMP_A, 430.0),
+                (AMP_R, 1700.0),
+                (UNI_WIDTH, 96.0),
+                (FLT_HPF, 62.0),
+                (FX_REVERB, 39.0),
+                (FX_RSIZE, 5.0),
+                (FX_OUT, 0.0),
+            ],
+            &[],
+        ),
+        pr(
+            "Choir • Chamber",
+            "Choir",
+            &[
+                (CH_SOURCE, 1.0),
+                (VOWEL_X, 0.0),
+                (VOWEL_Y, 55.0),
+                (CH_BREATH, 20.0),
+                (CH_VIB, 36.0),
+                (CH_SPREAD, 32.0),
+                (CH_TONE, 8.0),
+                (AMP_A, 75.0),
+                (AMP_R, 480.0),
+                (UNI_WIDTH, 60.0),
+                (FLT_HPF, 62.0),
+                (FX_REVERB, 12.0),
+                (FX_RSIZE, 1.65),
+                (FX_OUT, 0.0),
+            ],
+            &[],
         ),
     ]
 }

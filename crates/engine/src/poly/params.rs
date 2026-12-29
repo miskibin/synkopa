@@ -247,6 +247,13 @@ params! {
     ARP_RATE = choice("arp_rate", "Arp rate", 4.0, ARP_RATES);
     ARP_OCT = choice("arp_oct", "Arp octaves", 1.0, ARP_OCTS);
     ARP_GATE = p("arp_gate", "Arp gate", 15.0, 100.0, 55.0, "%", false);
+    CH_SOURCE = choice("choir", "Source", 0.0, &["Oscillators", "Choir"]);
+    VOWEL_X = p("vowel_x", "Vowel X", 0.0, 100.0, 50.0, "%", false);
+    VOWEL_Y = p("vowel_y", "Vowel Y", 0.0, 100.0, 100.0, "%", false);
+    CH_BREATH = p("ch_breath", "Breath", 0.0, 100.0, 32.0, "%", false);
+    CH_VIB = p("ch_vib", "Vibrato", 0.0, 100.0, 42.0, "%", false);
+    CH_SPREAD = p("ch_spread", "Scatter", 0.0, 100.0, 48.0, "%", false);
+    CH_TONE = p("ch_tone", "Colour", -100.0, 100.0, 0.0, "%", false);
     SMP_LEVEL = p("smp_level", "Level", 0.0, 200.0, 0.0, "%", false);
     SMP_COARSE = p("smp_coarse", "Coarse", -24.0, 24.0, 0.0, "st", false);
     SMP_FINE = p("smp_fine", "Fine", -100.0, 100.0, 0.0, "ct", false);
@@ -297,7 +304,7 @@ pub struct SectionDef {
 }
 
 /// (id, name, first param, last param + 1): the layout of the synth panel.
-const SECTIONS: [(&str, &str, usize, usize); 20] = [
+const SECTIONS: [(&str, &str, usize, usize); 21] = [
     ("osc1", "Osc 1", ix::O1_WAVE, ix::O2_WAVE),
     ("osc2", "Osc 2", ix::O2_WAVE, ix::SUB_LEVEL),
     ("subnoise", "Sub / Noise", ix::SUB_LEVEL, ix::UNI_VOICES),
@@ -312,7 +319,8 @@ const SECTIONS: [(&str, &str, usize, usize); 20] = [
     ("voice", "Voice", ix::V_MODE, ix::FX_DRIVE),
     ("fx", "Effects", ix::FX_DRIVE, ix::MACRO1),
     ("macros", "Macros", ix::MACRO1, ix::ARP_MODE),
-    ("arp", "Arpeggiator", ix::ARP_MODE, ix::SMP_LEVEL),
+    ("arp", "Arpeggiator", ix::ARP_MODE, ix::CH_SOURCE),
+    ("choir", "Choir", ix::CH_SOURCE, ix::SMP_LEVEL),
     // the sample layer of a Hybrid channel (see `voice::Layer`): a plain synth channel has none
     ("layer", "Sample layer", ix::SMP_LEVEL, ix::LF_TYPE),
     ("lfilter", "Layer filter", ix::LF_TYPE, ix::LA_A),

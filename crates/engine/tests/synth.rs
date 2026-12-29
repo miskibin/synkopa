@@ -223,7 +223,7 @@ fn the_catalog_lists_sections_and_complete_presets() {
         ids,
         [
             "osc1", "osc2", "subnoise", "unison", "analog", "filter", "ampenv", "modenv", "lfo1", "lfo2", "matrix", "voice", "fx",
-            "macros", "arp"
+            "macros", "arp", "choir"
         ]
     );
     assert!(cat.synth.presets.len() >= 30);
@@ -980,4 +980,39 @@ fn arpeggiator_steps_and_sparkles_cleanly() {
     let diff: f32 = sl.iter().zip(&sr_buf).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
     assert!(peak(&sl) > 0.1 && diff > 0.01, "sparkle mode should twinkle in stereo");
     assert_eq!(clicks(&sl, &sr_buf), 0);
+}
+
+#[test]
+fn choir_morphs_held_notes_and_respects_width_and_stop() {
+    for sr in [44100., 48000., 96000.] {
+        let mut p = presets::by_name("Choir • Cathedral").unwrap().patch;
+        p[ix::UNI_WIDTH] = 0.;
+        p[ix::FX_REVERB] = 0.;
+        let render = |sweep: bool| {
+            let mut s = SynthInst::new(72, p, sr);
+            for k in [38, 50, 57, 65, 69, 76] {
+                s.key_down(k, 0.9, Dest::Click);
+            }
+            let (l, r) = lab::run(&mut s, 0.5, sr);
+            assert_eq!(l, r);
+            assert!(peak(&l) > 0.01);
+            if sweep {
+                s.set_param(ix::VOWEL_X, 100.);
+                s.set_param(ix::VOWEL_Y, 0.);
+            }
+            s.set_param(ix::UNI_WIDTH, 100.);
+            let (l, r) = lab::run(&mut s, 0.5, sr);
+            assert!(l.iter().chain(&r).all(|x| x.is_finite() && x.abs() < 1.));
+            assert!(residual_db(&l, &r) > -20.);
+            for lane in [&l, &r] {
+                assert!(lab::click_flags(lane, sr, 3.0).is_empty());
+            }
+            s.silence();
+            assert_eq!(peak(&lab::run(&mut s, 0.1, sr).0), 0.);
+            l
+        };
+        let held = render(true);
+        assert_eq!(held, render(true));
+        assert!(residual_db(&held, &render(false)) > -10.);
+    }
 }

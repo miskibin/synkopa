@@ -1,0 +1,20 @@
+.choir .syn-top { justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.choir .syn-top strong { font: 600 14px var(--sans); letter-spacing: -.025em; color: var(--fg-hi); }
+.choir .syn-tabs { flex-wrap: wrap; }
+.choir .syn-tabs button { padding: 0 11px; letter-spacing: .01em; }
+.choir .syn-tabs button.on { box-shadow: inset 0 -2px #66dbca; }
+.choir-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(200px, 1fr); gap: 8px; padding: 10px; }
+.choir-map { grid-row: span 3; }
+.choir-params { display: flex; align-items: center; justify-content: space-around; padding: 5px 0; gap: 4px; }
+.choir-field { flex: 1; position: relative; overflow: hidden; min-height: 184px; }
+.choir-pad { position: absolute; inset: 23px 30px; cursor: crosshair; touch-action: none; }
+.choir-pad::before { content: ''; position: absolute; inset: -30px -36px; background: radial-gradient(circle, #a5bde02b 1px, transparent 1.2px) center / 14px 14px; }
+.choir-vowel, .choir-point { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; }
+.choir-point::before, .choir-point::after { content: ''; position: absolute; background: #81ecda38; }
+.choir-point::before { left: -500px; right: -500px; height: 1px; top: 5px; }
+.choir-point::after { top: -300px; bottom: -300px; width: 1px; left: 5px; }
+.choir-vowel { color: var(--fg-hi); width: 30px; height: 30px; border: 1px solid var(--line2); font: 600 12px var(--sans); background: var(--bg3); padding: 0; cursor: pointer; }
+.choir-vowel:hover, .choir-vowel:focus-visible { border-color: #66dbca; }
+.choir-vowel[aria-pressed=true] { color: #102928; background: #81ecda; }
+.choir-point { pointer-events: none; width: 11px; height: 11px; background: #81ecda; box-shadow: 0 0 0 16px #66dbca22, 0 0 0 34px #66dbca10, 0 0 44px 19px #66dbca40; }
+@media (max-width: 555px) { .choir-grid { grid-template-columns: 1fr; } }

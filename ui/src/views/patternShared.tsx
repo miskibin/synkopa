@@ -1,3 +1,4 @@
+import { CHOIR_DEFAULT } from '../lib/synth';
 import { patchBus, mixerInserts } from '../state/store';
 import { sounds, makePatch, openLayers } from '../state/instrumentPatch';
 // What the Channel Rack and the Piano roll windows share: sizing hooks, the window frame
@@ -352,6 +353,9 @@ function stockInstrumentItems(pick: (p: InstrumentPick) => void, find?: () => vo
   const synth = presetItems('synth', pick);
   if (synth.length) stock.push({ t: 'sub', label: t('b.pe.menuSynth'), device: { t: 'inst', kind: 'synth' }, items: synth });
   stock.push({ t: 'item', label: 'Synkopa Instruments', device: { t: 'inst', kind: 'keys' }, act: () => pick({ kind: 'keys' }) });
+  if (S.catalog?.synth.presets.some(p => p.name === CHOIR_DEFAULT)) {
+    stock.push({ t: 'item', label: 'Synkopa Choir', device: { t: 'inst', kind: 'synth' }, act: () => pick({ kind: 'synth', preset: CHOIR_DEFAULT }) });
+  }
   const hybrid = presetItems('hybrid', pick);
   if (hybrid.length) stock.push({ t: 'sub', label: 'Hybrid', device: { t: 'inst', kind: 'hybrid' }, items: hybrid });
   stock.push(

@@ -22,6 +22,7 @@
 //! generated once (see [`tables::bank`]) when the first instance is made.
 
 pub mod analog;
+mod choir;
 pub mod fx;
 pub mod hybrid;
 pub mod lab;
@@ -539,6 +540,9 @@ impl SynthInst {
         for v in self.voices.iter_mut() {
             v.on = false;
         }
+        // The global filters also hold energy after a panic, especially on sustained voices.
+        self.hp = [Svf::default(); 2];
+        self.tilt = [0.; 2];
         self.fx.reset();
     }
 

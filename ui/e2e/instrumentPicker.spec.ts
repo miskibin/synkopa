@@ -1,6 +1,6 @@
 // The Plugin picker: Synkopa's instruments and the plugins in one list, a plugin once however many
 // formats it is installed in, with presets and formats beside it. It adds, replaces, and remembers.
-import { expect, pollEngine, test } from './fixtures';
+import { expect, MOD, playing, pollEngine, test } from './fixtures';
 import type { Page } from '@playwright/test';
 
 type Scan = { instruments: { name: string; format: string; cid: string; vendor: string }[] };
@@ -28,7 +28,7 @@ test.beforeEach(async ({ app }) => {
 test('one list by name holds Synkopa\'s instruments and each plugin once', async ({ app }) => {
   await open(app);
   const names = app.locator('.fxp-li > .ell:not(.fxp-ctx)');
-  await expect(names).toHaveText(['Abacus', 'Hybrid', 'Instrument Patcher', 'Music Box', 'Resonator', 'Synkopa Instruments', 'Synthesizer', 'Vital']);
+  await expect(names).toHaveText(['Abacus', 'Hybrid', 'Instrument Patcher', 'Music Box', 'Resonator', 'Synkopa Choir', 'Synkopa Instruments', 'Synthesizer', 'Vital']);
   await app.keyboard.press('Escape');
   await expect(field(app)).toBeHidden();
 });
@@ -120,4 +120,53 @@ test('Replace opens it for that channel and keeps the channel', async ({ app }) 
   await field(app).fill('abacus');
   await field(app).press('Enter');
   await pollEngine(app, s => s.project.channels?.filter(c => c.kind === 'plugin').map(c => c.name)).toEqual(['Abacus']);
+});
+
+test('Choir XY edits one patch, undoes both axes together and keeps the editor on a custom sound', async ({ app }) => {
+  await open(app);
+  await field(app).fill('Synkopa Choir');
+  await field(app).press('Enter');
+  const panel = app.locator('.choir');
+  const patch = () => pollEngine(app, s => {
+    const c = s.project.channels?.at(-1);
+    if (c?.kind === 'synth') return [c.synth.preset, c.synth.params.vowel_x, c.synth.params.vowel_y];
+  });
+  await patch().toEqual(['Choir • Cathedral', 50, 100]);
+  const pad = panel.locator('.choir-pad');
+  const box = (await pad.boundingBox())!;
+  await app.mouse.move(box.x + box.width / 2, box.y + box.height);
+  await app.mouse.down();
+  await app.mouse.move(box.x + box.width, box.y, { steps: 10 });
+  await app.mouse.up();
+  await patch().toEqual([null, 100, 0]);
+  await app.keyboard.press(`${MOD}+z`);
+  await patch().toEqual(['Choir • Cathedral', 50, 100]);
+  await panel.getByRole('button', { name: 'Chamber' }).click();
+  await patch().toEqual(['Choir • Chamber', 0, 55]);
+  await panel.getByRole('button', { name: 'EE', exact: true }).press('Enter');
+  await patch().toEqual([null, 0, 0]);
+});
+
+test('a Choir pad take records two lanes as one undo step', async ({ app }) => {
+  await app.getByRole('button', { name: 'Channel rack', exact: true }).click();
+  await app.locator('.addch').click();
+  await app.getByRole('menuitem', { name: 'Synkopa Choir', exact: true }).click();
+  const box = (await app.locator('.choir-pad').boundingBox())!;
+  await app.evaluate(async () => {
+    const m = (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock;
+    await m.transportSet({ recAudio: false, recNotes: false, recAutomation: true, rec: true, countIn: false });
+    await m.transportPlay(0);
+  });
+  await playing(app, true);
+  await app.mouse.move(box.x + 10, box.y + 10);
+  await app.mouse.down();
+  await app.mouse.move(box.x + box.width - 30, box.y + box.height - 30, { steps: 8 });
+  await app.mouse.up();
+  const lanes = () => pollEngine(app, s => (s.project.automations ?? []).flatMap(a =>
+    a.target.kind === 'synth' && a.target.param.startsWith('vowel_') && s.project.clips.some(c => c.kind === 'auto' && c.ref === a.id)
+      ? [a.target.param] : []).sort());
+  await lanes().toEqual(['vowel_x', 'vowel_y']);
+  await app.evaluate(() => (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock.transportStop());
+  await app.keyboard.press(`${MOD}+z`);
+  await lanes().toEqual([]);
 });

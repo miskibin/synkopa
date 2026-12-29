@@ -10,6 +10,7 @@ import { t as tr, tName, type TranslationKey } from '../lib/i18n';
 import { KEYS_CATALOG } from '../lib/keysCatalog';
 import { pluginVariants, variantName } from '../lib/pluginVariants';
 import { createSignal } from '../lib/reactive';
+import { CHOIR_DEFAULT } from '../lib/synth';
 import { RES_PRESETS } from '../lib/resonator';
 import { instrumentMemory, instrumentPluginKey, projectInstruments } from '../state/instrumentUse';
 import { sounds } from '../state/instrumentPatch';
@@ -43,7 +44,7 @@ export function InstrumentPickerHost() {
 }
 
 /** `base`: a preset row's instrument key (usage and pins belong to the instrument). */
-type Entry = PickEntry & { base?: string; kind?: BuiltinInstrument; patcher?: true; builds?: PluginInfo[] };
+type Entry = PickEntry & { base?: string; initial?: string; kind?: BuiltinInstrument; patcher?: true; builds?: PluginInfo[] };
 /** A preset (or a plugin's build) with what choosing it does. */
 type Preset = PickPreset & { pick?: InstrumentPick; patch?: { sound?: Sound }; plugin?: PluginInfo };
 
@@ -59,12 +60,13 @@ const STOCK: { kind: BuiltinInstrument; name: () => string; desc: TranslationKey
   { kind: 'musicbox', name: () => tr('b.pe.menuMusicBoxShort'), desc: 'c.ipick.musicbox' },
 ];
 /** An instrument's sounds, its starting point first, then by category as its own menu lists them. */
-function presetsOf(kind: BuiltinInstrument): Preset[] {
+function presetsOf(kind: BuiltinInstrument, choir: boolean): Preset[] {
   if (kind === 'synth' || kind === 'hybrid') {
     const cat = S.catalog?.[kind];
     if (!cat) return [];
+    if (choir) return cat.presets.filter(p => p.category === 'Choir').map(p => ({ name: p.name, pick: { kind, preset: p.name } }));
     return [{ name: tr(kind === 'synth' ? 'b.pe.menuSynthEmpty' : 'b.pe.menuHybridEmpty'), pick: { kind, preset: null } },
-      ...cat.categories.flatMap(c => cat.presets.filter(p => p.category === c).map((p): Preset => ({ name: tName(p.name), group: tName(c), pick: { kind, preset: p.name } })))];
+      ...cat.categories.filter(c => c !== 'Choir').flatMap(c => cat.presets.filter(p => p.category === c).map((p): Preset => ({ name: tName(p.name), group: tName(c), pick: { kind, preset: p.name } })))];
   }
   if (kind === 'keys') return KEYS_CATALOG.map(k => ({ name: k.name, pick: { kind, instrument: k.id } }));
   if (kind === 'resonator') return RES_PRESETS.map(r => ({ name: r.name, pick: { kind, preset: r.name } }));
@@ -73,8 +75,13 @@ function presetsOf(kind: BuiltinInstrument): Preset[] {
 
 /** What the instrument picker and the Browser's Plugins tab list. */
 export type InstrumentEntry = Entry;
-const stockEntries = (): Entry[] => STOCK.filter(s => (s.kind !== 'synth' && s.kind !== 'hybrid') || S.catalog?.[s.kind])
-  .map(s => ({ key: s.kind, kind: s.kind, name: s.name(), desc: tr(s.desc) }));
+const stockEntries = (): Entry[] => [
+  ...STOCK.filter(s => (s.kind !== 'synth' && s.kind !== 'hybrid') || S.catalog?.[s.kind])
+  .map(s => ({ key: s.kind, kind: s.kind, name: s.name(), desc: tr(s.desc) })),
+  ...(S.catalog?.synth.presets.some(p => p.name === CHOIR_DEFAULT) ? [{
+    key: 'choir', kind: 'synth' as const, initial: CHOIR_DEFAULT, name: 'Synkopa Choir', desc: '8 voices per note · 11 vowels · XY · Hall',
+  }] : []),
+];
 const pluginEntries = (): Entry[] => pluginVariants(pluginScan()?.instruments ?? []).map(builds => ({
   key: pluginKey(builds[0]), plugin: builds[0], builds, name: builds[0].name,
   desc: builds[0].unsupported ? tr('c.picker.unsupported') : [builds[0].vendor, builds[0].category].filter(Boolean).join(' · '),
@@ -120,13 +127,13 @@ function InstrumentPicker(props: { to: InstrumentTarget }) {
     });
   });
 
-  const presetCache = createMemo(() => new Map(builtins().map(e => [e.kind!, presetsOf(e.kind!)] as const)));
+  const presetCache = createMemo(() => new Map(builtins().map(e => [e.key, presetsOf(e.kind!, e.key === 'choir')] as const)));
   const patches = createMemo<Preset[]>(() => [
     { name: tr(typeof props.to.to === 'object' ? 'c.ipick.wrap' : 'c.ipick.newPatch'), patch: {} },
     ...sounds.map(s => ({ name: s.name, patch: { sound: s } })),
   ]);
   const builds = createMemo(() => new Map(plugins().filter(e => e.builds!.length > 1).map(e => [e.key, e.builds!.map((b): Preset => ({ name: variantName(b, e.builds!), plugin: b }))] as const)));
-  const presets = (e: Entry): Preset[] => (e.kind ? presetCache().get(e.kind) ?? [] : e.patcher ? patches() : builds().get(e.key) ?? []);
+  const presets = (e: Entry): Preset[] => (e.kind ? presetCache().get(baseKey(e)) ?? [] : e.patcher ? patches() : builds().get(e.key) ?? []);
   const docs = createMemo(() => new Map<string, Prepared>(all().map(e => [e.key, instrumentDoc(e)] as const)));
   // the category counts too ("bass" finds the synth's basses), after what matches by name
   const presetDocs = createMemo(() => [...builtins(), ...patcher()].flatMap(e => presets(e).map((p, i) => ({
@@ -149,7 +156,7 @@ function InstrumentPicker(props: { to: InstrumentTarget }) {
     closeInstrumentPicker();
     if (p) to.pick({ kind: 'plugin', plugin: p });
     else if (e.patcher) to.patch!(choice?.patch?.sound);
-    else to.pick(choice?.pick ?? (e.kind === 'synth' || e.kind === 'hybrid' ? { kind: e.kind, preset: null } : { kind: e.kind as 'keys' | 'musicbox' | 'resonator' }));
+    else to.pick(choice?.pick ?? (e.kind === 'synth' || e.kind === 'hybrid' ? { kind: e.kind, preset: e.initial ?? null } : { kind: e.kind as 'keys' | 'musicbox' | 'resonator' }));
   };
   const formats = (e: Entry) => [...new Set(e.builds!.map(b => PLUGIN_FORMAT_LABEL[b.format]))].join(' · ');
 

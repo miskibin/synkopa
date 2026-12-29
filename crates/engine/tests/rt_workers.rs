@@ -267,7 +267,9 @@ fn voices_beside_the_synths_sound_exactly_like_one_thread() {
 #[test]
 fn workers_do_not_allocate_while_playing() {
     let _serial = serial();
-    let (_, allocs, threads) = play(4, 400, true);
+    let mut p = project();
+    p.channels[7].src = ChannelSrc::Synth { synth: poly::preset_state("Choir • Cathedral").unwrap() };
+    let (_, allocs, threads) = play_project(p, 4, 400, true);
     assert_eq!(threads, 3);
     assert_eq!(allocs, 0, "the audio thread or a worker allocated");
 }

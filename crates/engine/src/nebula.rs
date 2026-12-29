@@ -470,7 +470,7 @@ fn synth_role(category: &str) -> Option<&'static str> {
         "Pad" | "Pads" => "pad",
         "Klawisze" | "Lo-fi" | "Keys" => "keys",
         "Dzwonki" => "bell",
-        "Dęte/Smyczki" => "orchestral",
+        "Dęte/Smyczki" | "Choir" => "orchestral",
         "Textures" => "texture",
         "FX" => "fx",
         _ => return None,
