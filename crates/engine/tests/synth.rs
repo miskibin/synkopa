@@ -1221,11 +1221,15 @@ fn choir_breath_does_not_burst_over_syllables() {
             p[ix::CH_BREATH] = breath;
             let mut s = SynthInst::new(54, p, SR as f32);
             s.key_down(55, 0.72, Dest::Click);
-            lab::run(&mut s, 0.12, SR as f32).0
+            lab::run(&mut s, 0.50, SR as f32).0
         };
         let dry = sing(0.);
         let airy = sing(100.);
-        let db = residual_db(&airy, &dry);
-        assert!((-65.0..-28.0).contains(&db), "{name} onset breath residual {db} dB");
+        // Subtract identical pitched takes and measure just the aspiration.
+        let ms = SR as usize / 1000;
+        let attack = residual_db(&airy[..80 * ms], &dry[..80 * ms]);
+        let held = residual_db(&airy[250 * ms..], &dry[250 * ms..]);
+        assert!((-60.0..-25.0).contains(&held), "{name} sustained breath {held} dB");
+        assert!(attack < held - 3.0, "{name} initial breath {attack} vs held {held} dB");
     }
 }

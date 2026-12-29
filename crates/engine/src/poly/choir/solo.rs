@@ -391,15 +391,17 @@ impl Solo {
             a.dy = (gain * y - a.y) / INTERVAL as f32;
         }
         self.instability =
-            (0.043 + 0.11 * entering + 0.11 * onset + 0.15 * self.release + 0.043 * movement) * if self.soprano { 0.65 } else { 1. };
+            (0.052 + 0.11 * entering + 0.11 * onset + 0.29 * self.release + 0.062 * movement) * if self.soprano { 0.65 } else { 1. };
         self.air_poles = [(first, 195.), (second, 240.), (third, 465.)].map(|(f, w)| Pole::new(f, w, sr));
-        // Automation can put several singers at maximum breath on the
-        // same syllable. Keep aspiration coupled to voicing and avoid
-        // stacking a separate noise burst on the moving formants.
+        // A short swell of aspiration on every note stacks into a hiss
+        // in unison. Fade up to the sustained breath over the first 100 ms.
+        // Legato and breath automation do not restart this ramp.
+        let u = ((t - 0.050) / 0.050).clamp(0., 1.);
+        let breath = 0.07 + 0.93 * u * u * (3. - 2. * u);
         self.air = p[ix::CH_BREATH]
             * 0.01
-            * (0.0036 + 0.0045 * open_folds + 0.002 * self.release + 0.001 * movement)
-            * (0.65 + 0.35 * support)
+            * breath
+            * (0.0052 + 0.006 * self.release + 0.004 * movement)
             * (sr / 48000.).sqrt()
             * (0.82 + ring)
             * if self.soprano { 0.52 } else { 1. };
@@ -442,7 +444,7 @@ impl Solo {
                 pole.tick(res, air);
             }
             let sample = voiced * (1. + self.shimmer * (0.29 + 2.8 * self.instability))
-                + self.air * (self.noise[0].band + 0.67 * self.noise[1].band + 0.83 * self.noise[2].band);
+                + self.air * (self.noise[0].band + 0.67 * self.noise[1].band + 1.46 * self.noise[2].band);
             // Soft knee for extreme colour/velocity combinations.
             let excess = (sample.abs() - 0.50).max(0.);
             let sample = sample - (excess * excess / (0.15 + excess)).copysign(sample);
