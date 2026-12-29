@@ -96,6 +96,24 @@ fn turn_a_knob(path: &str, knob: (i16, i16)) -> Vec<String> {
         .expect("Synkopa's plugin window is on the screen");
     let g = x.get_geometry(frame).unwrap().reply().unwrap();
     assert!(g.height > wave_plugin_windows::header::HEIGHT as u16, "the plugin area is below the header");
+    // A real plugin selects keys on its own X11 connection. Focusing the editor
+    // must still reach Synkopa, including the release when the frame loses focus.
+    let notes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let got = notes.clone();
+    windows.set_key_handler(std::rc::Rc::new(move |k| got.borrow_mut().push((k.code, k.down))));
+    wave_plugin_windows::set_typing_keyboard(true);
+    let focus = |id| x.set_input_focus(x11rb::protocol::xproto::InputFocus::PARENT, id, 0u32).unwrap().check().unwrap();
+    focus(frame);
+    pump(&lp, Duration::from_millis(100));
+    x.xtest_fake_input(2, 52, 0, root, 0, 0, 0).unwrap().check().unwrap(); // Z
+    pump(&lp, Duration::from_millis(100));
+    assert_eq!(*notes.borrow(), [("KeyZ", true)]);
+    focus(root);
+    x.xtest_fake_input(3, 52, 0, root, 0, 0, 0).unwrap().check().unwrap();
+    pump(&lp, Duration::from_millis(100));
+    assert_eq!(*notes.borrow(), [("KeyZ", true), ("KeyZ", false)]);
+    wave_plugin_windows::set_typing_keyboard(false);
+
     let before = handle.params();
     let at = x.translate_coordinates(frame, root, 0, 0).unwrap().reply().unwrap();
     let (cx, cy) = (at.dst_x + knob.0, at.dst_y + knob.1);

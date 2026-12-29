@@ -28,7 +28,7 @@ windows-sys = { version = "0.61", features = [
 # X11 in pure Rust: no libX11 / libxcb at build or run time, and no process-wide Xlib
 # error handler shared with the plugins.
 [target.'cfg(target_os = "linux")'.dependencies]
-x11rb = "0.13"
+x11rb = { version = "0.13", features = ["xkb"] }
 
 # AppKit through objc2 (the bindings tao already links): an NSWindow per editor, its header
 # drawn with Core Graphics.

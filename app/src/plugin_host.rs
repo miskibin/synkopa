@@ -237,7 +237,7 @@ fn ui(ed: &dyn Editor, call: serde_json::Value) -> Result<serde_json::Value, Str
             if !ed.has_editor() {
                 return Err(crate::plugins::NO_EDITOR.into());
             }
-            let opening = cfg!(any(windows, target_os = "macos")) && !ed.is_editor_open();
+            let opening = wave_plugin_windows::header::KEYS_BUTTON && !ed.is_editor_open();
             if opening {
                 wave_plugin_windows::set_keys_to_plugin(tag, flag("keysToPlugin"));
             }
@@ -261,6 +261,8 @@ fn ui(ed: &dyn Editor, call: serde_json::Value) -> Result<serde_json::Value, Str
         }
         "close" => ed.close_editor().map(|_| Value::Null),
         "isOpen" => Ok(Value::Bool(ed.is_editor_open())),
+        #[cfg(target_os = "linux")]
+        "editorFrames" => Ok(serde_json::json!(WINDOWS.with(|c| c.get().map(|w| w.editor_frames())))),
         "keys" => {
             wave_plugin_windows::set_typing_keyboard(flag("typing"));
             wave_plugin_windows::set_scale_layout(flag("scale"));

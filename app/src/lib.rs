@@ -44,6 +44,8 @@ mod plugin_isolation;
 #[cfg(target_os = "linux")]
 mod plugin_loop;
 pub mod plugin_probe;
+#[cfg(target_os = "linux")]
+mod plugin_screenshot;
 mod plugin_snapshot;
 mod plugin_store;
 mod plugins;
@@ -2680,6 +2682,26 @@ async fn capture_window(handle: AppHandle) -> R<Option<String>> {
     let Some(w) = handle.get_webview_window("main") else { return Ok(None) };
     // it waits for the picture: not on an async worker
     tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "linux")]
+        {
+            let windows = handle.state::<wave_plugin_windows::Service>();
+            let mut frames = windows.editor_frames();
+            // A hung sandbox must not hold up the report. Ask for registered frames only.
+            let start = std::time::Instant::now();
+            for host in handle.state::<Arc<App>>().plugins.isolated_hosts() {
+                if start.elapsed() >= std::time::Duration::from_millis(150) {
+                    break;
+                }
+                if let Ok(value) = host.ui(json!({ "op": "editorFrames" }), std::time::Duration::from_millis(50)) {
+                    if let Ok(ids) = serde_json::from_value::<Vec<u32>>(value) {
+                        frames.extend(ids);
+                    }
+                }
+            }
+            if let Some(shot) = plugin_screenshot::capture(windows.owner_window() as u32, &frames) {
+                return Some(shot);
+            }
+        }
         let shot = tauri_plugin_mcp_bridge::screenshot::capture_viewport_screenshot(&w, "jpeg", 85, Some(1920));
         tauri::async_runtime::block_on(shot).map(|s| s.data_url).inspect_err(|e| log::warn!("window screenshot: {e}")).ok()
     })

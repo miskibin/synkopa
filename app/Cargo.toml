@@ -89,6 +89,7 @@ gtk = "0.18"
 gdkx11 = "0.18"
 libloading = "0.9"
 webkit2gtk = "2"
+x11rb = { version = "0.13", features = ["composite"] }
 
 # tests/plugin_host_process.rs finds and clicks a plugin host's window like a user (XTEST)
 [target.'cfg(target_os = "linux")'.dev-dependencies]

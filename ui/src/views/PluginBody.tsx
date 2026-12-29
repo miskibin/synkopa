@@ -9,7 +9,7 @@ import { groupPluginParams, isParamModified, paramZero, pluginControlKind, snapN
 import { sliderStep } from '../lib/pluginParam';
 import { autoTweak, captureArmed, isAutomated, isOverridden, noteManualTweak, paramMenu, type Tweak } from '../state/automation';
 import { noteLastTweaked } from '../state/lastTweaked';
-import { locateMatches } from '../state/locate';
+import { locateMatches, locateReq } from '../state/locate';
 import { closeEditor, editorOpen, isNoEditor, isolationChanged, knownWithoutEditor, openEditor, setPluginIsolation } from '../state/pluginWindows';
 import { S } from '../state/store';
 import { say } from '../state/ui';
@@ -151,8 +151,8 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
     return v;
   };
 
-  const autoCount = () => params().filter(p => isAutomated(targetOf(p.id))).length;
-  const modCount = () => params().filter(isParamModified).length;
+  const autoCount = createMemo(() => params().filter(p => isAutomated(targetOf(p.id))).length);
+  const modCount = createMemo(() => params().filter(isParamModified).length);
 
   const shown = createMemo(() => {
     const s = q().trim().toLowerCase();
@@ -169,9 +169,44 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
     });
   });
 
-  // one grouping per change, not one per reader (every section reads it): a plugin with
-  // thousands of parameters regrouped several times on each knob move
-  const groups = createMemo(() => groupPluginParams(shown(), t('c.fx.pParams')));
+  // Large synths expose thousands of parameters. Keep search, filters and grouping global,
+  // but mount only a few rows ahead of the musician, in both Knobs and List.
+  const batchSize = 96;
+  const [limit, setLimit] = createSignal(batchSize);
+  let panel!: HTMLDivElement;
+  const more = () => setLimit(n => n + batchSize);
+  effect(() => {
+    void q();
+    void filter();
+    panel.scrollTop = 0;
+    setLimit(batchSize);
+  });
+  const grouped = createMemo(() => groupPluginParams(shown(), t('c.fx.pParams')));
+  const groups = createMemo(() => {
+    const all = grouped();
+    let remaining = limit();
+    if (shown().length <= remaining) return all;
+    const visible: typeof all = [];
+    for (const group of all) {
+      if (remaining <= 0) break;
+      visible.push(group.items.length <= remaining ? group : { ...group, items: group.items.slice(0, remaining) });
+      remaining -= group.items.length;
+    }
+    return visible;
+  });
+  // MIDI mapping's Locate can target a control beyond the initial batch.
+  effect(() => {
+    if (!locateReq()) return;
+    let offset = 0;
+    for (const group of grouped()) {
+      const index = group.items.findIndex(item => locateMatches(targetOf(item.param.id)));
+      if (index >= 0) {
+        setLimit(n => Math.max(n, offset + index + 1));
+        break;
+      }
+      offset += group.items.length;
+    }
+  });
   const hasFilters = () => q().trim().length > 0 || filter() !== 'all';
 
   return (
@@ -334,7 +369,9 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
         </div>
       </Show>
 
-      <div class="pbody-scroll">
+      <div class="pbody-scroll" ref={panel} onScroll={() => {
+        if (limit() < shown().length && panel.scrollHeight - panel.clientHeight - panel.scrollTop < 240) more();
+      }}>
         <Show
           when={groups().length > 0}
           fallback={
@@ -353,12 +390,12 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
             fallback={
               <div class="pbody-list">
                 <For each={groups()} keyed={g => g.id}>
-                  {g => (
+                  {(g, i) => (
                     <div class="pbody-lgrp" style={{ '--fxc': g().accent }}>
-                      <Show when={groups().length > 1}>
+                      <Show when={grouped().length > 1}>
                         <div class="pbody-lh">
                           <span class="fxsec-h">{g().title}</span>
-                          <span class="pbody-lcnt mono">{g().items.length}</span>
+                          <span class="pbody-lcnt mono">{grouped()[i()]?.items.length}</span>
                         </div>
                       </Show>
                       <For each={g().items} keyed={item => item.param.id}>
@@ -381,12 +418,12 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
           >
             <div class="pbody-grid">
               <For each={groups()} keyed={g => g.id}>
-                {g => (
+                {(g, i) => (
                   <section class="fxsec pbody-sec" style={{ '--fxc': g().accent }}>
                     <div class="pbody-sech">
                       <span class="fxsec-h">{g().title}</span>
-                      <Show when={groups().length > 1}>
-                        <span class="pbody-lcnt mono">{g().items.length}</span>
+                      <Show when={grouped().length > 1}>
+                        <span class="pbody-lcnt mono">{grouped()[i()]?.items.length}</span>
                       </Show>
                     </div>
                     <div class="pbody-secb">
@@ -408,6 +445,9 @@ export function PluginBody(props: { id: Id; plugin?: PluginRef; instrument?: boo
               </For>
             </div>
           </Show>
+        </Show>
+        <Show when={limit() < shown().length}>
+          <button type="button" class="smallbtn" onClick={more}>{t('c.patch.more')}</button>
         </Show>
       </div>
     </div>

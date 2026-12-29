@@ -1114,7 +1114,7 @@ impl Plugins {
     }
 
     /// Open (or bring forward) or close the plugin's own window, under Synkopa's header showing
-    /// `label`, pinned on top of the app when `pinned`. On Windows and macOS, `keys_to_plugin` sets
+    /// `label`, pinned on top of the app when `pinned`. `keys_to_plugin` sets
     /// keyboard priority for a new editor. This waits for the UI thread to handle the window.
     pub fn editor(
         &self,
@@ -1144,7 +1144,7 @@ impl Plugins {
         let a = app.clone();
         app.run_on_main_thread(move || {
             let w = a.state::<wave_plugin_windows::Service>();
-            let opening = cfg!(any(windows, target_os = "macos"))
+            let opening = wave_plugin_windows::header::KEYS_BUTTON
                 && open
                 && !match &h {
                     Handle::Vst3(h) => h.is_editor_open(),

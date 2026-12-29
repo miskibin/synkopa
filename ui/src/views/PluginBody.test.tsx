@@ -70,6 +70,34 @@ describe('One core', () => {
 });
 
 describe('PluginBody', () => {
+  it('searches and filters the whole plugin while mounting its controls in batches', async () => {
+    const many = Array.from({ length: 1200 }, (_, id) => ({
+      id, name: `Control ${id}`, group: 'Modulation', value: id === 1199 ? 1 : 0, def: 0, display: String(id),
+    }));
+    fake.pluginParams.mockResolvedValueOnce(many);
+    const { container } = render(() => <PluginBody id={8} instrument />);
+    const cells = () => container.querySelectorAll('.pbody-knobcell').length;
+    await vi.waitFor(() => expect(cells()).toBeGreaterThan(0), { timeout: 10000 });
+    const first = cells();
+    expect(first).toBeLessThan(150);
+    const panel = container.querySelector('.pbody-scroll')!;
+    fireEvent.scroll(panel);
+    settle();
+    expect(cells()).toBeGreaterThan(first);
+    const search = container.querySelector('.pbody-q')!;
+    fireEvent.input(search, { target: { value: 'Control 1199' } });
+    settle();
+    expect(cells()).toBe(1);
+    expect(container.querySelector('[aria-label="Control 1199"]')).toBeTruthy();
+    fireEvent.input(search, { target: { value: '' } });
+    settle();
+    expect(cells()).toBe(first);
+    fireEvent.click(container.querySelectorAll('.pbody-filt button')[2]);
+    settle();
+    expect(cells()).toBe(1);
+    expect(container.querySelector('[aria-label="Control 1199"]')).toBeTruthy();
+  });
+
   it('keeps the knob being dragged in the page while its value changes', () => {
     const el = knobCell('Drive'), other = knobCell('Tone'), dial = dialOf('Drive');
     // 150 px vertical travel = full 0..1 range (from 0.2: -15px → 0.3, -60px → 0.6, -105px → 0.9)
