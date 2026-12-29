@@ -172,7 +172,9 @@ cd app && cargo tauri dev
 
 Prerequisites, ASIO, the repository layout and tests are in [BUILDING.md](BUILDING.md). Pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md) and [`docs/architecture.md`](docs/architecture.md). Found a bug or miss something from FL? [Open an issue](https://github.com/miskibin/synkopa/issues) or join the [Discord](https://discord.gg/zHMjE3fCY).
 
-If you enjoy Synkopa, you can optionally [support its development on GitHub Sponsors](https://github.com/sponsors/miskibin).
+If you enjoy Synkopa, you can optionally support its development.
+
+[![Sponsor Synkopa](site/redesign-react/src/studio/sponsor-badge.svg)](https://github.com/sponsors/miskibin)
 
 ## Credits
 
