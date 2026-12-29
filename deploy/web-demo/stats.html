@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="pl">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>
+    Synkopa · Statystyki
+  </title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #101115;
+      color: #efeff2;
+      font:
+        14px/1.5 'Segoe UI',
+        Arial,
+        sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    main {
+      max-width: 1110px;
+      margin: auto;
+      padding: 28px 30px;
+    }
+    header,
+    .row,
+    .title,
+    .legend {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      padding-bottom: 21px;
+      border-bottom: 1px solid #303138;
+      color: #adb0bc;
+      font-size: 13px;
+    }
+    b {
+      color: #fff;
+      font-size: 19px;
+      letter-spacing: -0.7px;
+    }
+    b i {
+      display: inline-block;
+      width: 17px;
+      height: 4px;
+      background: #ffc74e;
+      box-shadow:
+        5px -7px #ffc74e,
+        -4px 7px #ffc74e;
+      margin: 0 15px 5px 5px;
+    }
+    mark {
+      color: #ffc961;
+      background: #352c1c;
+      padding: 5px 10px;
+      border-radius: 6px;
+    }
+    h1 {
+      font-size: 30px;
+      letter-spacing: -1px;
+      margin: 0;
+    }
+    h2 {
+      font-size: 17px;
+      letter-spacing: -0.3px;
+      margin: 0;
+    }
+    p,
+    small,
+    footer {
+      margin: 0;
+      color: #a6a8b5;
+      font-size: 13px;
+    }
+    .title {
+      margin: 26px 0 20px;
+    }
+    nav {
+      background: #1d1e24;
+      padding: 4px;
+      border-radius: 8px;
+    }
+    button {
+      font: inherit;
+      background: none;
+      border: 0;
+      border-radius: 5px;
+      color: #bebfc9;
+      cursor: pointer;
+      padding: 7px 14px;
+    }
+    button[aria-pressed='true'] {
+      background: #393b46;
+      color: white;
+    }
+    section {
+      border: 1px solid #30313b;
+      border-radius: 13px;
+      padding: 22px 24px;
+      background: #191a20;
+      min-width: 0;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      margin: 18px 0 12px;
+    }
+    .stats div + div {
+      padding-left: 22px;
+      border-left: 1px solid #34353d;
+    }
+    .stats strong {
+      font-size: 31px;
+      display: block;
+      letter-spacing: -1px;
+    }
+    .stats div:first-child strong {
+      color: #ffcb5f;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 16px 0;
+    }
+    .plot {
+      height: 184px;
+      display: flex;
+      gap: clamp(1px, 0.35vw, 5px);
+      align-items: end;
+      background: repeating-linear-gradient(to top, #30313a 0 1px, transparent 1px 25%);
+    }
+    .plot div {
+      flex: 1;
+      height: 100%;
+      display: flex;
+      align-items: end;
+      cursor: crosshair;
+      outline-offset: 1px;
+    }
+    .plot i {
+      background: #8aaafa;
+      width: 100%;
+      border-radius: 3px 3px 0 0;
+    }
+    .plot div:last-child i,
+    .plot div:hover i,
+    .plot div:focus i {
+      background: #ffca5b;
+    }
+    .legend {
+      margin-top: 7px;
+      font-size: 12px;
+      color: #999fac;
+    }
+    .line {
+      margin: 16px 0 0;
+    }
+    .track {
+      height: 5px;
+      background: #30333f;
+      border-radius: 4px;
+      margin-top: 8px;
+    }
+    .track div {
+      height: 100%;
+      border-radius: 4px;
+      background: #8aaafa;
+    }
+    .grid section + section .track div {
+      background: #65d5bb;
+    }
+    #tip {
+      color: #ffcf74;
+    }
+    .empty {
+      padding-top: 18px;
+    }
+    footer {
+      padding-bottom: 10px;
+    }
+    summary {
+      cursor: pointer;
+      color: #bbbfd0;
+      margin-top: 14px;
+    }
+    @media (max-width: 670px) {
+      main {
+        padding: 16px;
+      }
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      section {
+        padding: 16px;
+      }
+      .stats strong {
+        font-size: 24px;
+      }
+      .stats div + div {
+        padding-left: 10px;
+      }
+      small {
+        font-size: 11px;
+      }
+      h1 {
+        font-size: 25px;
+      }
+      button {
+        padding: 6px 12px;
+      }
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+    #gate {
+      max-width: 410px;
+      margin: 14vh auto;
+      padding: 24px;
+    }
+    #gate h1 {
+      font-size: 23px;
+      margin: 30px 0 6px;
+    }
+    input {
+      display: block;
+      width: 100%;
+      padding: 13px;
+      border: 1px solid #444854;
+      background: #17191f;
+      color: white;
+      border-radius: 7px;
+      margin: 8px 0 16px;
+    }
+    label {
+      display: block;
+      margin-top: 24px;
+    }
+    #gate button {
+      background: #ffcb5f;
+      color: #141418;
+      font-weight: 600;
+      width: 100%;
+      padding: 12px;
+    }
+    #message {
+      color: #ffaf9b;
+      margin-top: 14px;
+    }
+    header button {
+      background: #282b33;
+      color: #eee;
+    }
+  </style>
+  <body>
+    <form id="gate" autocomplete="off">
+      <b><i></i>Synkopa</b>
+      <h1>Statystyki aplikacji</h1>
+      <p>Wpisz prywatny token, żeby zobaczyć raport.</p>
+      <label for="token">Token dostępu</label>
+      <input id="token" type="password" required autocomplete="off" spellcheck="false" />
+      <button>Otwórz raport</button>
+      <p id="message" role="alert"></p>
+    </form>
+    <main hidden>
+      <header>
+        <b><i></i>Synkopa</b><span id="stamp"></span>
+        <div class="row"><button id="refresh">Odśwież</button><button id="logout">Wyloguj</button></div>
+      </header>
+      <div class="title">
+        <div>
+          <h1>Aktywność w aplikacji</h1>
+          <p id="range"></p>
+        </div>
+        <nav><button>7 dni</button><button>30 dni</button><button>90 dni</button></nav>
+      </div>
+      <section>
+        <div class="row">
+          <h2>Dzienne zgłoszenia uruchomienia</h2>
+          <span id="tip"></span>
+        </div>
+        <div class="stats">
+          <div><small>Dziś · w toku</small><strong></strong></div>
+          <div><small>Wczoraj</small><strong></strong></div>
+          <div><small>Średnia z pełnych dni</small><strong></strong></div>
+        </div>
+        <div class="plot"></div>
+        <div class="legend"></div>
+        <p class="empty" id="empty" hidden>Brak zgłoszeń w tym okresie.</p>
+      </section>
+      <div class="grid">
+        <section>
+          <h2>System operacyjny</h2>
+          <div id="os"></div>
+        </section>
+        <section>
+          <h2>Wersja Synkopy</h2>
+          <div id="version"></div>
+        </section>
+      </div>
+      <footer>
+        Udziały dotyczą zgłoszeń z wybranego okresu. Każdy profil ze zgodą może zgłosić start raz dziennie (UTC).
+        Ten sam profil może pojawić się w kilku dniach.
+        <details>
+          <summary>Jak czytać i odświeżać raport?</summary>
+          Każdy słupek pokazuje liczbę zgłoszeń. Najedź na niego, by zobaczyć wynik dnia. Brak zgłoszeń może
+          oznaczać również przerwę w zbieraniu danych. Średnia obejmuje wszystkie pełne dni zakresu, także te bez
+          zgłoszeń. Przycisk „Odśwież” pobiera aktualne dane z serwera.
+        </details>
+      </footer>
+    </main>
+    <script>
+      const $ = (s) => document.querySelector(s),
+        all = (s) => [...document.querySelectorAll(s)],
+        num = (n) => n.toLocaleString('pl-PL', { maximumFractionDigits: 1 }),
+        day = (s) => new Date(s).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+      let data,
+        token = '',
+        period = 30,
+        request;
+      function logout() {
+        request?.abort();
+        token = '';
+        data = null;
+        $('#token').value = '';
+        $('main').hidden = true;
+        $('#gate').hidden = false;
+        $('#message').textContent = '';
+        for (const node of all('.plot,.legend,#range,#os,#version,#tip,#stamp,strong')) node.replaceChildren();
+      }
+      async function loadReport() {
+        request?.abort();
+        const controller = (request = new AbortController());
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        try {
+          $('#message').textContent = '';
+          const response = await fetch('/stats/data', {
+            headers: { Authorization: 'Bearer ' + token },
+            cache: 'no-store',
+            credentials: 'omit',
+            redirect: 'error',
+            signal: controller.signal,
+          });
+          if (!response.ok) throw Error(response.status === 401 ? 'token' : 'server');
+          const result = await response.json();
+          if (controller !== request || !token) return;
+          data = result;
+          $('#stamp').textContent = 'Stan na ' + data.time + ' UTC';
+          draw(period);
+          $('#gate').hidden = true;
+          $('main').hidden = false;
+        } catch (error) {
+          if (controller !== request || !token) return;
+          logout();
+          $('#message').textContent =
+            error.message === 'token' ? 'Nieprawidłowy token.' : 'Nie udało się pobrać danych. Spróbuj ponownie.';
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+      $('#gate').onsubmit = (e) => {
+        e.preventDefault();
+        token = $('#token').value.trim();
+        $('#token').value = '';
+        loadReport();
+      };
+      $('#logout').onclick = logout;
+      $('#refresh').onclick = loadReport;
+      window.addEventListener('pagehide', logout);
+      function add(root, tag, str, cls) {
+        const node = document.createElement(tag);
+        node.textContent = str || '';
+        if (cls) node.className = cls;
+        root.append(node);
+        return node;
+      }
+      function draw(n) {
+        period = n;
+        all('nav button').forEach((b) => b.setAttribute('aria-pressed', parseInt(b.textContent) === n));
+        const days = Array.from({ length: n }, (_, i) =>
+            new Date(Date.parse(data.time.slice(0, 10)) - (n - 1 - i) * 86400000).toISOString().slice(0, 10),
+          ),
+          values = days.map((k) => data.daily[k] || 0),
+          max = Math.max(1, ...values),
+          sum = values.reduce((a, b) => a + b, 0);
+        $('#range').textContent = day(days[0]) + ' – ' + day(days.at(-1)) + ' · ' + num(sum) + ' zgł.';
+        $('#empty').hidden = !!sum;
+        all('strong').forEach(
+          (el, i) => (el.textContent = num([values.at(-1), values.at(-2), (sum - values.at(-1)) / (n - 1)][i])),
+        );
+        const plot = $('.plot'),
+          legend = $('.legend');
+        plot.replaceChildren();
+        legend.replaceChildren();
+        $('#tip').textContent = '';
+        days.forEach((k, i) => {
+          let item = add(plot, 'div'),
+            msg = day(k) + ' · ' + num(values[i]);
+          item.tabIndex = 0;
+          item.setAttribute('aria-label', msg);
+          item.onfocus = item.onmouseenter = () => ($('#tip').textContent = msg);
+          add(item, 'i').style.height = (100 * values[i]) / max + '%';
+          if ([0, Math.floor(n / 3), Math.floor((2 * n) / 3), n - 1].includes(i)) add(legend, 'span', day(k));
+        });
+        for (const kind of ['os', 'version']) {
+          const root = $('#' + kind),
+            counts = new Map();
+          root.replaceChildren();
+          for (const [date, type, key, count] of data.parts)
+            if (type === kind && date >= days[0] && date <= days.at(-1))
+              counts.set(key, (counts.get(key) || 0) + count);
+          if (!counts.size) add(root, 'p', 'Brak danych', 'empty');
+          for (const [key, count] of [...counts].sort((a, b) => b[1] - a[1])) {
+            let pct = sum ? (100 * count) / sum : 0,
+              line = add(root, 'div', '', 'line'),
+              row = add(line, 'div', '', 'row');
+            add(row, 'span', key === 'Other' ? 'Inne' : key);
+            add(row, 'small', num(count) + '  ·  ' + num(pct) + '%');
+            add(add(line, 'div', '', 'track'), 'div').style.width = pct + '%';
+          }
+        }
+      }
+      all('nav button').forEach((b) => (b.onclick = () => draw(parseInt(b.textContent))));
+    </script>
+  </body>
+</html>

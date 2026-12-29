@@ -4,6 +4,10 @@
 	handle /engine {
 		reverse_proxy 127.0.0.1:8787
 	}
+	@dashboard path /stats /stats/data
+	handle @dashboard {
+		reverse_proxy 127.0.0.1:8789
+	}
 	handle /usage {
 		request_body {
 			max_size 64

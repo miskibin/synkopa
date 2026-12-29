@@ -1,6 +1,11 @@
 """Loopback-only desktop launch counter behind Caddy."""
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from hashlib import sha256
+from hmac import compare_digest
+import json
+import os
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import re
 import sqlite3
@@ -14,6 +19,45 @@ class Counter(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+    def do_GET(self):
+        digest = os.environ.get('SYNKOPA_STATS_SHA256', '')
+        if not re.fullmatch('[a-f0-9]{64}', digest):
+            return self.respond(404)
+        if self.path == '/stats':
+            return self.respond(200, Path(__file__).with_name('stats.html').read_bytes(), 'text/html')
+        if self.path != '/stats/data':
+            return self.respond(404)
+        token = re.fullmatch(r'Bearer ([a-f0-9]{64})', self.headers.get('Authorization', ''))
+        if not token or not compare_digest(sha256(token[1].encode()).hexdigest(), digest):
+            return self.respond(401)
+
+        now = datetime.now(timezone.utc)
+        bounds = ((now.date() - timedelta(days=89)).isoformat(), now.date().isoformat())
+        uri = Path(self.server.database).resolve().as_uri() + '?mode=ro'
+        try:
+            with closing(sqlite3.connect(uri, uri=True)) as db:
+                db.execute('BEGIN')
+                daily = dict(db.execute('SELECT day,n FROM launches WHERE day BETWEEN ? AND ?', bounds))
+                parts = db.execute('SELECT day,kind,value,n FROM breakdown WHERE day BETWEEN ? AND ?', bounds).fetchall()
+        except sqlite3.Error:
+            return self.respond(503)
+        data = dict(time=now.strftime('%Y-%m-%d %H:%M'), daily=daily, parts=parts)
+        self.respond(200, json.dumps(data).encode(), 'application/json')
+
+    def respond(self, status, body=b'', mime='text/plain'):
+        self.send_response(status)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Robots-Tag', 'noindex, nofollow')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; "
+                         "style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; "
+                         "base-uri 'none'; form-action 'none'")
+        self.send_header('Content-Type', mime + '; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         sizes = self.headers.get_all('Content-Length', [])
