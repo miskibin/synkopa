@@ -422,7 +422,9 @@ describe('extract stems in the mock', () => {
       // the stem file starts 3 s before the region: the clip's offset moves by that much
       expect(c).toMatchObject({ track: 2 + k, start: src.start, len: src.len, stretch: 1.5, pitch: 2, gain: -3, muted: false });
       expect(c.offset).toBeCloseTo(3 * 1.5 / spb, 6);
-      expect(p.sources.find(s => s.id === c.ref)!.dur).toBeCloseTo(36, 6);
+      const output = p.sources.find(s => s.id === c.ref)!;
+      expect(output.dur).toBeCloseTo(36, 6);
+      expect(output.sr).toBe(44100);
     }
     await be.undo();
     // like the engine (time_travel_locked): the ids the edit handed out stay used after the undo

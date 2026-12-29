@@ -671,6 +671,10 @@ select option { background: var(--bg4); color: var(--fg); }
 .menu.selpop .mi.cur .mico { color: var(--blue-hi); }
 
 .menu.selpop .mi .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choice-badge { display: inline-block; flex: none; padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue-hi); font: 550 10.5px/1.25 var(--sans); white-space: nowrap; }
+.menu.selpop:has(.choice-badge) { box-sizing: border-box; width: min-content; }
+.menu.selpop .choice-badge { margin-left: auto; }
+.menu.selpop .mi:has(.choice-badge) > .row { min-width: 0; margin-right: 10px; }
 .menu.selpop .msec { flex: none; }
 
 /* ---------- knobs & small controls ---------- */
@@ -2944,7 +2948,7 @@ button.chip { color: var(--fg); }
 :root[data-theme="light"] .win:not(.docked) > .winhd { background: var(--bg5); }
 
 /* Extract stems dialog (views/StemsDialog.tsx): one toggle tile per stem in the stem's track colour */
-.dialog.stemsdlg { width: min(460px, 92vw); padding: 0; display: flex; flex-direction: column; border-radius: 10px; }
+.dialog.stemsdlg { width: min(494px, calc(94vw / var(--ui-zoom, 1))); max-height: calc(94vh / var(--ui-zoom, 1)); container-type: inline-size; overflow-y: auto; padding: 0; display: flex; flex-direction: column; border-radius: 10px; }
 .stems-hd { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px 12px; }
 .stems-hd-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
 .stems-title { font: 600 14px var(--sans); color: var(--fg-hi); }
@@ -2953,20 +2957,48 @@ button.chip { color: var(--fg); }
 .stems-len { flex-shrink: 0; font-size: 11px; color: var(--fg4); }
 .stems-x { flex-shrink: 0; border: 0; background: transparent; color: var(--fg4); cursor: pointer; font-size: 18px; line-height: 1; width: 24px; height: 24px; border-radius: 4px; margin: -2px -6px 0 0; }
 .stems-x:hover { background: var(--line); color: var(--fg); }
-.stems-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 0 18px; }
-.stem-pick { display: grid; grid-template-columns: 10px minmax(0, 1fr); column-gap: 9px; row-gap: 1px; align-items: center; text-align: left; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 6px; background: transparent; color: var(--fg3); font: 12px var(--sans); cursor: pointer; transition: background-color .09s, border-color .09s, color .09s; }
-.stem-pick:hover:not(:disabled) { border-color: var(--line3); background: var(--bg1); }
-.stem-pick:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
-.stem-pick:disabled { cursor: default; }
-.stem-pick .stem-dot { grid-row: 1 / 3; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--stem); box-sizing: border-box; }
-.stem-pick .stem-name { font-weight: 600; }
-.stem-pick .stem-hint { grid-column: 2; font-size: 11px; color: var(--fg5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stem-pick.on { border-color: color-mix(in srgb, var(--stem) 55%, var(--line2)); background: color-mix(in srgb, var(--stem) 12%, transparent); color: var(--fg-hi); }
-.stem-pick.on:hover:not(:disabled) { border-color: var(--stem); background: color-mix(in srgb, var(--stem) 16%, transparent); }
-.stem-pick.on .stem-dot { background: var(--stem); }
-.stem-pick.on .stem-hint { color: var(--fg4); }
-.stem-pick:disabled:not(.on) { opacity: .4; }
-.stems-notes { margin: 12px 18px 0; padding: 0 0 0 14px; display: flex; flex-direction: column; gap: 3px; font: 11.5px/1.45 var(--sans); color: var(--fg4); }
+.stemsdlg > * { flex-shrink: 0; }
+.stem-head, .stem-modes, .stem-source, .stem-model { display: flex; align-items: center; }
+.stem-head { padding: 0 18px; border-bottom: 1px solid var(--line2); justify-content: space-between; gap: 12px; }
+.stem-modes { gap: 20px; min-width: 0; }
+.stem-modes button { overflow-wrap: anywhere; min-width: 0; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; min-height: 45px; background: transparent; padding: 9px 0; color: var(--fg3); font: 550 13px var(--sans); cursor: pointer; }
+.stem-modes button[aria-pressed=true] { border-color: var(--blue); color: var(--fg-hi); }
+.stem-modes button:hover:not(:disabled) { color: var(--fg-hi); }
+.stem-source { gap: 9px; padding: 12px 18px; font: 12px var(--sans); color: var(--fg2); background: var(--bg2); }
+.stem-source .ell { flex: 1; min-width: 0; }
+.stem-source svg, .stem-source .mono { color: var(--fg3); }
+.stems-picks { display: grid; padding: 3px 12px; }
+.stem-pick { display: grid; grid-template-columns: 24px minmax(78px, .34fr) 1fr 16px; gap: 10px; align-items: center; text-align: left; min-height: 42px; padding: 7px 7px; border: 0; background: transparent; color: var(--fg3); font: 12px var(--sans); cursor: pointer; }
+.stem-pick + .stem-pick { border-top: 1px solid var(--line); }
+.stem-pick:hover:not(:disabled) { background: var(--tone2); }
+.stem-pick:focus-visible, .stem-modes button:focus-visible, .stem-notes summary:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.stem-pick:disabled, .stem-modes button:disabled { cursor: default; }
+.stem-symbol, .stem-tick { display: grid; place-items: center; }
+.stem-pick .stem-name { font: 550 13px var(--sans); overflow-wrap: anywhere; }
+.stem-hint { font: 12px/1.35 var(--sans); color: var(--fg4); }
+.stem-tick { width: 15px; height: 15px; border-radius: 4px; background: var(--bg1); border: 1px solid var(--line3); }
+.stem-pick.on .stem-tick { color: var(--on-accent); background: var(--blue); border-color: var(--blue); }
+.stem-pick.on .stem-symbol { color: var(--stem); }
+.stem-pick.on .stem-name { color: var(--fg-hi); }
+.stem-pick.on .stem-hint { color: var(--fg3); }
+.stem-engine { padding: 12px 18px 0; display: grid; gap: 4px; border-top: 1px solid var(--line2); font: 11.5px/1.4 var(--sans); color: var(--fg3); }
+.stem-model { justify-content: space-between; color: var(--fg2); font-size: 12px; gap: 8px; margin-bottom: 3px; }
+.stem-model-label { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.stem-model .sel { flex: none; width: calc(100% - 143px); min-width: 0; height: 29px; font: 12px var(--sans); padding-left: 9px; }
+.stem-model strong { font-weight: 550; text-align: right; }
+.stem-advice, .stem-notes { margin: 10px 18px 0; color: var(--fg3); font: 11.5px/1.4 var(--sans); }
+.stem-notes summary { cursor: pointer; }
+.stem-notes summary:hover { color: var(--fg-hi); }
+.stem-notes div { margin: 4px 0 0 12px; }
+.stemsdlg .stems-foot { flex-wrap: wrap; margin-top: 12px; }
+.stemsdlg .stems-foot .smallbtn { height: auto; min-height: 28px; white-space: normal; }
+.stem-eta { font: 11.5px var(--sans); color: var(--fg3); }
+@container (max-width: 444px) {
+  .stem-hint { display: none; }
+  .stem-pick { grid-template-columns: 24px 1fr 16px; }
+  .stem-model:has(.sel) { flex-direction: column; align-items: stretch; }
+  .stem-model .sel { width: 100%; }
+}
 .stems-progress { margin: 14px 18px 0; display: flex; flex-direction: column; gap: 7px; font: 12px var(--sans); color: var(--fg2); }
 .stems-bar { height: 6px; background: var(--bg1); border-radius: 3px; overflow: hidden; }
 .stems-bar > div { height: 100%; background: var(--blue); transition: width .3s; }

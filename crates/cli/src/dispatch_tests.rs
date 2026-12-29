@@ -57,6 +57,21 @@ fn usage_of(argv: &[&str]) -> String {
 }
 
 #[test]
+fn stem_flags_do_not_consume_the_command_or_silently_switch_models() {
+    for argv in [["--list", "stems"], ["stems", "--list"]] {
+        let a = args(&argv);
+        let spy = Spy::new();
+        run(&cx(&spy), &a.pos[0], &a).unwrap();
+        assert_eq!(spy.sent().0, "stems_models");
+    }
+    for flags in [&["stems", "--model"][..], &["stems", "--model", "--install"], &["stems", "--clip", "42", "--model"]] {
+        assert!(usage_of(flags).contains("--model"));
+    }
+    assert!(sent_for(&["stems", "--clip", "42"]).1["model"].is_null());
+    assert_eq!(sent_for(&["stems", "--model", "dereverb", "--install"]).1["model"], "dereverb");
+}
+
+#[test]
 fn chord_audition_flags_and_stop_reach_the_running_app() {
     let (cmd, a) = sent_for(&[
         "chords",

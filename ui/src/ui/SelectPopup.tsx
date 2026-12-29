@@ -36,7 +36,7 @@ export function selectRows(el: HTMLSelectElement): Row[] {
   }
   return rows;
 }
-const optRow = (o: HTMLOptionElement, groupOff: boolean): Opt => ({ kind: 'opt', label: o.label || o.text, value: o.value, disabled: o.disabled || groupOff });
+const optRow = (o: HTMLOptionElement, groupOff: boolean): Opt => ({ kind: 'opt', label: o.label || o.text, value: o.value, badge: o.dataset.badge, disabled: o.disabled || groupOff });
 
 const usable = (el: Element | null): el is HTMLSelectElement =>
   el instanceof HTMLSelectElement && !el.disabled && !el.multiple && el.size <= 1;
@@ -69,13 +69,21 @@ export function openChoice(e: MouseEvent, items: MenuItem[]) {
 function showList(el: HTMLElement, rows: Row[], value: string, choose: (value: string) => void) {
   if (!rows.some(r => r.kind === 'opt')) return;
   // A chip is one visual control. Anchor the list to its label and value together.
-  const r = (el.closest('.chip') ?? el).getBoundingClientRect(), vh = winOf(el).innerHeight;
-  const below = vh - r.bottom - 8, above = r.top - 8;
+  const r = (el.closest('.chip') ?? el).getBoundingClientRect(), win = winOf(el);
+  // Client rectangles include CSS zoom, but fixed CSS offsets are unscaled.
+  const zoom = parseFloat(win.document.documentElement.style.getPropertyValue('--ui-zoom')) || 1;
+  const vw = win.innerWidth / zoom, vh = win.innerHeight / zoom;
+  const below = vh - r.bottom / zoom - 8, above = r.top / zoom - 8;
   // below unless it would need to scroll there and has more room above (native lists do the same)
   const want = rows.length * 27 + 12;
   const up = below < Math.min(want, 240) && above > below;
   el.focus({ preventScroll: true });
-  setOpen({ el, rows, value, choose, x: r.left, y: up ? r.top - 6 : r.bottom + 6, w: Math.min(Math.max(128, r.width), winOf(el).innerWidth - 8), maxH: Math.max(120, up ? above : below), up });
+  // Leave room for badges when a narrow select sits near the right screen edge.
+  const minWidth = rows.some(row => row.kind === 'opt' && row.badge) ? 314 : 128;
+  const w = Math.min(Math.max(minWidth, r.width / zoom), vw - 8);
+  const x = Math.max(4, Math.min(r.left / zoom, vw - w - 4));
+  const y = up ? vh - r.top / zoom + 6 : r.bottom / zoom + 6;
+  setOpen({ el, rows, value, choose, x, y, w, maxH: Math.max(120, up ? above : below), up });
   setHot(rows.findIndex(x => x.kind === 'opt' && x.value === value));
 }
 
@@ -164,8 +172,8 @@ export function SelectPopup() {
         <PopupBoundary name={t('d.ui.pn.list')} x={o().x} y={o().y} close={close} class="selpop">
           <div class="backdrop selpop-veil" onPointerDown={e => { e.preventDefault(); closeSelectPopup(); }} onContextMenu={e => e.preventDefault()} />
           <div ref={el => { listEl = el; }} class="menu selpop" role="listbox" style={{
-            left: Math.max(4, Math.min(o().x, w().innerWidth - o().w - 4)) + 'px',
-            ...(o().up ? { bottom: w().innerHeight - o().y + 'px' } : { top: o().y + 'px' }),
+            left: o().x + 'px',
+            ...(o().up ? { bottom: o().y + 'px' } : { top: o().y + 'px' }),
             'min-width': o().w + 'px', 'max-height': o().maxH + 'px',
           }} onPointerDown={e => e.preventDefault()}>
             <For each={o().rows}>{(r, i) => r.kind === 'grp'
@@ -180,6 +188,7 @@ export function SelectPopup() {
                     <Show when={o().el.classList.contains('setlanguage')}><span class="language-flag" aria-hidden="true" data-flag={r.value} /></Show>
                     <span class="ell">{r.label}</span>
                   </span>
+                  <Show when={r.badge}><span class="choice-badge">{r.badge}</span></Show>
                 </button>
               )}</For>
           </div>

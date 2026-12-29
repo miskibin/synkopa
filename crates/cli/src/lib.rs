@@ -119,12 +119,10 @@ EDIT  (all edits are one undo step each; --if-revision N refuses to act if the p
                                            channels only they played are frozen (no CPU) (one undo step)
   unfreeze --track N                       undo a consolidate: the clips play again, the channels are unfrozen
                                            and the consolidated track goes (N: either track; one undo step)
-  stems --clip ID [--only drums,bass,other,vocals]
-                                           extract stems (HTDemucs) from an audio clip: one new track per
-                                           stem right below it, same place and length; the clip is muted
-                                           (one undo step; about 25 s per minute of audio on 6 cores)
-  stems [--install]                        stem model install state (--install: downloads ~90 MB, MIT,
-                                           SHA-256 checked)
+  stems [--model ID] [--install]           status or explicit download (default htdemucs); --list lists models
+  stems --clip ID [--model ID] [--only drums,bass,other,vocals]
+                                           one track per stem, aligned with the muted clip (one undo)
+                                           dereverb accepts vocals (dry, default) and/or reverb
 
 MARKERS  (Playlist time markers: named points like Intro / Hook / Drop; never played)
   markers                                  id, name, position (beats and bar) of every marker
@@ -385,6 +383,7 @@ const SWITCHES: &[&str] = &[
     "help",
     "install",
     "keys",
+    "list",
     "musicbox",
     "new",
     "no-bake",
@@ -1315,17 +1314,15 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 }),
             )
         }
-        "stems" if a.has("install") => {
-            eprintln!("downloading the HTDemucs stem model (~90 MB; MIT licence)");
-            send(cx, a, "stems_model_install", json!({}))
-        }
+        "stems" if a.has("model") && a.get("model").is_none_or(|id| id.trim().is_empty()) => Err(u("--model needs a model ID".into())),
+        "stems" if a.has("list") => send(cx, a, "stems_models", json!({})),
+        "stems" if a.has("install") => send(cx, a, "stems_model_install", json!({"model":a.get("model")})),
         "stems" => match a.num("clip").map_err(u)? {
             Some(clip) => {
                 let stems: Option<Vec<&str>> = a.get("only").map(|s| s.split(',').map(str::trim).filter(|x| !x.is_empty()).collect());
-                eprintln!("separating clip {} (this takes a while: about 25 s per minute of audio)", clip as u64);
-                send(cx, a, "extract_stems", json!({ "clipId": clip as u64, "stems": stems }))
+                send(cx, a, "extract_stems", json!({ "clipId": clip as u64, "stems": stems, "model":a.get("model") }))
             }
-            None => send(cx, a, "stems_model", json!({})),
+            None => send(cx, a, "stems_model", json!({"model":a.get("model")})),
         },
         "takes" => send(cx, a, "takes", json!({"track": a.track().map_err(u)?.ok_or_else(|| u("missing --track".into()))?})),
         "comp" => {
