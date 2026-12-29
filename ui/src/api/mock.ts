@@ -3354,6 +3354,9 @@ export class MockBackend implements Backend {
     await delay(30);
     const cs = this.p.clips.filter(c => a.clipIds.includes(c.id) && c.kind !== 'auto' && !c.muted);
     if (!cs.length || cs.length !== a.clipIds.length || a.revision !== this.revision) throw new Error('Reopen Smart Transitions');
+    if (a.kind === 'snareRoll' && !this.p.channels?.some(ch => ch.id === a.rollChannel && ch.kind === 'sample' && !ch.frozen && !ch.mute)) {
+      throw new Error('Choose a project sample for the roll');
+    }
     const span = Math.max(...cs.map(c => c.start + c.len)) - Math.min(...cs.map(c => c.start));
     if (span < a.beats - 1e-6 || span * this.spb() > 120) throw new Error('Choose a shorter selection or effect');
     if (a.mode !== 'apply') {

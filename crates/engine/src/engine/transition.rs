@@ -15,7 +15,6 @@ pub enum TransitionKind {
     FilterSweep,
     DrumFill,
     SnareRoll,
-    Pickup,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -30,6 +29,7 @@ pub enum TransitionMode {
 #[serde(rename_all = "camelCase")]
 pub struct Transition {
     pub kind: TransitionKind,
+    pub roll_channel: Option<Id>,
     pub beats: f64,
     pub amount: f32,
     pub mode: TransitionMode,
@@ -52,7 +52,6 @@ impl TransitionKind {
             Self::FilterSweep => "Filter Sweep",
             Self::DrumFill => "Drum Fill",
             Self::SnareRoll => "Snare Roll",
-            Self::Pickup => "Pickup",
         }
     }
 }
@@ -146,7 +145,8 @@ impl Transition {
                     }
                 }
             }
-            TransitionKind::DrumFill | TransitionKind::SnareRoll | TransitionKind::Pickup => drums(&mut wet, sr, level, &grid, self.kind)?,
+            TransitionKind::DrumFill => toms(&mut wet, sr, level, &grid)?,
+            TransitionKind::SnareRoll => {} // Already played through the project sampler and its inserts.
         }
         let mix = if matches!(self.kind, TransitionKind::TapeStop) { 1. } else { amt };
         let peak = x.iter().fold(1f32, |a, b| a.max(b.abs()));
@@ -196,39 +196,16 @@ fn reverse(x: &mut [f32], sr: f32, level: f32) {
     }
 }
 
-fn drums(x: &mut [f32], sr: f32, level: f32, grid: &[usize; 17], kind: TransitionKind) -> Result<(), EngineError> {
+fn toms(x: &mut [f32], sr: f32, level: f32, grid: &[usize; 17]) -> Result<(), EngineError> {
     let mut hits = vec![0.; x.len()];
-    let names: &[&str] = match kind {
-        TransitionKind::SnareRoll => &["snare-808-snappy"],
-        TransitionKind::Pickup => &["snare-pop-tight", "snare-ghost"],
-        _ => &["snare-rock-warm", "tom-rock-high", "tom-rock-rack", "tom-rock-floor-live"],
-    };
+    let names = ["snare-rock-warm", "tom-rock-high", "tom-rock-rack", "tom-rock-floor-live"];
     let mut kit = Vec::new();
     for file in names {
         let path = crate::factory::lib_path(&format!("{file}.flac"));
         kit.push(Audio::load_path(&path, Path::new("")).map_err(EngineError::Msg)?);
     }
-    let pattern: &[(usize, usize, f32, f32)] = match kind {
-        TransitionKind::SnareRoll => &[
-            (0, 0, 0.42, 0.),
-            (4, 0, 0.55, 0.),
-            (8, 0, 0.66, -0.08),
-            (10, 0, 0.57, 0.08),
-            (12, 0, 0.82, -0.12),
-            (13, 0, 0.54, 0.12),
-            (14, 0, 1., 0.),
-        ],
-        TransitionKind::Pickup => &[(6, 1, 0.32, -0.2), (9, 1, 0.42, 0.2), (10, 0, 0.85, 0.), (14, 0, 1., 0.)],
-        _ => &[
-            (0, 0, 1., 0.),
-            (2, 0, 0.46, 0.),
-            (4, 1, 1., -0.32),
-            (6, 1, 0.67, -0.32),
-            (8, 2, 1., 0.1),
-            (11, 3, 1., 0.3),
-            (14, 3, 0.78, 0.3),
-        ],
-    };
+    let pattern: &[(usize, usize, f32, f32)] =
+        &[(0, 0, 1., 0.), (2, 0, 0.46, 0.), (4, 1, 1., -0.32), (6, 1, 0.67, -0.32), (8, 2, 1., 0.1), (11, 3, 1., 0.3), (14, 3, 0.78, 0.3)];
     for &(step, index, velocity, pan) in pattern {
         let a = &kit[index];
         let start = grid[step];
@@ -243,11 +220,7 @@ fn drums(x: &mut [f32], sr: f32, level: f32, grid: &[usize; 17], kind: Transitio
             pair[1] += r * g * (1. + pan);
         }
     }
-    let (dry, wet) = match kind {
-        TransitionKind::Pickup => (0.95, 0.45),
-        TransitionKind::SnareRoll => (0.82, 0.63),
-        _ => (0.61, 0.94),
-    };
+    let (dry, wet) = (0.61, 0.94);
     let gain = (level * wet / rms(&hits).max(1e-6)).min(1.2);
     for (a, b) in x.iter_mut().zip(hits) {
         *a = *a * dry + b * gain;
@@ -262,7 +235,14 @@ mod tests {
     #[test]
     fn smart_transition_stutter_follows_tempo_changes_within_the_window() {
         let map = tempo::TempoMap::compile(&[TempoPoint { beat: 5., bpm: 60., ramp: false }], 120.);
-        let t = Transition { kind: TransitionKind::Stutter, beats: 2., amount: 1., mode: TransitionMode::Preview, revision: 0 };
+        let t = Transition {
+            roll_channel: None,
+            kind: TransitionKind::Stutter,
+            beats: 2.,
+            amount: 1.,
+            mode: TransitionMode::Preview,
+            revision: 0,
+        };
         let mut audio = vec![0.25; 2 * 72000];
         t.process(&mut audio, 48000, &map, 4.).unwrap();
         // One beat takes 24k frames, then 48k. The repeats double at the change.

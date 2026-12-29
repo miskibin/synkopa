@@ -16,7 +16,13 @@ for (const kind of ['pattern', 'audio']) {
     await open();
     const dlg = app.getByRole('dialog', { name: 'Smart Transitions' });
     await dlg.getByRole('button', { name: 'Drum Fill' }).click();
+    await expect(dlg.getByRole('button', { name: 'Pickup' })).toHaveCount(0);
+    await dlg.getByRole('button', { name: 'Factory Toms' }).click();
+    await expect(dlg.getByRole('combobox')).toBeHidden();
     await dlg.getByRole('button', { name: 'Snare Roll' }).click();
+    const channel = dlg.getByRole('combobox');
+    await expect(channel.locator('option:checked')).toContainText(kind === 'audio' ? 'Snare' : 'Clap');
+    await channel.selectOption({ value: String(before.project.channels!.find(ch => ch.name === 'Hat')!.id) });
     await expect(dlg.getByRole('button', { name: 'Snare Roll' })).toHaveAttribute('aria-pressed', 'true');
     await dlg.getByRole('button', { name: '1', exact: true }).click();
     await dlg.getByRole('button', { name: 'Preview' }).click();

@@ -84,6 +84,95 @@ fn fit(key: u8, harmony: &[u8]) -> u8 {
     (key.saturating_sub(5)..=key.saturating_add(5)).filter(|n| harmony.contains(&(n % 12))).min_by_key(|n| n.abs_diff(key)).unwrap_or(key)
 }
 
+/// Measure the displayed clip, not just its loudest pitch class. Sustained bass
+/// can hide fresh piano attacks in chroma. Leave those cells to the original.
+struct AudioPhrase {
+    rests: Vec<bool>,
+    starts: Vec<(usize, usize, f32)>,
+}
+impl AudioPhrase {
+    fn measure(c: &Clip, bpm: f64, audio: &Audio) -> Self {
+        let dur = audio.seconds();
+        let sr = f64::from(audio.sr);
+        let frame = |beat: f64| {
+            let at = (beat.min(c.len) + c.offset) * 60. / bpm;
+            (c.warped_from(at, dur).clamp(0., dur) * sr).round() as usize
+        };
+        let bin = (audio.sr as usize / 100).max(1);
+        let peak = |a: usize, b: usize| {
+            let read = |f: usize| if c.rev { audio.frames.saturating_sub(f) } else { f };
+            let (a, b) = (read(a), read(b));
+            audio.peaks.get(2 * (a.min(b) / bin)..2 * a.max(b).div_ceil(bin)).unwrap_or_default().iter().fold(0f32, |v, x| v.max(x.abs()))
+        };
+        let starts: Vec<_> = (0..(c.len * 2.).ceil() as usize)
+            .map(|i| {
+                let beat = i as f64 / 2.;
+                let a = frame(beat);
+                (a, frame(beat + 0.5), peak(a, frame(beat + 0.43)))
+            })
+            .collect();
+        let max = starts.iter().fold(0f32, |v, x| v.max(x.2));
+        let rests = starts.iter().enumerate().map(|(i, &(_, _, p))| i > 0 && p < max * 0.40 && p <= starts[i - 1].2 * 1.25).collect();
+        Self { rests, starts }
+    }
+
+    /// Reuse an exposed note from the loop as a pitched sampler. Reject
+    /// mixtures rather than transposing the backing along with the note.
+    fn sampler(&self, c: &Clip, audio: &Audio, id: Id, color: &str) -> Option<Channel> {
+        if c.rev || c.tune.is_some() {
+            return None;
+        }
+        let sr = audio.sr as usize;
+        let size = (sr / 6).next_power_of_two().clamp(2048, 32768) * 2;
+        let fft = realfft::RealFftPlanner::<f32>::new().plan_fft_forward(size);
+        let mut input = fft.make_input_vec();
+        let mut out = fft.make_output_vec();
+        let mut best = None;
+        let mut confidence = 0.82;
+        for (i, &(start, end, level)) in self.starts.iter().enumerate() {
+            if self.rests[i] || level < 0.0001 || (i > 0 && level < self.starts[i - 1].2 * 1.4) {
+                continue;
+            }
+            let n = (end - start).min(sr * 15 / 100).min(size);
+            if n < sr / 10 || n as f32 / (audio.frames as f32) < SamplerState::MIN_SPAN {
+                continue;
+            }
+            input.fill(0.);
+            let pcm = audio.content().get(start * 2..(start + n) * 2)?;
+            for (j, frame) in pcm.as_chunks::<2>().0.iter().enumerate() {
+                let window = (std::f32::consts::PI * j as f32 / n as f32).sin();
+                input[j] = (frame[0] + frame[1]) * window * window;
+            }
+            fft.process(&mut input, &mut out).ok()?;
+            let power = |j: usize| out[j].norm_sqr();
+            let k = (1..out.len() - 1).max_by(|&a, &b| power(a).total_cmp(&power(b)))?;
+            let hz = k as f32 * sr as f32 / size as f32;
+            if !(140.0..=1700.0).contains(&hz) {
+                continue;
+            }
+            let radius = (2 * size).div_ceil(n);
+            let total = out.iter().map(|v| v.norm_sqr()).sum::<f32>();
+            let share = (k.saturating_sub(radius)..=(k + radius).min(out.len() - 1)).map(power).sum::<f32>() / total.max(1e-10);
+            if share > confidence {
+                confidence = share;
+                let midi = crate::pitch::hz_to_midi(hz);
+                let mut ch = Channel::sampler(id, "Loop tone", color, c.source);
+                ch.root = midi.round() as u8;
+                if let ChannelSrc::Sample { sampler, .. } = &mut ch.src {
+                    sampler.start = start as f32 / audio.frames as f32;
+                    sampler.end = (start + n) as f32 / audio.frames as f32;
+                    sampler.fine = (midi.round() - midi) * 100.;
+                    sampler.fade_in_ms = 3.;
+                    sampler.fade_out_ms = 105.;
+                    sampler.check().ok()?;
+                }
+                best = Some(ch);
+            }
+        }
+        best
+    }
+}
+
 fn compose(
     lead: &[MelodyNote],
     backing: &[MelodyNote],
@@ -91,9 +180,11 @@ fn compose(
     channel: Id,
     settings: &Variation,
     audio: bool,
+    phrase: Option<&AudioPhrase>,
 ) -> (Vec<Note>, Vec<Note>) {
     let voice = grid(lead, beats);
     let bed = grid(backing, beats);
+    let is_rest = |i: usize| phrase.map_or_else(|| voice[i].top.is_none(), |p| p.rests[i]);
     let mut motif = Vec::new();
     let mut notes = Vec::new();
     let mut history = Vec::new();
@@ -124,21 +215,20 @@ fn compose(
         };
         if let Some(k) = key {
             motif.push(Note::new(0, i as f32 * 2., 2f32.min(remaining), Some(k)));
-            if fresh {
+            if fresh && !(phrase.is_some() && is_rest(i)) {
                 history.push(k);
             }
         }
         match settings.kind {
             VariationKind::Answer => {
                 // Leave the first eighth of a rest empty when there's room.
-                // Audio tails seldom go silent: allow a sustained pitch to make room.
-                let held = audio && i >= 2 && key == last && key == voice[i - 2].top.map(|t| t.0);
-                if key.is_some() && !held {
+                if !is_rest(i) {
                     space = 0;
                 } else if !history.is_empty() {
-                    let room = voice.get(i + 1).is_some_and(|next| next.top.is_none() || (held && next.top.map(|t| t.0) == key));
+                    let room = i + 1 < voice.len() && is_rest(i + 1);
                     // One soft pickup or a two-note reply, resolving to the last pitch.
-                    if (space == 0 && !room) || space == 1 || space == 2 {
+                    let short_pair = audio && space == 0 && room && (i + 2 == voice.len() || !is_rest(i + 2));
+                    if short_pair || (space == 0 && !room && !audio) || space == 1 || space == 2 {
                         let resolve = space == 2 || !room;
                         let j = history.len().saturating_sub(if resolve { 1 } else { 2 });
                         let pitch = fit(history[j], &chord);
@@ -232,6 +322,12 @@ impl Engine {
             if lead.is_empty() {
                 return Err(err("No clear pitches in this clip. Choose a melody or a harmonic loop."));
             }
+            let recording = if c.kind == ClipKind::Audio && a.kind == VariationKind::Answer {
+                Some(self.core.lock().sources.get(c.source).cloned().ok_or_else(|| err("Missing loop audio"))?)
+            } else {
+                None
+            };
+            let phrase = recording.as_ref().map(|audio| AudioPhrase::measure(&c, p.bpm, audio));
             channel_id = if let Some(id) = a.target {
                 if !p.channels.iter().any(|v| {
                     v.id == id
@@ -246,67 +342,30 @@ impl Engine {
                 id
             } else {
                 let id = p.alloc_id();
-                let synth = crate::poly::preset_state("Velvet Rhodes").ok_or_else(|| err("Missing Velvet Rhodes preset"))?;
-                let mut ch = Channel::new(id, "Velvet Rhodes", color, ChannelSrc::Synth { synth });
+                let mut ch = if let (Some(timing), Some(audio)) = (&phrase, &recording) {
+                    timing.sampler(&c, audio, id, color).ok_or_else(|| err("No isolated note to sample. Choose a project instrument."))?
+                } else {
+                    let synth = crate::poly::preset_state("Velvet Rhodes").ok_or_else(|| err("Missing Velvet Rhodes preset"))?;
+                    Channel::new(id, "Velvet Rhodes", color, ChannelSrc::Synth { synth })
+                };
                 ch.solo = p.channel_solo_active();
-                ch.vol = 0.67;
+                ch.vol = if phrase.is_some() { 0.70 } else { 0.67 };
                 edits.push(Op::PutChannel { channel: ch, index: None });
                 id
             };
-            let (notes, motif) = compose(&lead, &backing, c.len, channel_id, a, c.kind == ClipKind::Audio);
+            let (notes, motif) = compose(&lead, &backing, c.len, channel_id, a, c.kind == ClipKind::Audio, phrase.as_ref());
             if notes.is_empty() {
                 return Err(err("No space for a reply. Try Shadow or Arpeggio."));
             }
             if a.mode == VariationMode::Plan {
                 return Ok(VariationResult::Plan { notes, motif, context: !backing.is_empty() });
             }
-            let bar = p.sig_map().bar_beats_at(from);
-            let len = (c.len / bar - 1e-6).ceil().max(1.) * bar;
-            pattern_id = p.alloc_id();
-            let pattern = Pattern {
-                id: pattern_id,
-                name: name.into(),
-                color: color.into(),
-                bar,
-                len,
-                min_len: len,
-                notes,
-                swing: 0.,
-                channel_loops: Default::default(),
-                channel_rates: Default::default(),
-                channel_loop_modes: Default::default(),
-            };
             let track = p.tracks.len() as u32;
             let mut lane = Track::new(p.alloc_id(), name, color, 0);
             lane.solo = p.tracks.iter().any(|t| t.solo);
-            clip_id = p.alloc_id();
-            let clip = Clip {
-                id: clip_id,
-                track,
-                start: from,
-                len: c.len,
-                offset: 0.,
-                kind: ClipKind::Pat,
-                source: pattern_id,
-                muted: false,
-                gain: 0.,
-                fade_in: 0.,
-                fade_out: 0.,
-                pan: 0.,
-                norm: false,
-                rev: false,
-                tune: None,
-                stretch: 1.,
-                resample: false,
-                follow_tempo: false,
-                pitch: 0.,
-                insert: None,
-                root: CLIP_ROOT,
-                warp: Vec::new(),
-                polarity: false,
-                swap_stereo: false,
-                group: None,
-            };
+            let (pattern, clip) = pattern_layer(&mut p, track, from, c.len, name, color, notes);
+            pattern_id = pattern.id;
+            clip_id = clip.id;
             edits.extend([Op::PutPattern { pattern }, Op::PutTrack { track: lane }, Op::PutClips { clips: vec![clip] }]);
         }
         check()?;
@@ -325,4 +384,61 @@ impl Engine {
         self.preview_audio(audio, 0., 1.)?;
         Ok(VariationResult::Preview { seconds })
     }
+}
+
+/// A fresh note layer, shared by editable variations and offline drum projections.
+pub(super) fn pattern_layer(
+    p: &mut Project,
+    track: u32,
+    from: f64,
+    beats: f64,
+    name: &str,
+    color: &str,
+    notes: Vec<Note>,
+) -> (Pattern, Clip) {
+    let bar = p.sig_map().bar_beats_at(from);
+    let len = (beats / bar - 1e-6).ceil().max(1.) * bar;
+    let pattern_id = p.alloc_id();
+    let pattern = Pattern {
+        id: pattern_id,
+        name: name.into(),
+        color: color.into(),
+        bar,
+        len,
+        min_len: len,
+        notes,
+        swing: 0.,
+        channel_loops: Default::default(),
+        channel_rates: Default::default(),
+        channel_loop_modes: Default::default(),
+    };
+    let clip_id = p.alloc_id();
+    let clip = Clip {
+        id: clip_id,
+        track,
+        start: from,
+        len: beats,
+        offset: 0.,
+        kind: ClipKind::Pat,
+        source: pattern_id,
+        muted: false,
+        gain: 0.,
+        fade_in: 0.,
+        fade_out: 0.,
+        pan: 0.,
+        norm: false,
+        rev: false,
+        tune: None,
+        stretch: 1.,
+        resample: false,
+        follow_tempo: false,
+        pitch: 0.,
+        insert: None,
+        root: CLIP_ROOT,
+        warp: Vec::new(),
+        polarity: false,
+        swap_stereo: false,
+        group: None,
+    };
+    (pattern, clip)
 }

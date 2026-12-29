@@ -25,7 +25,8 @@
   .tr-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .tr-actions button { width: 100%; }
 }
-.tr-fill.seg { display: flex; width: fit-content; margin: 12px auto 0; }
+.tr-kit { display: flex; align-items: center; gap: 12px; margin: 14px 0; flex-wrap: wrap; }
+.tr-kit select { flex: 1 1 210px; }
 .tr-fill.seg button { width: auto; height: 28px; padding: 0 16px; white-space: nowrap; }
 .var-dlg { --var-accent: #65dec1; }
 .var-dlg .tr-options { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -36,7 +37,7 @@
 .var-routing { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); align-items: end; gap: 12px; margin-bottom: 16px; }
 .var-routing label { display: grid; gap: 6px; color: var(--fg3); font-size: 12px; }
 .var-routing span { color: var(--fg3); line-height: 32px; }
-.var-routing select { min-width: 0; width: 100%; color: var(--fg); background-color: var(--bg2); border: 1px solid var(--line2); border-radius: 5px; height: 32px; padding: 0 8px; font-size: 12px; text-overflow: ellipsis; }
+.tr-kit select, .var-routing select { min-width: 0; width: 100%; color: var(--fg); background-color: var(--bg2); border: 1px solid var(--line2); border-radius: 5px; height: 32px; padding: 0 8px; font-size: 12px; text-overflow: ellipsis; }
 .var-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 15px 0 8px; color: var(--fg3); font-size: 12px; }
 .var-meta label { margin-left: auto; }
 .var-dot { display: inline-flex; gap: 6px; align-items: center; }

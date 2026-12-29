@@ -96,7 +96,7 @@ export function VariationDialog(props: { clip: Clip; close: () => void }) {
         <span aria-hidden="true">→</span>
         <label>{t('b.var.to')}<select value={target() ?? ''} disabled={busy()}
           onChange={e => { setTarget(Number(e.currentTarget.value) || null); void refresh(); }}>
-          <option value="">＋ Velvet Rhodes</option>
+          <option value="">＋ {clip.kind === 'audio' && kind() === 'answer' ? 'Loop tone' : 'Velvet Rhodes'}</option>
           <For each={targets}>{ch => <option value={ch.id}>{ch.name}</option>}</For>
         </select></label>
       </div>

@@ -565,3 +565,10 @@ fn smart_variation_sends_the_source_and_destination_independently() {
     assert_eq!(cmd, "smart_variation");
     assert_eq!(a, json!({"clipId":4,"kind":"shadow","octave":-1,"sourceChannel":7,"target":8,"plan":true}));
 }
+
+#[test]
+fn smart_transition_roll_forwards_the_sampler_id() {
+    let (cmd, a) = sent_for(&["transition", "--clip", "9", "--kind", "snareRoll", "--roll-channel", "101"]);
+    assert_eq!(cmd, "smart_transition");
+    assert_eq!(a["rollChannel"], 101);
+}

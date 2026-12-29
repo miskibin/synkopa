@@ -98,11 +98,11 @@ export interface EventMap {
 }
 
 export const transitionNames = {
-  tapeStop: 'Tape Stop', stutter: 'Stutter', reverseReverb: 'Reverse Reverb', filterSweep: 'Filter Sweep', drumFill: 'Drum Fill', snareRoll: 'Snare Roll', pickup: 'Pickup',
+  tapeStop: 'Tape Stop', stutter: 'Stutter', reverseReverb: 'Reverse Reverb', filterSweep: 'Filter Sweep', drumFill: 'Drum Fill', snareRoll: 'Snare Roll',
 } as const;
 export type TransitionKind = keyof typeof transitionNames;
 export interface TransitionArgs {
-  clipIds: Id[]; revision: number; kind: TransitionKind; beats: number; amount: number; mode: 'original' | 'preview' | 'apply';
+  clipIds: Id[]; revision: number; kind: TransitionKind; rollChannel?: Id; beats: number; amount: number; mode: 'original' | 'preview' | 'apply';
 }
 
 export const variationNames = {answer: 'Answer', shadow: 'Shadow', arpeggio: 'Arpeggio'} as const;

@@ -1290,8 +1290,9 @@ fn smart_transition_previews_and_only_changes_the_ending() {
     let never = AtomicBool::new(false);
     let hear = || e.render(c.start, c.start + c.len, 0., 48000).unwrap();
     let dry = hear();
-    for kind in [TapeStop, Stutter, ReverseReverb, FilterSweep, DrumFill, SnareRoll, Pickup] {
-        let mut t = Transition { kind, beats: 2., amount: 0.85, mode: TransitionMode::Original, revision: e.revision() };
+    for kind in [TapeStop, Stutter, ReverseReverb, FilterSweep, DrumFill] {
+        let mut t =
+            Transition { roll_channel: None, kind, beats: 2., amount: 0.85, mode: TransitionMode::Original, revision: e.revision() };
         for mode in [TransitionMode::Original, TransitionMode::Preview] {
             t.mode = mode;
             let TransitionResult::Preview { seconds } = e.smart_transition(&[c.id], &t, &never).unwrap() else { panic!() };
@@ -1323,7 +1324,7 @@ fn smart_transition_preview_includes_two_beats_of_the_next_clip() {
     let next = Clip { id: p.alloc_id(), start: c.start + c.len, ..c.clone() };
     e.apply(&[Op::PutClips { clips: vec![next] }], false, None).unwrap();
     for mode in [TransitionMode::Original, TransitionMode::Preview] {
-        let t = Transition { kind: TransitionKind::Pickup, beats: 2., amount: 0.85, mode, revision: e.revision() };
+        let t = Transition { roll_channel: None, kind: TransitionKind::Stutter, beats: 2., amount: 0.85, mode, revision: e.revision() };
         let TransitionResult::Preview { seconds } = e.smart_transition(&[c.id], &t, &AtomicBool::new(false)).unwrap() else { panic!() };
         assert!((seconds - 6. * 60. / p.bpm).abs() < 0.001);
         assert_eq!(e.revision(), t.revision);
@@ -1334,7 +1335,14 @@ fn smart_transition_preview_includes_two_beats_of_the_next_clip() {
 fn smart_transition_rejects_bad_windows_and_cancellation_without_mutating() {
     use wave_engine::engine::{Transition, TransitionKind, TransitionMode};
     let (e, c) = one_bar_through(FxKind::Eq, &[]);
-    let mut t = Transition { kind: TransitionKind::TapeStop, beats: 8., amount: 1., mode: TransitionMode::Apply, revision: e.revision() };
+    let mut t = Transition {
+        roll_channel: None,
+        kind: TransitionKind::TapeStop,
+        beats: 8.,
+        amount: 1.,
+        mode: TransitionMode::Apply,
+        revision: e.revision(),
+    };
     let never = AtomicBool::new(false);
     assert!(e.smart_transition(&[c.id], &t, &never).is_err());
     t.beats = 2.;
@@ -1422,4 +1430,82 @@ fn smart_variation_reads_audio_and_writes_a_new_pattern() {
     assert!(after.clips.iter().any(|x| x.id == clip_id && x.kind == ClipKind::Pat && x.start == c.start && x.len == c.len));
     assert!(e.undo());
     assert_eq!(e.project().channels, before.channels);
+}
+
+#[test]
+fn smart_transition_roll_uses_the_project_sampler_and_respects_pan() {
+    use wave_engine::engine::{Transition, TransitionKind, TransitionMode, TransitionResult};
+    let (e, c) = one_bar_through(FxKind::Eq, &[]);
+    let never = AtomicBool::new(false);
+    let mut t = Transition {
+        kind: TransitionKind::SnareRoll,
+        roll_channel: None,
+        beats: 2.,
+        amount: 0.6,
+        mode: TransitionMode::Apply,
+        revision: e.revision(),
+    };
+    assert!(e.smart_transition(&[c.id], &t, &never).is_err());
+    let mut p = e.project();
+    let mut ch = Channel::sampler(p.alloc_id(), "My custom hit", "#55cbb2", c.source);
+    ch.pan = -1.;
+    if let ChannelSrc::Sample { sampler, .. } = &mut ch.src {
+        sampler.end = 0.035;
+    }
+    t.roll_channel = Some(ch.id);
+    t.revision = e.apply(&[Op::PutChannel { channel: ch, index: None }], false, None).unwrap();
+    let original = e.project();
+    let dry = e.render(0., c.len, 0., 48000).unwrap();
+    let TransitionResult::Applied(_) = e.smart_transition(&[c.id], &t, &never).unwrap() else { panic!() };
+    let wet = e.render(0., c.len, 0., 48000).unwrap();
+    let delta: Vec<_> = wet.iter().zip(&dry).map(|(x, y)| x - y).collect();
+    let start = delta.len() / 2;
+    assert!(rms(&delta[..start - 4]) < 0.0001);
+    let hits = &delta[start..delta.len() - 960];
+    let left = rms(&hits.iter().step_by(2).copied().collect::<Vec<_>>());
+    let right = rms(&hits.iter().skip(1).step_by(2).copied().collect::<Vec<_>>());
+    assert!(left > 0.005 && right < left * 0.05, "left {left}, right {right}");
+    assert_eq!(e.project().patterns, original.patterns);
+    assert!(e.undo());
+    assert_eq!(e.project().clips, original.clips);
+}
+
+#[test]
+fn smart_variation_audio_replies_require_a_gap_and_reuse_a_note() {
+    use wave_engine::engine::{Variation, VariationKind, VariationMode, VariationResult};
+    let (e, c) = one_bar_through(FxKind::Eq, &[]);
+    let never = AtomicBool::new(false);
+    let mut v = Variation {
+        clip_id: c.id,
+        source_channel: None,
+        target: None,
+        kind: VariationKind::Answer,
+        octave: 0,
+        mode: VariationMode::Apply,
+        revision: e.revision(),
+    };
+    // A held tone is not a rest.
+    assert!(e.smart_variation(&v, &never).is_err());
+    assert_eq!(e.revision(), v.revision);
+    let p = e.project();
+    let wav = std::env::temp_dir().join(format!("wave-rests-{}.wav", std::process::id()));
+    let step = (48000. * 30. / p.bpm) as usize;
+    let audio: Vec<f32> = (0..8 * step)
+        .flat_map(|i| {
+            let a = if (4..7).contains(&(i / step)) { 0.02 } else { 0.5 };
+            [a * (std::f32::consts::TAU * 440. * i as f32 / 48000.).sin(); 2]
+        })
+        .collect();
+    wave_engine::sources::write_wav(&wav, &audio, 48000).unwrap();
+    let (_, ids, _) = e.import_audio(&[wav], Some((1, 8.))).unwrap();
+    v.clip_id = ids[0];
+    v.revision = e.revision();
+    let VariationResult::Applied { channel_id, pattern_id, .. } = e.smart_variation(&v, &never).unwrap() else { panic!() };
+    let p = e.project();
+    let source = p.clips.iter().find(|c| c.id == v.clip_id).unwrap().source;
+    let ch = p.channels.iter().find(|ch| ch.id == channel_id).unwrap();
+    assert_eq!(ch.sample_source(), Some(source));
+    assert_eq!(ch.root, 69);
+    let notes = &p.patterns.iter().find(|pt| pt.id == pattern_id).unwrap().notes;
+    assert!(!notes.is_empty() && notes.iter().all(|n| n.step >= 8. && n.step + n.len <= 14.));
 }

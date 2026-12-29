@@ -1390,11 +1390,56 @@ impl Engine {
             }
         }
         let tracks: HashSet<u32> = picked.iter().map(|x| x.track).collect();
+        // A roll is a temporary pattern in the offline session. Keep the actual
+        // sampler region, tuning, envelopes and mixer path of its project channel.
+        let mut roll = None;
+        if let Some(t) = transition.filter(|t| matches!(t.kind, TransitionKind::SnareRoll)) {
+            let id = t.roll_channel.ok_or_else(|| err("Choose a project sample for the roll"))?;
+            let p = self.project();
+            let ch = p
+                .channels
+                .iter()
+                .find(|ch| ch.id == id && !ch.mute && !ch.frozen && (!p.channel_solo_active() || ch.solo))
+                .ok_or_else(|| err("Choose an audible project sampler"))?;
+            let source = ch.sample_source().ok_or_else(|| err("Choose a project sampler"))?;
+            if self.core.lock().sources.get(source).is_none() {
+                return Err(err("The roll sample is missing"));
+            }
+            if t.mode != TransitionMode::Original {
+                let track = picked
+                    .iter()
+                    .find(|c| {
+                        c.kind == ClipKind::Pat
+                            && p.patterns.iter().any(|pat| pat.id == c.source && pat.notes.iter().any(|n| n.ch == id && !n.muted))
+                    })
+                    .unwrap_or(&picked[0])
+                    .track;
+                roll = Some((id, track, t.beats, t.amount));
+            }
+        }
         let scope = |mut p: Project| {
             // only the selection sounds (automation keeps moving its targets), and the sidechain
             // keys its effects listen to; what the user muted or soloed elsewhere does not
             // decide what an explicit selection renders
-            keep_keys(&mut p, &ids);
+            if let Some((id, track, beats, amount)) = roll {
+                let hits = [(0., 0.42), (4., 0.55), (8., 0.66), (10., 0.57), (12., 0.82), (13., 0.54), (14., 1.)];
+                let notes = hits
+                    .into_iter()
+                    .map(|(step, velocity)| {
+                        let mut n = Note::trigger(id, step * beats as f32 / 4., None);
+                        n.v = velocity * amount;
+                        n
+                    })
+                    .collect();
+                let (pattern, clip) = super::variation::pattern_layer(&mut p, track, to - beats, beats, "Snare Roll", "#55cbb2", notes);
+                let mut selected = ids.clone();
+                selected.insert(clip.id);
+                p.patterns.push(pattern);
+                p.clips.push(clip);
+                keep_keys(&mut p, &selected);
+            } else {
+                keep_keys(&mut p, &ids);
+            }
             for x in p.clips.iter_mut() {
                 if ids.contains(&x.id) {
                     x.muted = false;
