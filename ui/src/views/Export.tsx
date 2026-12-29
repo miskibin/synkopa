@@ -1,3 +1,4 @@
+import { journal } from '../lib/activity';
 import { DemoMessage } from '../ui/DownloadSynkopa';
 import { settleSelection } from '../ui/editMotion';
 // Export: what to render (pattern, song or the ruler selection, drawn as a small overview with the
@@ -226,7 +227,7 @@ function ExportDialog() {
         setU('exportOpen', false);
         return;
       }
-      const r = await be().exportAudio(options);
+      const r = await journal.track('Export audio', () => be().exportAudio(options));
       setU('exportBusy', false);
       if (!U.exportOpen) return; // dialog was closed (Escape) while bouncing
       if (r.cancelled) {

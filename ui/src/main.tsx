@@ -31,6 +31,7 @@ import { keepChanges, restoreKept } from './state/browserKeep';
 
 import { installSelectPopups } from './ui/SelectPopup';
 import { install as installModals } from './ui/modal';
+import { startReportActivity } from './state/reportActivity';
 import { watchErrors } from './lib/bugReport';
 
 watchErrors(window);
@@ -75,6 +76,7 @@ async function boot() {
   render(() => <AppBoundary><App /></AppBoundary>, root);
   // nothing on the playlist yet: start on the Channel Rack, where a beat begins (FL)
   if (!S.project.clips.length && S.project.patterns.length) { startInPattern(); openRack(); }
+  startReportActivity(be);
   const updatesReady = initUpdates(); // version, "What's new" after an update, the first automatic check
   let offerStartupRecovery = true;
   let projectOpens = Promise.resolve();

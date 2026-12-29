@@ -66,6 +66,12 @@ Rules that keep it fast:
   repository secret `REPORT_GITHUB_TOKEN` (fine-grained, `Issues: write` on this repository only),
   written to the server by the web-demo workflow; it never ships in the app. Without it the server
   refuses reports and the app offers GitHub's own form.
+  The main UI keeps at most 24 allowlisted actions and timings (`lib/activity.ts`). On desktop,
+  `state/reportActivity.ts` coalesces changes into one numeric snapshot at most every five seconds,
+  with one write in flight. The blocking pool replaces `report-session-v1.json` atomically.
+  `app/src/report_session.rs` retains a previous snapshot only for a matching crash-record PID
+  and age under 24 hours at load. Normal exit deletes the file. The report dialog separates
+  this best-effort snapshot and native crash evidence from the current project and screenshot.
 * **The browser demo runs the shared actions.** `app/src/web.rs` holds the connection, one
   engine per visitor and the commands of its own; `app/src/web_actions.rs` answers the
   desktop's commands through the same `actions.rs`, after checking that every path in a
@@ -817,7 +823,10 @@ elsewhere show live. A knob being dragged keeps its own position until the relea
   (`GDK_BACKEND=x11`, set at start by `plugin_loop::prefer_x11`, as Bitwig, REAPER and Ardour run):
   an X11 window cannot stay above a native Wayland window, and every click on Synkopa sent the
   plugin windows behind it. `WAVE_WAYLAND=1`, or a `GDK_BACKEND` the user set, keeps native
-  Wayland. At startup `plugin_loop::webkit_renderer` selects shared-memory transport
+  Wayland. Before GTK starts, `egl::restore_vendor_discovery` drops a GLVND vendor override
+  only if every path is missing. A file list takes precedence over directories. Mixed lists and
+  paths that cannot be checked are preserved. WebKitGTK 2.50 still needs EGL for CPU painting.
+  At startup `plugin_loop::webkit_renderer` selects shared-memory transport
   (`WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`) on WebKitGTK 2.50 and later. This keeps compositing
   available for responsive input (#434). It also sets `WEBKIT_FORCE_DMABUF_RENDERER=1`: the
   Ubuntu 22.04 WebKitGTK the AppImage bundles checks for NVIDIA before it enables shared memory

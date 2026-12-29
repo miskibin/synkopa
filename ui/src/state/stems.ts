@@ -12,9 +12,9 @@ import { say, setU } from './ui';
 
 export const STEM_IDS: StemId[] = ['drums', 'bass', 'other', 'vocals'];
 /** The colours the engine gives each stem's track (app/src/stems_actions.rs `STEMS`). */
-export const STEM_COLORS: Record<StemId, string> = { drums: '#e8a33d', bass: '#8f6ee8', other: '#47b8a8', vocals: '#e05a8a' };
+export const STEM_COLORS: Record<StemId, string> = { drums: '#e8a33d', bass: '#8f6ee8', other: '#47b8a8', vocals: '#e05a8a', reverb: '#8f6ee8' };
 
-export type StemsStage = 'download' | StemsProgress['stage'];
+export type StemsStage = 'runtime' | 'download' | StemsProgress['stage'];
 export interface StemsJob { clipId: Id; name: string; stems: StemId[]; stage: StemsStage; frac: number }
 
 interface StemsState {
@@ -24,26 +24,50 @@ interface StemsState {
   /** Why the last job for `errorClip` failed (shown in its dialog). */
   error: string | null;
   errorClip: Id | null;
-  model: StemModelStatus | null;
+  models: StemModelStatus[];
+  splitModel: string;
+  dereverb: boolean;
+  vocalOutputs: StemId[];
   /** The stems ticked in the dialog (kept between uses, like FL). */
   picked: StemId[];
 }
 
-const [st, setSt] = createStore<StemsState>({ win: null, job: null, error: null, errorClip: null, model: null, picked: [...STEM_IDS] });
+const [st, setSt] = createStore<StemsState>({ win: null, job: null, error: null, errorClip: null, models: [], splitModel: 'htdemucs', dereverb: false, vocalOutputs: ['vocals'], picked: [...STEM_IDS] });
 export const STEMS = st;
 
+export const currentModel = () => st.models.find(m => m.id === (st.dereverb ? 'dereverb' : st.splitModel));
+export const selectedOutputs = () => st.dereverb ? st.vocalOutputs : st.picked;
+
+export function chooseModel(id: string) {
+  if (st.job || !st.models.some(m => m.id === id)) return;
+  setSt({ dereverb: id === 'dereverb', ...(id !== 'dereverb' ? { splitModel: id } : {}), error: null, errorClip: null });
+}
+
+let request = 0;
 export function refreshStemModel() {
-  be().stemsModelStatus().then(m => setSt('model', m)).catch(() => {});
+  const token = ++request;
+  be().stemsModels().then(models => {
+    if (token === request) setSt('models', models);
+  }).catch(e => {
+    if (token === request) setSt({ error: String(e), errorClip: st.win });
+  });
 }
 
 export function openStems(clipId: Id) {
   setSt({ win: clipId, ...(st.errorClip !== clipId ? { error: null, errorClip: null } : {}) });
-  refreshStemModel();
+  if (!st.job) refreshStemModel();
 }
 /** Hides the dialog; a running job goes on (its chip brings the dialog back). */
 export const closeStems = () => setSt('win', null);
-export const toggleStem = (s: StemId) => setSt('picked', p => (p.includes(s) ? p.filter(x => x !== s) : STEM_IDS.filter(x => x === s || p.includes(x))));
-export const cancelStems = () => { void be().stemsCancel(); };
+export function toggleStem(s: StemId) {
+  if (st.job) return;
+  const p = selectedOutputs();
+  const next = p.includes(s) ? p.filter(x => x !== s) : [...p, s];
+  if (st.dereverb) setSt('vocalOutputs', next);
+  else setSt('picked', next);
+}
+let cancelling = false;
+export const cancelStems = () => { cancelling = true; void be().stemsCancel(); };
 
 const sourceName = (clipId: Id) => {
   const c = S.project.clips.find(x => x.id === clipId);
@@ -52,14 +76,20 @@ const sourceName = (clipId: Id) => {
 
 /** Downloads the model when it is missing, then separates `clipId` into the ticked stems. */
 export async function runStems(clipId: Id) {
-  if (st.job) return;
-  const stems = STEM_IDS.filter(s => st.picked.includes(s));
+  const model = currentModel();
+  if (st.job || !model) return;
+  const stems = model.stems.filter(s => selectedOutputs().includes(s));
+  cancelling = false;
   if (!stems.length) return;
   const name = sourceName(clipId);
-  const needModel = !st.model?.installed;
-  setSt({ job: { clipId, name, stems, stage: needModel ? 'download' : 'prepare', frac: 0 }, error: null, errorClip: null });
+  const needModel = !model.installed;
+  setSt({ job: { clipId, name, stems, stage: model.runtimeNeeded ? 'runtime' : needModel ? 'download' : 'prepare', frac: 0 }, error: null, errorClip: null });
   const offP = be().on('stems-progress', p => { if (st.job?.clipId === p.clipId) setSt('job', { stage: p.stage, frac: p.frac }); });
-  const offM = be().on('model-progress', p => { if (p.id === 'htdemucs' && st.job?.stage === 'download' && p.total > 0) setSt('job', 'frac', p.done / p.total); });
+  const offM = be().on('model-progress', p => {
+    if (p.id === model.id && (st.job?.stage === 'download' || st.job?.stage === 'runtime') && p.total > 0) {
+      setSt('job', { stage: 'download', frac: p.done / p.total });
+    }
+  });
   const fail = (msg: string) => {
     setSt({ error: msg, errorClip: clipId, win: clipId });
     say(t('d.stems.say.fail', { err: msg }));
@@ -67,15 +97,16 @@ export async function runStems(clipId: Id) {
   try {
     if (needModel) {
       let m;
-      try { m = await be().stemsModelInstall(); } catch (e) { fail(t('d.stems.err.download', { err: String((e as Error)?.message ?? e) })); return; }
+      try { m = await be().stemsModelInstall(model.id); } catch (e) { fail(t('d.stems.err.download', { err: String((e as Error)?.message ?? e) })); return; }
       if ('cancelled' in m) { say(t('d.stems.say.cancelled')); return; }
-      setSt('model', m);
+      refreshStemModel();
       setSt('job', { stage: 'prepare', frac: 0 });
     }
     // the engine reads the clip as it is: edits made so far must have reached it
     endWheelGestures();
     await enqueue(async () => {});
-    const r = await be().extractStems(clipId, stems);
+    if (cancelling) { say(t('d.stems.say.cancelled')); return; }
+    const r = await be().extractStems(clipId, stems, model.id);
     if ('cancelled' in r) { say(t('d.stems.say.cancelled')); return; }
     await enqueue(async () => {});
     await resync();

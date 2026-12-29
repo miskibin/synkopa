@@ -725,12 +725,12 @@ export interface StoreCatalog {
 }
 export type StoreLink = 'homepage' | 'source' | 'donate' | 'download' | 'list';
 
-/** The stems HTDemucs separates, in its order. */
-export type StemId = 'drums' | 'bass' | 'other' | 'vocals';
+/** Outputs available across separation and vocal dereverb. */
+export type StemId = 'drums' | 'bass' | 'other' | 'vocals' | 'reverb';
 /** `stems_model_status`: the stem separation model (downloaded on first use). */
 export interface StemModelStatus {
   id: string; name: string; bytes: number; installed: boolean;
-  licenseNote: string; licenseUrl: string; path: string; stems: StemId[];
+  licenseNote: string; licenseUrl: string; path: string; stems: StemId[]; runtimeNeeded?: boolean;
 }
 /** `stems-progress` while `extractStems` runs: `prepare` (copying/resampling the region), `load` (the model),
  *  `separate` (`frac` 0..1, once per 5.85 s of audio), `place` (the stems go into the playlist). */
@@ -1311,6 +1311,7 @@ export interface AudioConfig {
   recOffsetEstimated?: boolean;
 }
 export interface AudioStatus extends AudioConfig {
+  actualHost?: string;
   running: boolean; actualRate: number; actualBuffer: number; latencyMs: number;
   inputChannels: number; error: string | null; note: string | null; asioCompiled: boolean;
   /** Unavailable output or driver that prevents the configured output from opening. */

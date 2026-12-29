@@ -1,3 +1,4 @@
+import { journal } from '../lib/activity';
 // The installed plugins, scanned once per session and shared by the FX picker (effects) and the
 // Channel Rack's instrument menus (VST3 instruments). A rescan opens only modules it has not seen.
 import { createSignal } from '../lib/reactive';
@@ -30,7 +31,7 @@ function beginScan(rescan: boolean, retry?: PluginScanTarget): Promise<PluginSca
   const previous = scan();
   probing = rescan;
   if (rescan) setScan(null);
-  scanning = (retry ? be().pluginScan(false, retry) : be().pluginScan(rescan)).then(r => { setScan(r); return r; })
+  scanning = journal.track('Scan plugins', () => retry ? be().pluginScan(false, retry) : be().pluginScan(rescan)).then(r => { setScan(r); return r; })
     .catch(e => { setScan(previous); throw e; })
     .finally(() => { scanning = null; });
   return scanning;

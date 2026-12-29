@@ -3,6 +3,7 @@
 // time limit, and the report goes out from the page itself, not through the engine.
 //
 // The demo server (app/src/web_reports.rs) opens the GitHub issue: it alone holds the token.
+import { journal } from './activity';
 import type { AudioStatus, Channel, MidiStatus, Project } from '../api/types';
 
 export const REPORT_URL = 'https://synkopa.vps3.simafri.cloud/report';
@@ -27,6 +28,7 @@ export const withoutHome = (s: string) => s.replace(/[A-Za-z]:[\\/]+Users[\\/]+[
 const errors: string[] = [];
 /** Remember the page's last errors for a report. */
 export function keepError(e: unknown) {
+  journal.note('UI error');
   const m = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
   errors.push(m.replace(/\s+/g, ' ').slice(0, 200));
   if (errors.length > 5) errors.shift();
@@ -47,8 +49,8 @@ export interface SystemFacts {
   midi: MidiStatus | null;
   cpu: number; underruns: number;
   errors: readonly string[];
-  /** The last crash as Markdown (`crashReport`). */
-  crash: string | null;
+  runtime?: string;
+  recording?: { audio: boolean; notes: boolean; monitor: boolean; active: boolean; input: boolean | null };
 }
 
 /** Markdown lines, in English whatever the UI's language: whoever fixes the bug reads them. */
@@ -57,22 +59,26 @@ export function systemText(f: SystemFacts): string {
     `- Synkopa ${f.version ?? '(version unknown)'} · ${f.os}`,
     f.engineMs == null ? '- **The engine did not answer**' : `- Engine answered in ${Math.round(f.engineMs)} ms`,
   ];
+  if (f.runtime) l.push('- ' + f.runtime);
   if (f.waitingEdits) l.push(`- Edits still waiting for the engine: ${f.waitingEdits}`);
   const a = f.audio;
   if (a) {
-    l.push(`- Audio: ${a.running ? 'running' : 'stopped'} · ${a.host || 'default driver'} · ${a.output || 'default output'} · ${a.actualRate} Hz · ${a.actualBuffer} samples`);
-    const why = a.error ?? a.inputError ?? a.unavailableOutput;
+    l.push(`- Audio: ${a.running ? 'running' : 'stopped'} · ${a.actualHost || a.host || 'default driver'} · ${a.output || 'default output'} · ${a.actualRate} Hz · ${a.actualBuffer} samples`);
+    l.push(`- Input: ${a.inputChannels} channels · channel ${(a.inputChannel ?? 0) + 1} selected · underruns: ${a.inputUnderruns} · overruns: ${a.inputOverruns}`);
+    l.push(`- Device restarts: ${a.restarts} · requested driver: ${a.host || 'default'} · requested buffer: ${a.bufferSize ?? 'default'}`);
+    if (a.inputError) l.push(`- Input error: ${a.inputError}`);
+    const why = a.error ?? a.unavailableOutput;
     if (why) l.push(`- Audio error: ${why}`);
   }
+  const r = f.recording;
+  if (r) l.push(`- Record filter: audio ${r.audio ? 'on' : 'off'}, notes ${r.notes ? 'on' : 'off'} · monitoring ${r.monitor ? 'on' : 'off'} · recording ${r.active ? 'yes' : 'no'} · last input meter: ${r.input == null ? 'unknown' : r.input ? 'signal' : 'silent'}`);
   const m = f.midi;
   if (m?.selected) l.push(`- MIDI keyboard: ${m.selected.name} (${m.connected ? 'connected' : m.error ?? 'not connected'})`);
-  l.push(`- Load: ${Math.round(f.cpu * 100)}% · dropouts: ${f.underruns}`);
+  l.push(`- Audio load: ${Math.round(f.cpu * 100)}% · dropouts: ${f.underruns}`);
   l.push(`- ${f.screen} · ${f.cores ?? '?'} cores · ${f.language}`);
   l.push(`- ${f.browser}`);
   if (f.errors.length) l.push('- Last errors:', ...f.errors.map(e => `  - \`${e.replaceAll('`', "'")}\``));
-  let s = `### System\n${l.join('\n')}`;
-  if (f.crash) s += `\n\n### Last crash\n${f.crash.trim()}`;
-  return withoutHome(s);
+  return withoutHome(`### System\n${l.join('\n')}`);
 }
 
 /** What makes a channel's sound, by the name the UI gives it. */
@@ -154,4 +160,21 @@ export async function copyPicture(url: string): Promise<void> {
   const png = await new Promise<Blob | null>(done => c.toBlob(done, 'image/png'));
   if (!png) throw new Error('no picture');
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+}
+
+// The recovery dialog can clear the plugin markers. Keep its evidence for the toolbar
+// during this launch, never attaching the *new* build or project to the old incident.
+let lastCrash = '';
+export function rememberCrash(report?: string | null): string {
+  if (report && !lastCrash) {
+    lastCrash = withoutHome(report.split('\n').slice(1).map(line => {
+      if (line.startsWith('- While opening')) return '- While opening a project';
+      return line.replace(/`([^`]+)`/g, (_, path: string) => {
+        const name = path.split(/[\\/]/).pop();
+        const source = path.includes('/.mount_') ? 'bundled' : /^\/(usr\/)?lib/.test(path) ? 'system' : '';
+        return '`' + name + '`' + (source ? ' (' + source + ')' : '');
+      });
+    }).join('\n').trim());
+  }
+  return lastCrash;
 }

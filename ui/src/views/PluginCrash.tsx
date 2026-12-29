@@ -12,6 +12,7 @@ import { For, Show } from 'solid-js';
 import { createSignal, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import type { PluginCrashSuspect } from '../api/types';
+import { rememberCrash } from '../lib/bugReport';
 import { t } from '../lib/i18n';
 import { projectOpen } from '../state/actions';
 import { say } from '../state/ui';
@@ -62,6 +63,7 @@ export function PluginCrash() {
     try {
       const [s, o, r] = await Promise.all([be().pluginCrashSuspects(), be().openingCrash(), be().crashReport().catch(() => null)]);
       setReport(r);
+      rememberCrash(r);
       const merged = mergeSuspects(s);
       if (merged.length) {
         setSuspects(merged);

@@ -117,6 +117,7 @@ const MOCK_STEM_MODEL_BYTES = 90_358_774;
 const STEM_IDS: StemId[] = ['drums', 'bass', 'other', 'vocals'];
 /** stems_actions.rs `STEMS` (names and colours of the new tracks); `scale` shapes the mock's fake waveforms. */
 const STEM_META: Record<StemId, { label: string; color: string; scale: number }> = {
+  reverb: { label: 'Reverb', color: '#8f6ee8', scale: 0.3 },
   drums: { label: 'Drums', color: '#e8a33d', scale: 0.9 }, bass: { label: 'Bass', color: '#8f6ee8', scale: 0.7 },
   other: { label: 'Other', color: '#47b8a8', scale: 0.55 }, vocals: { label: 'Vocals', color: '#e05a8a', scale: 0.6 },
 };
@@ -3386,7 +3387,8 @@ export class MockBackend implements Backend {
   private stemsBusy = false;
   /** Dev/tests: the model download fails (also `?offline` in the URL, like the updater mock). */
   stemsOffline = (() => { try { return new URLSearchParams(location.search).has('offline'); } catch { return false; } })();
-  async stemsModelStatus(): Promise<StemModelStatus> {
+  async stemsModelStatus() { return this.standardStatus(); }
+  private standardStatus(): StemModelStatus {
     return {
       id: 'htdemucs', name: 'HTDemucs stem separation model', bytes: MOCK_STEM_MODEL_BYTES, installed: this.stemModel,
       licenseNote: 'Demucs v4 (HTDemucs) by Meta AI Research: code and pretrained weights under the MIT licence.',
@@ -3394,28 +3396,48 @@ export class MockBackend implements Backend {
       path: 'C:\\Users\\michal\\AppData\\Local\\WAVE\\Models\\htdemucs.onnx', stems: [...STEM_IDS],
     };
   }
-  async stemsModelInstall(): Promise<StemModelStatus | { cancelled: true }> {
+  private fission = new Set<string>();
+  async stemsModels() { return this.modelTable(); }
+  private modelTable(): StemModelStatus[] {
+    const optional = (id: string, name: string, bytes: number): StemModelStatus => ({
+      id, name, bytes, installed: this.fission.has(id), runtimeNeeded: !this.fission.size,
+      licenseNote: 'Stem Fission and PupuM2D (MIT)', licenseUrl: 'https://github.com/facebookresearch/stem-fission#license',
+      path: 'Models/StemFission-v1', stems: id === 'dereverb' ? ['vocals', 'reverb'] : [...STEM_IDS],
+    });
+    return [this.standardStatus(), optional('fission-small', 'Stem Fission Small', 1774401470),
+      optional('fission-large', 'Stem Fission Large', 4136593336), optional('dereverb', 'Stem Fission Dereverb', 3634680254)];
+  }
+  private stemStatus(id: string) {
+    const result = this.modelTable().find(m => m.id === id);
+    if (!result) throw new Error('Unknown stem model');
+    return result;
+  }
+  async stemsModelInstall(id = 'htdemucs'): Promise<StemModelStatus | { cancelled: true }> {
     this.stemsCancelled = false;
-    const total = MOCK_STEM_MODEL_BYTES;
+    const model = this.stemStatus(id);
+    const total = model.bytes;
+    if (model.runtimeNeeded) this.emit('model-progress', { id, done: 0, total: 0 });
     for (let k = 0; k <= 20; k++) {
       if (this.stemsCancelled) return { cancelled: true };
-      if (this.stemsOffline) { this.emit('model-progress', { id: 'htdemucs', done: 0, total: 0, error: 'download failed: offline' }); throw new Error('download failed: io: offline'); }
-      this.emit('model-progress', { id: 'htdemucs', done: Math.round(total * k / 20), total });
+      if (this.stemsOffline) { this.emit('model-progress', { id, done: 0, total: 0, error: 'download failed: offline' }); throw new Error('download failed: io: offline'); }
+      this.emit('model-progress', { id, done: Math.round(total * k / 20), total });
       await delay(60);
     }
-    this.stemModel = true;
-    return this.stemsModelStatus();
+    if (id === 'htdemucs') this.stemModel = true;
+    else this.fission.add(id);
+    return this.stemStatus(id);
   }
   async stemsCancel() { this.stemsCancelled = true; }
   /** stems_actions.rs `extract` + engine.rs `stem_region`/`place_stems`: the region under the clip plus 3 s either side is
    *  "separated" (fake stems: the source's waveform, scaled per stem), then one track per stem right below the clip, a clip at
    *  the same place playing the same part the same way, the clip muted — one undo step. */
-  async extractStems(clipId: Id, stems: StemId[]): Promise<ExtractStemsResult | { cancelled: true }> {
-    const picked = STEM_IDS.filter(s => stems.includes(s));
-    const bad = stems.find(s => !STEM_IDS.includes(s));
-    if (bad) throw new Error(`no stem called \`${bad}\` (drums, bass, other, vocals)`);
+  async extractStems(clipId: Id, stems: StemId[], model = 'htdemucs'): Promise<ExtractStemsResult | { cancelled: true }> {
+    const status = this.stemStatus(model);
+    const picked = status.stems.filter(s => stems.includes(s));
+    const bad = stems.find(s => !status.stems.includes(s));
+    if (bad) throw new Error(`no stem called \`${bad}\` (${status.stems.join(', ')})`);
     if (!picked.length) throw new Error('pick at least one stem');
-    if (!this.stemModel) throw new Error(`${ERR_NO_STEM_MODEL} the stem separation model is not installed (90 MB download)`);
+    if (!status.installed) throw new Error(`${ERR_NO_STEM_MODEL} the stem separation model is not installed`);
     if (this.stemsBusy) throw new Error('stems are already being extracted from another clip; wait for it or cancel it');
     const c0 = this.p.clips.find(x => x.id === clipId);
     if (!c0) throw new Error('no such clip');
@@ -3453,8 +3475,9 @@ export class MockBackend implements Backend {
       const name = s.name, offset = (sa - fromS) * st / spb;
       const sourceIds: Id[] = [], clipIds: Id[] = [];
       picked.forEach((stem, k) => {
-        const meta = STEM_META[stem], sname = `${name} – ${meta.label}`, id = this.p.nextId++;
-        const src: MockSource = { id, name: sname, color: meta.color, path: `C:\\Users\\michal\\Music\\${name} - ${meta.label}.wav`, dur: toS - fromS, sr: 44100, ch: 2, peakDb: s.peakDb - 3, seed: hash(sname) };
+        const meta = model === 'dereverb' && stem === 'vocals' ? { ...STEM_META.vocals, label: 'Dry vocal' } : STEM_META[stem];
+        const sname = `${name} – ${meta.label}`, id = this.p.nextId++;
+        const src: MockSource = { id, name: sname, color: meta.color, path: `C:\\Users\\michal\\Music\\${name} - ${meta.label}.wav`, dur: toS - fromS, sr: model === 'htdemucs' ? 44100 : s.sr, ch: 2, peakDb: s.peakDb - 3, seed: hash(sname) };
         this.srcMeta.set(id, src); this.p.sources.push(strip(src));
         this.recPeaks.set(id, pk.slice(Math.floor(fromS * 100) * 2, Math.ceil(toS * 100) * 2).map((v, i) => v * meta.scale * (stem === 'drums' && (i >> 4) % 3 ? 0.35 : 1)));
         this.p.tracks.splice(at + k, 0, { id: this.p.nextId++, name: sname, color: meta.color, muted: false, solo: false, arm: false, vol: 0.7937, h: tr.h, insert: tr.insert });
@@ -4631,6 +4654,7 @@ export class MockBackend implements Backend {
   async openingCrash() { return this.openingCrashPath; }
   async openingCrashDismiss() { this.openingCrashPath = null; }
   /** Like the engine's report: built from what the dialog was shown (the mock has no crash record). */
+  async reportContext() { return { runtime: '', previous: null }; }
   async crashReport() {
     const s = this.crashReportSuspects, o = this.openingCrashPath;
     if (!s.length && !o) return null;

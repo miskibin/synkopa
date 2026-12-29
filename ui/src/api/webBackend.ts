@@ -462,6 +462,7 @@ export async function webBackend(url: string): Promise<Backend> {
   };
   return {
     ...engine,
+    stemsModels: async () => [await engine.stemsModelStatus()],
     async appInfo() { const info = await engine.appInfo(); return { ...info, seenVersion: seenRelease(info.version) }; },
     async updateMarkSeen(version) { seenSet(version); },
     async metaDefaults() { return metaGet(); },

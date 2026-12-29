@@ -1,3 +1,4 @@
+import { journal } from '../lib/activity';
 import { standaloneTake } from '../lib/comp';
 import { mixerInserts } from './store';
 // Commands shared by the toolbar, keyboard, menus and views.
@@ -67,7 +68,7 @@ export async function play(from = songFrom()) {
   setU('playing', true);
   try {
     const dest = S.transport.rec ? recTargetName(from) : '';
-    await be().transportPlay(from); markPlayCmd(); setU('playing', true); setTransport({ playing: true });
+    await journal.track(S.transport.rec ? 'Record' : 'Play song', () => be().transportPlay(from)); markPlayCmd(); setU('playing', true); setTransport({ playing: true });
     say(!S.transport.rec ? 'Play' : t('d.act.recon', { name: dest }));
   }
   catch (e) { setU('playing', false); say(t('d.act.playerr', { err: String(e) })); }
@@ -83,7 +84,7 @@ export async function stop(rewind = false): Promise<boolean> {
   markPlayCmd();
   setU('playing', false);
   if (rewind) setU('start', 0);
-  try { await be().transportStop(); markPlayCmd(); setU('playing', false); setTransport({ playing: false }); }
+  try { await journal.track('Stop', () => be().transportStop()); markPlayCmd(); setU('playing', false); setTransport({ playing: false }); }
   catch (e) {
     // the engine stopped anyway; the error is a recording it could not write to disk
     setTransport({ playing: false });
@@ -101,11 +102,12 @@ export async function pause() {
   if (U.playing) {
     markPlayCmd();
     setU({ paused: { pat: null, at: Math.max(0, curBeat()) }, playing: false });
-    try { await be().transportStop(); markPlayCmd(); setTransport({ playing: false }); }
+    try { await journal.track('Pause', () => be().transportStop()); markPlayCmd(); setTransport({ playing: false }); }
     catch (e) { setTransport({ playing: false }); notify(t('d.act.stoperr', { err: String(e) })); return; }
   } else if (U.patPlaying) {
     const pt = S.project.patterns.find(p => p.id === previewPattern()), at = pt ? patPlayhead(pt) : -1;
     if (pt && at >= 0) setU('paused', { pat: pt.id, at });
+    journal.note('Pause');
     await stopPreview();
   } else return;
   say(t('d.act.paused'));
@@ -349,11 +351,11 @@ export async function undo() {
   // an edit made a moment ago can be undone before the engine has said so
   if (!S.canUndo && !inGesture() && !editsPending()) return say(t('d.act.noUndo'));
   flushNotebook(); endWheelGestures();
-  const dto = await enqueue(() => be().undo());
+  const dto = await enqueue(() => journal.track('Undo', () => be().undo()));
   travelled(dto);
   say(t(dto.canRedo ? 'd.act.undone' : 'd.act.noUndo')); // the edit it waited for may have been refused
 }
-export async function redo() { if (!S.canRedo) return say(t('d.act.noRedo')); flushNotebook(); endWheelGestures(); travelled(await enqueue(() => be().redo())); say(t('d.act.redone')); }
+export async function redo() { if (!S.canRedo) return say(t('d.act.noRedo')); flushNotebook(); endWheelGestures(); travelled(await enqueue(() => journal.track('Redo', () => be().redo()))); say(t('d.act.redone')); }
 /** Jump to any state in the undo history (the browser's row click): one command ending in one
  *  state event — the skipped steps become redo entries (or replay), like repeated undo/redo. */
 export async function timeTravelTo(index: number, expect?: number) { flushNotebook(); endWheelGestures(); travelled(await enqueue(() => be().timeTravelTo(index, expect))); }
@@ -437,7 +439,7 @@ let starterRunning = false;
  *  the lanes. Null (and a notice) when an import failed. */
 export async function importStarterFiles(id: StarterId, files = styleFiles(id)): Promise<StarterSources | null> {
   if (!files.length) return {};
-  const r = await enqueue(() => be().importAudio({ paths: files.map(libPath), step: false }));
+  const r = await enqueue(() => journal.track('Import audio', () => be().importAudio({ paths: files.map(libPath), step: false })));
   if (r.errors.length) { say(t('d.starter.importFail', { err: r.errors[0]?.error ?? '?' })); return null; }
   await resync(); // the source ids the ops name must be in the store too
   return starterSources(id, files, r.sourceIds);
@@ -487,7 +489,7 @@ export async function projectOpen(path?: string, draftId?: string, withoutPlugin
     if (answer === 'save' && !(await projectSave(false))) return;
     if (answer === 'save' && S.dirty) { say(t('d.act.guard.busy.open')); return; }
     const approvedRevision = answer === 'save' ? projectRevision() : revision;
-    const r = await enqueueProject(() => be().projectOpen(path, approvedRevision, draftId, withoutPlugins || undefined));
+    const r = await enqueueProject(() => journal.track('Open project', () => be().projectOpen(path, approvedRevision, draftId, withoutPlugins || undefined)));
     if (r.cancelled) return;
     acceptReply(r.state); afterProjectLoad();
     const openedPath = S.path ?? t('d.ui.unnamed');
@@ -588,7 +590,7 @@ export async function projectSave(saveAs = false, version = false): Promise<bool
   flushNotebook();
   const from = S.path ?? null, fromId = projectInstanceId();
   try {
-    const r = await enqueueFile(() => be().projectSave(saveAs, version));
+    const r = await enqueueFile(() => journal.track('Save project', () => be().projectSave(saveAs, version)));
     if (r.cancelled) return false; // the save dialog was dismissed: nothing was written
     if (r.path) { rememberProjView(r.path); projectSavedTo(from, r.path); coverSavedTo(fromId, r.path); }
     say(t('d.act.saved', { path: r.path })); void refreshRecent(); await resync(); return true;
@@ -642,7 +644,10 @@ export async function offerRecovery() {
 }
 /** Window close: ask about unsaved changes, then really close. */
 export async function closeWindowGuarded(): Promise<boolean> {
-  return guardUnsaved(t('d.act.guard.close'));
+  journal.note('Close requested');
+  const ok = await guardUnsaved(t('d.act.guard.close'));
+  if (!ok) journal.note('Close cancelled');
+  return ok;
 }
 /** Escape on the export dialog: abort an in-flight bounce, otherwise close. */
 export function cancelExportOrClose() {

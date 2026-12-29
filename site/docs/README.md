@@ -10,6 +10,9 @@ select `site/docs` as the project root.
 
 ## Screenshots
 
+- `report-bug.png` and `report-previous.png` show the bug dialog in development mode.
+  The mock returns the studio screenshot and simulated previous-session data.
+
 - `overview.webp` shows the starting sketch in browser development mode at 1600x900, with
   the Mixer docked below and the Tempo lane hidden (its default).
 - `mixer.webp` shows the Mix view in browser development mode with the demo project, Normal

@@ -54,6 +54,39 @@ describe('confirmUnsaved', () => {
     await expect(a).resolves.toBe('cancel');
   });
 
+  it('ignores input queued before the prompt, then accepts a fresh answer', async () => {
+    const before = performance.now() - 1;
+    const queued = (target: Element, e: Event) => {
+      Object.defineProperty(e, 'timeStamp', { value: before });
+      fireEvent(target, e);
+      expect(screen.queryByRole('alertdialog')).toBeTruthy();
+    };
+    const answer = confirmUnsaved('closing');
+    const dlg = await screen.findByRole('alertdialog');
+    queued(dlg.closest('.overlay')!, new PointerEvent('pointerdown', { bubbles: true }));
+    queued(btn('d.ui.discard'), new MouseEvent('click', { bubbles: true }));
+    queued(dlg, new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
+    queued(dlg, new KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+    fireEvent.click(btn('d.ui.save'));
+    await expect(answer).resolves.toBe('save');
+  });
+
+  it('a stale press released over Discard cannot answer the new question', async () => {
+    const before = performance.now() - 1;
+    const answer = confirmUnsaved('closing');
+    const discard = await screen.findByRole('button', { name: t('d.ui.discard') });
+    const down = new PointerEvent('pointerdown', { bubbles: true });
+    Object.defineProperty(down, 'timeStamp', { value: before });
+    fireEvent(discard, down);
+    fireEvent.pointerUp(discard);
+    fireEvent.click(discard, { detail: 1 });
+    expect(screen.queryByRole('alertdialog')).toBeTruthy();
+    fireEvent.pointerDown(discard);
+    fireEvent.pointerUp(discard);
+    fireEvent.click(discard, { detail: 1 });
+    await expect(answer).resolves.toBe('discard');
+  });
+
   it('keys typed in the dialog do not reach the app shortcuts', async () => {
     void confirmUnsaved('closing');
     await screen.findByText(t('d.ui.unsaved'));
