@@ -66,6 +66,12 @@ Rules that keep it fast:
   repository secret `REPORT_GITHUB_TOKEN` (fine-grained, `Issues: write` on this repository only),
   written to the server by the web-demo workflow; it never ships in the app. Without it the server
   refuses reports and the app offers GitHub's own form.
+  The main UI keeps at most 24 allowlisted actions and timings (`lib/activity.ts`). On desktop,
+  `state/reportActivity.ts` coalesces changes into one numeric snapshot at most every five seconds,
+  with one write in flight. The blocking pool replaces `report-session-v1.json` atomically.
+  `app/src/report_session.rs` retains a previous snapshot only for a matching crash-record PID
+  and age under 24 hours at load. Normal exit deletes the file. The report dialog separates
+  this best-effort snapshot and native crash evidence from the current project and screenshot.
 * **The browser demo runs the shared actions.** `app/src/web.rs` holds the connection, one
   engine per visitor and the commands of its own; `app/src/web_actions.rs` answers the
   desktop's commands through the same `actions.rs`, after checking that every path in a

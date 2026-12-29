@@ -518,6 +518,8 @@ export interface Backend {
    * `null` after a clean exit.
    */
   crashReport(): Promise<string | null>;
+  reportContext?(): Promise<import('../lib/activity').ReportContext>;
+  reportCheckpoint?(activity: import('../lib/activity').Activity): Promise<void>;
   /** Opens a new GitHub issue on Synkopa's repository with `title` and `body` filled in; `fallback` replaces a body too long for a link. */
   openNewIssue(title: string, body: string, fallback: string): Promise<void>;
   /** Opens issue `number` of Synkopa's repository in the browser (a bug report that was sent). */
@@ -778,6 +780,8 @@ export function tauriBackend(): Backend {
   });
   return {
     ...base,
+    reportContext: () => invoke('report_context'),
+    reportCheckpoint: activity => invoke('report_checkpoint', { activity }),
     // these return the revision they leave; the state itself is the `state` event
     undo: async () => stateAfter(await invoke<number>('undo')),
     redo: async () => stateAfter(await invoke<number>('redo')),

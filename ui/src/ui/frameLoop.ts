@@ -94,6 +94,12 @@ export function addFrameTask(t: FrameTask): () => void {
   return () => { tasks.delete(t); };
 }
 
+// Summarize only when requested. Idle and hidden gaps are not evidence of a freeze.
+export function frameWork() {
+  const { p95, max } = stats(work);
+  return wn ? 'UI frame tasks (' + wn + ' samples): p95 ' + p95.toFixed(1) + ' ms, max ' + max.toFixed(1) + ' ms' : '';
+}
+
 function stats(a: Float32Array) {
   const v = Array.from(a.subarray(0, wn)).sort((x, y) => x - y);
   if (!v.length) return { avg: 0, p95: 0, max: 0 };

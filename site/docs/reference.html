@@ -397,11 +397,23 @@
         <section>
           <h2 id="more">Report a problem</h2>
           <ul>
-            <li>Click <strong>Report bug</strong> in the toolbar (or <strong>Help → Report a bug…</strong>) while the problem is on screen. Write what you did, what you expected and what happened, then click <strong>Send report</strong> (<kbd>Ctrl</kbd> + <kbd>Enter</kbd>). Synkopa adds a screenshot of its main window and details about your system, audio and MIDI devices and the project: its size, instruments and effects, never its name, notes, audio or files.<ul>
-              <li>The report becomes a <strong>public</strong> issue on GitHub, screenshot included. You need no GitHub account. Untick what you want to leave out, and open <strong>Technical details that will be sent</strong> to read it first.</li>
-              <li>Plugin windows and panels in their own window are not in the screenshot. To show one, or in the browser demo, paste a picture with <kbd>Ctrl</kbd> + <kbd>V</kbd> or pick a file.</li>
-              <li>If the report cannot be sent, <strong>Finish it on GitHub</strong> opens a new issue in your browser with the text filled in.</li>
-            </ul></li>
+            <li>Click <strong>Report bug</strong> in the toolbar or <strong>Help → Report a bug…</strong>. Pick <strong>This session</strong> or <strong>Previous session</strong>. A dot marks available data from the previous launch.</li>
+            <li>Choose a symptom for a writing prompt, or just describe the problem. Include the last action you remember, what you expected and what happened. For a freeze, say whether audio kept playing and whether the controls recovered.</li>
+            <li>Open <strong>Technical details that will be sent</strong> and untick anything private. <strong>Send report</strong> (<kbd>Ctrl</kbd> + <kbd>Enter</kbd>) creates a <strong>public</strong> GitHub issue with your description and selected attachments. No account is needed. If sending fails, <strong>Finish it on GitHub</strong> opens the issue form in your browser.</li>
+          </ul>
+          <h3>This session</h3>
+          <p>Check the screenshot, system and device details, project summary and recent activity separately. The project summary lists counts, instruments and effects. The screenshot can show names and other private information. Plugin windows and detached panels are outside it. To show one, or in the browser demo, paste a picture with <kbd>Ctrl</kbd> + <kbd>V</kbd> or pick a file.</p>
+          <p>Recent activity includes up to 24 events from the last minute, such as Play, Pause, opening a plugin editor and slow input in the main window or detached panels, plus a summary of recent frame work. It records no key values, notes or audio.</p>
+          <figure style="max-width:600px">
+            <a class="shot" href="images/report-bug.png"><img src="images/report-bug.png" width="600" height="576" loading="lazy" alt="Report a bug with Freeze selected and four optional attachments"></a>
+          </figure>
+          <h3>After a restart</h3>
+          <p>Reopen Synkopa and select <strong>Previous session</strong>. You can include the last saved activity and crash details independently. Check the local save time. When you include saved activity, the report shows its save time in UTC. The snapshot can be older than the incident and a forced quit can leave no crash trace. The new screenshot, project and device settings stay out. Even without saved data you can send a description.</p>
+          <p>Desktop Synkopa keeps one small activity file locally, updated after selected actions. Normal exit removes it. At the next launch only a matching snapshot less than 24 hours old is eligible. The browser demo keeps activity in memory only. Nothing is sent automatically.</p>
+          <figure style="max-width:600px">
+            <a class="shot" href="images/report-previous.png"><img src="images/report-previous.png" width="600" height="554" loading="lazy" alt="Previous session with separate controls for saved activity and crash details"></a>
+          </figure>
+          <ul>
             <li>To follow up yourself, <a href="https://github.com/miskibin/synkopa/issues">browse the issues on GitHub</a>.</li>
             <li>Ask other users on <a href="https://discord.gg/zHMjE3fCY">Discord</a> (<strong>Help → Join the Discord</strong>).</li>
             <li>See what changed in each version in the <a href="https://github.com/miskibin/synkopa/blob/main/CHANGELOG.md">changelog</a>, or in the app with <strong>Help → What's new</strong>.</li>

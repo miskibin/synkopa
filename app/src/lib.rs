@@ -51,6 +51,7 @@ mod plugin_store;
 mod plugins;
 mod project_launch;
 mod recovery;
+mod report_session;
 mod sample_index;
 mod score_actions;
 mod settings;
@@ -2420,6 +2421,16 @@ pub(crate) fn version() -> &'static str {
     })
 }
 
+#[tauri::command]
+async fn report_context() -> R<report_session::Context> {
+    tauri::async_runtime::spawn_blocking(report_session::context).await.map_err(es)
+}
+
+#[tauri::command]
+async fn report_checkpoint(activity: report_session::Activity) -> R<()> {
+    tauri::async_runtime::spawn_blocking(move || report_session::save(activity)).await.map_err(es)
+}
+
 /// The crash report for the dialog's Copy report and Report on GitHub (`crash_report`).
 #[tauri::command]
 async fn crash_report(app: St<'_>) -> R<Option<String>> {
@@ -3135,6 +3146,8 @@ pub fn run(project_arg: Option<&str>) {
             plugin_host_keys,
             plugin_crash_suspects,
             crash_report,
+            report_context,
+            report_checkpoint,
             open_new_issue,
             open_issue,
             capture_window,
@@ -3173,6 +3186,7 @@ pub fn run(project_arg: Option<&str>) {
         if let tauri::RunEvent::Exit = ev {
             if let Some(app) = h.try_state::<Arc<App>>() {
                 shutdown(h, &app);
+                report_session::close();
             }
         }
     });

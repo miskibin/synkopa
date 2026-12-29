@@ -4631,6 +4631,7 @@ export class MockBackend implements Backend {
   async openingCrash() { return this.openingCrashPath; }
   async openingCrashDismiss() { this.openingCrashPath = null; }
   /** Like the engine's report: built from what the dialog was shown (the mock has no crash record). */
+  async reportContext() { return { runtime: '', previous: null }; }
   async crashReport() {
     const s = this.crashReportSuspects, o = this.openingCrashPath;
     if (!s.length && !o) return null;

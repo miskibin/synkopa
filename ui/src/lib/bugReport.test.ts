@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../api/types';
-import { fitsLink, keepError, projectText, recentErrors, reportTitle, sendReport, systemText, withoutHome, within, type SystemFacts } from './bugReport';
+import { fitsLink, keepError, projectText, recentErrors, rememberCrash, reportTitle, sendReport, systemText, withoutHome, within, type SystemFacts } from './bugReport';
 
 const facts = (f: Partial<SystemFacts> = {}): SystemFacts => ({
   version: '1.2.3', os: 'Windows 15.0', language: 'pl', cores: 8, screen: 'Window 1600×900 at 1x', browser: 'UA',
-  engineMs: 12.4, waitingEdits: 0, audio: null, midi: null, cpu: 0.21, underruns: 3, errors: [], crash: null, ...f,
+  engineMs: 12.4, waitingEdits: 0, audio: null, midi: null, cpu: 0.21, underruns: 3, errors: [], ...f,
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -18,7 +18,7 @@ describe('bug report', () => {
 
   it('never carries the user\'s name in a path', () => {
     expect(withoutHome('C:\\Users\\Ann Lee\\Music\\a.wav /home/ann/x /Users/ann/y')).toBe('~\\Music\\a.wav ~/x ~/y');
-    expect(systemText(facts({ errors: ['no C:\\Users\\Ann\\a.dll'], crash: '- in `/home/ann/b.so`' }))).not.toMatch(/ann/i);
+    expect(systemText(facts({ errors: ['no C:\\Users\\Ann\\a.dll'] }))).not.toMatch(/ann/i);
   });
 
   it('describes the project by its shape, without names, paths or lyrics', () => {
@@ -70,4 +70,29 @@ describe('bug report', () => {
     vi.stubGlobal('fetch', async () => new Response('<html>', { status: 502 }));
     await expect(sendReport({ text: 'x', details: '', image: null })).rejects.toThrow('HTTP 502');
   });
+});
+
+it('separates input failure from output failure and requested driver from active driver', () => {
+  const report = systemText(facts({
+    audio: {
+      running: true, host: 'requested', actualHost: 'active', actualBuffer: 128, actualRate: 48000,
+      inputError: 'permission denied', error: 'output lost', inputChannels: 0, inputUnderruns: 7, inputOverruns: 3, restarts: 2,
+    } as NonNullable<SystemFacts['audio']>,
+    recording: { audio: false, notes: true, monitor: false, active: false, input: null },
+  }));
+  expect(report).toContain('Audio: running · active');
+  expect(report).toContain('requested driver: requested');
+  expect(report).toContain('Input error: permission denied');
+  expect(report).toContain('Audio error: output lost');
+  expect(report).toContain('underruns: 7 · overruns: 3');
+  expect(report).toContain('Record filter: audio off, notes on');
+  expect(report).toContain('last input meter: unknown');
+});
+
+it('retains the startup evidence after recovery clears the marker, without the new build or the old project path', () => {
+  const r = rememberCrash('- Synkopa NEW\n- Crash: abort\n- Crashed in: `/tmp/.mount_App/lib/libx.so`\n  - `/usr/lib/liby.so`\n- While opening a project: `Private song.synkopa`');
+  expect(r).toContain('`libx.so` (bundled)');
+  expect(r).toContain('`liby.so` (system)');
+  expect(r).not.toMatch(/NEW|tmp|Private|synkopa|usr/);
+  expect(rememberCrash(null)).toBe(r);
 });

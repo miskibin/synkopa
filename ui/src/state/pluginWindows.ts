@@ -1,3 +1,4 @@
+import { journal } from '../lib/activity';
 // A hosted plugin's own window (FL Studio's wrapper): opening an external instrument or effect
 // shows the plugin's interface at once, in a native window under Synkopa's header (name, a gear,
 // close). The gear opens Synkopa's window for it (parameters, level, routing) in its place. A plugin with no
@@ -120,7 +121,7 @@ export async function openEditor(id: Id): Promise<void> {
   const p = pluginOf(id);
   if (!p) throw new Error(`${id} is not a plugin`);
   try {
-    await be().pluginEditor(id, true, pluginLabel(id), pinPref(p.ref.cid), keysPref(p.ref.cid));
+    await journal.track('Open plugin editor', () => be().pluginEditor(id, true, pluginLabel(id), pinPref(p.ref.cid), keysPref(p.ref.cid)));
   } catch (e) {
     if (isNoEditor(e)) noEditorCids.add(p.ref.cid);
     throw e;
