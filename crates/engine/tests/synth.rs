@@ -1071,3 +1071,23 @@ fn choir_solo_handles_extreme_registers_during_vowel_changes() {
         }
     }
 }
+
+#[test]
+fn choir_solo_keeps_harmonic_phase_across_uneven_host_blocks() {
+    let patch = presets::by_name("Choir • Solo").unwrap().patch;
+    let render = |block| {
+        let mut s = SynthInst::new(54, patch, 48000.);
+        s.note(0, 38400, 60, 0.82, Dest::Click);
+        let mut l = vec![0.; 48000];
+        let mut r = l.clone();
+        for (x, y) in l.chunks_mut(block).zip(r.chunks_mut(block)) {
+            s.render_into(x, y, 120.);
+        }
+        l
+    };
+    let reference = render(256);
+    for block in [13, 127] {
+        let error = residual_db(&reference, &render(block));
+        assert!(error < -70., "block size {block}, residual {error} dB");
+    }
+}

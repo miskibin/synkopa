@@ -1,8 +1,11 @@
-//! Single source, five coupled resonances. No doubled oscillator, recorded
-//! waveform or pitch-shifted sample. The input is the time derivative of flow
-//! at the glottis, so it already includes first-order radiation at the lips.
+//! One glottal source. Sample the tract's complex response only at voiced
+//! harmonics. Interpolating both quadratures keeps phase continuous through
+//! vowel and register changes. Aspiration has a separate, unpitched path.
 use super::{ix, random, vowel, Col, Patch};
 use std::f32::consts::{PI, TAU};
+
+const PARTIALS: usize = 32;
+const INTERVAL: usize = 32;
 
 #[derive(Clone, Copy, Default)]
 struct Cavity {
@@ -10,6 +13,7 @@ struct Cavity {
     low: f32,
 }
 
+#[derive(Clone, Copy, Default)]
 struct Pole {
     g: f32,
     a: f32,
@@ -24,12 +28,11 @@ impl Pole {
     }
 
     #[inline(always)]
-    fn tick(&self, state: &mut Cavity, input: f32) -> f32 {
+    fn tick(&self, state: &mut Cavity, input: f32) {
         let band = (state.band + self.g * (input - state.low)) * self.a;
         let low = state.low + self.g * band;
         state.band = 2. * band - state.band;
         state.low = 2. * low - state.low;
-        low
     }
 }
 
@@ -55,6 +58,14 @@ impl Motion {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct Partial {
+    x: f32,
+    y: f32,
+    dx: f32,
+    dy: f32,
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Solo {
     seed: u32,
@@ -64,144 +75,209 @@ pub(super) struct Solo {
     vibrato: f32,
     scoop: f32,
     jitter: f32,
+    instability: f32,
     shimmer: f32,
-    open: f32,
     pressure: Motion,
     drift: Motion,
     jaw: Motion,
+    lips: Motion,
+    focus: Motion,
     shape: [f32; 5],
-    tract: [Cavity; 5],
-    flow: f32,
-    tilt: f32,
-    dark: f32,
-    bright: f32,
-    ring: Cavity,
-    hiss: Cavity,
+    harmonics: [Partial; PARTIALS],
+    pitch_memory: f32,
+    tuning: f32,
+    slope: f32,
+    noise: [Cavity; 3],
     air: f32,
-    gain: f32,
+    air_poles: [Pole; 3],
 }
 
 impl Solo {
     pub fn new(seed: u32) -> Self {
         let mut seed = seed | 1;
-        Self { vibrato: random(&mut seed) * PI, scoop: 74. + 44. * random(&mut seed), seed, ..Default::default() }
+        Self { vibrato: random(&mut seed) * PI, scoop: 112. + 55. * random(&mut seed), seed, ..Default::default() }
     }
 
-    pub fn render(&mut self, p: &Patch, sr: f32, dt: &[f32], velocity: f32, released: bool, out: &mut [Col; 2]) {
+    fn update(&mut self, p: &Patch, sr: f32, pitch: f32, velocity: f32, released: bool) {
         let t = self.elapsed as f32 / sr;
-        let seconds = dt.len() as f32 / sr;
-        self.elapsed += dt.len() as u64;
+        let seconds = INTERVAL as f32 / sr;
         if released {
-            self.release = (self.release + seconds * 7.).min(1.);
+            self.release = (self.release + seconds * 14.).min(1.);
         }
-        let pressure = self.pressure.next(seconds * 3.2, &mut self.seed);
-        let drift = self.drift.next(seconds * 8.6, &mut self.seed);
-        let jaw = self.jaw.next(seconds * 4.7, &mut self.seed);
-        let onset = (-t * 15.).exp();
-        let vitality = ((t - 0.12) * 2.4).clamp(0., 1.);
-        let vibr = self.vibrato.sin();
-        self.vibrato = (self.vibrato + TAU * seconds * (5.38 + 0.68 * pressure + 0.28 * drift)) % TAU;
-        let cents = vibr * p[ix::CH_VIB] * 0.74 * (0.13 + 0.87 * vitality) * (1. + 0.38 * jaw) + 16. * drift + 8. * pressure
-            - self.scoop * onset
-            + 15. * (-((t - 0.16) * 15.).powi(2)).exp()
-            - 89. * self.release.powi(2);
-        let tuning = (cents / 1200.).exp2();
-        let f0 = (dt[0] * sr * tuning).clamp(30., 1350.);
-        let register = ((f0 - 140.) / 220.).clamp(0., 1.);
-        let high = ((f0 - 325.) / 190.).clamp(0., 1.);
+        // A pitch change briefly interrupts support. Compare against a
+        // short pitch history so that a slur doesn't retrigger the attack.
+        if self.elapsed == 0 {
+            self.pitch_memory = pitch;
+        }
+        let movement = (12. * (pitch / self.pitch_memory.max(1.) - 1.)).abs().min(1.);
+        self.pitch_memory += (pitch - self.pitch_memory) * (1. - (-seconds * 30.).exp());
+        let pressure = self.pressure.next(seconds * 3.1, &mut self.seed);
+        let jaw = self.jaw.next(seconds * 4.3, &mut self.seed);
+        let drift = self.drift.next(seconds * 11.6, &mut self.seed);
+        let lips = self.lips.next(seconds * 5.1, &mut self.seed);
+        let focus = self.focus.next(seconds * 13., &mut self.seed);
         let colour = p[ix::CH_TONE] * 0.01;
-        let breath = p[ix::CH_BREATH] * 0.01;
-        let ease = if self.shape[0] == 0. { 1. } else { 1. - (-seconds * 30.).exp() };
+        let ease = if self.elapsed == 0 { 1. } else { 1. - (-seconds * 27.).exp() };
         for (f, target) in self.shape.iter_mut().zip(vowel(p[ix::VOWEL_X], p[ix::VOWEL_Y])) {
             *f += ease * (target - *f);
         }
+        // Infer opening and rounding from the same interpolated vowel used
+        // by the ensemble. Closed front vowels settle from above the note.
         let [f1, f2, f3, _, ring] = self.shape;
-        // The jaw opens on attack and for the upper register. Tuning the
-        // lowest resonance up to the note prevents the high voice thinning out.
-        let opening = 1. - 0.20 * onset - self.release * 0.13;
-        let size = (1. + 0.16 * high + 0.12 * colour) * (1. + 0.009 * pressure + 0.006 * drift);
-        let first = ((f1 * 0.82 + 65. * register + 28. * jaw) * opening * size).max(f0 * 1.04);
-        let second = (f2 * 0.9 + (1100. - f2 * 0.9) * (1. - opening) + 32. * jaw) * size;
-        let freq = [first, second.max(first + 130.), (f3 + 60.) * size, 2950. * size, 3500. * size];
-        let width = [87. + 25. * register, 115., 162., 205., 280.];
-        let poles: [Pole; 5] = std::array::from_fn(|i| Pole::new(freq[i], width[i], sr));
-
-        // Estimate the cascade gain at the lower harmonics. Partial correction
-        // leaves the natural changes in intensity as a harmonic crosses a peak.
+        let back = ((1250. - f2) / 440.).clamp(0., 1.);
+        let front = ((f2 - 1400.) / 740.).clamp(0., 1.);
+        let mouth = ((f1 - 280.) / 480.).clamp(0., 1.);
+        let onset = (-t * (18. - 9. * mouth)).exp();
+        let entering = (-((t - 0.14) * 12.).powi(2)).exp() * mouth.powi(2);
+        let covered = back * (1. - mouth * 1.6).max(0.);
+        let settle = (-((t - 0.17) * 14.).powi(2)).exp() * (1. - mouth);
+        let vibr = self.vibrato.sin();
+        self.vibrato = (self.vibrato + TAU * seconds * (5.1 + 0.9 * pressure + 0.35 * drift)) % TAU;
+        let depth = (0.18 + 0.82 * ((t - 0.18) * 2.).clamp(0., 1.)) * (1. + 0.46 * pressure + 0.23 * lips);
+        let cents = vibr * p[ix::CH_VIB] * 0.245 * depth + 14. * drift + 8. * pressure + 5. * jaw + 4. * focus
+            - (105. + 70. * front) * entering
+            - self.scoop * onset * (1. - 2.1 * front * (1. - mouth).powi(2) - 1.60 * mouth.powi(3))
+            + (34. + 23. * back) * settle
+            - 34. * back * (-((t - 0.31) * 12.).powi(2)).exp()
+            - (122. - 154. * front - 103. * mouth.powi(2)) * self.release;
+        let tune = (cents / 1200.).exp2();
+        if self.elapsed == 0 {
+            self.tuning = tune;
+        }
+        self.slope = (tune - self.tuning) / INTERVAL as f32;
+        let f0 = (pitch * tune).clamp(15., sr * 0.49);
+        let reg = ((f0 - 145.) / 225.).clamp(0., 1.);
+        let high = ((f0 - 330.) / 186.).clamp(0., 1.);
+        let support = (1.
+            - 0.80 * (-(t * 4.25).powi(3)).exp() * mouth.powi(2)
+            - 0.24 * (-t * 2.7).exp() * mouth * (1. - mouth)
+            - 0.22 * (-t * 11.).exp() * (1. - mouth))
+            * (1. + 0.139 * pressure + 0.064 * drift + 0.034 * focus - 0.22 * movement + 0.025 * vibr * depth);
+        let effort = (velocity - 0.82) * 0.63 + 0.26 * colour + 0.14 * pressure + 0.080 * focus
+            - 0.15 * movement
+            - 0.09 * high
+            - 0.27 * onset
+            - 0.14 * entering
+            - 0.52 * self.release;
+        // Open the tract as the pitch rises. F1 follows the fundamental
+        // when a closed vowel would otherwise put the note above it.
+        let length = (1. + 0.12 * colour + 0.205 * high) * (1. + 0.008 * pressure + 0.006 * focus);
+        let first = ((f1 * (0.955 - 0.237 * mouth)
+            + front * mouth * 303.
+            + reg * 24.
+            + high * mouth * 106.
+            + jaw * 16.
+            + 33. * covered
+            + back * (43. * settle + 85. * onset))
+            * length
+            * (1. - onset * 0.16 * mouth - 0.12 * entering - 0.12 * self.release))
+            .max(f0 * 1.04);
+        let second =
+            ((f2 * 0.897 + back * 36. - front * (187. + 618. * mouth) + lips * 23. - back * 38. * onset) * length).max(first + 155.);
+        let third = (f3 * 0.96 + back * (194. - 108. * mouth) - front * (386. - mouth * 110.) + focus * 19. + pressure * 23.) * length;
+        let freq = [first, second, third, (2880. + (110. - mouth * 540.) * front) * length, (3580. + 65. * back) * length];
+        let width = [78. + reg * 10., 56. + reg * 10., 190. + 105. * back, 247., 297.];
         let mut power = 0.;
-        for n in 1..=16 {
-            let hz = f0 * n as f32;
-            if hz > 4200. {
+        let limit = (sr * 0.46).min(8400.);
+        let mut target = [(0., 0.); PARTIALS];
+        for (i, pair) in target.iter_mut().enumerate() {
+            let n = (i + 1) as f32;
+            let h = n * f0;
+            let fade = ((limit - h) / (limit * 0.24)).clamp(0., 1.);
+            if fade <= 0. {
                 break;
             }
-            let mut mag = 1. / (n * n) as f32;
-            for (&f, bw) in freq.iter().zip(width) {
-                let r = hz / f;
-                mag /= (1. - r * r).powi(2) + (bw * r / f).powi(2);
+            // Approximate -6 dB/octave roll-off of differentiated glottal
+            // flow. As the folds close more firmly, higher harmonics grow.
+            let hf = (h / 2400.).min(2.);
+            let mut mag = fade / n * (1. + hf * hf) * (1. + 0.42 * hf * hf) * (effort * (n.log2() + 0.3 * hf) - high * hf * 1.8).exp2();
+            if i == 0 {
+                mag *= (onset * (3.25 - 2.9 * back) + entering * 1.87 + 0.25 * pressure - 1.79 * mouth
+                    + 1.23 * high
+                    + 0.73 * (1. - reg * 1.7).max(0.) * mouth
+                    + 1.37 * back
+                    - 0.89 * covered
+                    + (2.6 + 1.7 * mouth) * self.release)
+                    .exp2();
             }
-            power += mag;
-        }
-        // Grow through the first breath, independently of the amplitude envelope.
-        let support = 1.10 - 0.53 * (-t * 2.7).exp() - 0.08 * (t * 2.1 + pressure).cos();
-        let strength = 0.97 + 0.13 * pressure + 0.068 * vibr * vitality + 0.043 * drift;
-        let target = 0.428 * support * strength / (power + 0.5).powf(0.43);
-        if self.gain == 0. {
-            self.gain = target;
-        }
-        let smooth = 1. - (-85. / sr).exp();
-        let tension =
-            (velocity + colour * 0.26 + pressure * 0.16 + 0.35 * (support - 1.) - onset * 0.45 - self.release * 0.6).clamp(0., 1.3);
-        let cutoff = 1100. + tension * 3200.;
-        let tilt = 1. - (-TAU * cutoff / sr).exp();
-        let shelf = 1. - (-TAU * 1800. / sr).exp();
-        let presence = (0.6 + 1.9 * ring) * tension * (1. - 0.65 * high);
-        let open = 0.76 - 0.19 * tension + 0.06 * breath;
-        if self.open == 0. {
-            self.open = open;
-        }
-        let ring_pole = Pole::new(3050. * size, 630., sr);
-        let edge = Pole::new(4390. * size, 1050., sr);
-        let edge_gain = presence * (0.52 + ring * 1.6) * (220. / f0.max(110.)).powf(0.65);
-        let air = breath * (0.14 + 2.6 * onset + 0.79 * self.release) * (sr / 48000.).sqrt();
-        let voicing = (1. - (-t * 14.).exp()) * (1. - self.release * 0.35);
-        out.fill([0.; crate::poly::CHUNK]);
-        for (i, &step) in dt.iter().enumerate() {
-            let inc = (step * tuning * (1. + self.jitter)).clamp(0.00001, 0.42);
-            self.phase += inc;
-            if self.phase >= 1. {
-                self.phase -= 1.;
-                self.open = open;
-                self.jitter = random(&mut self.seed) * (0.0026 + 0.012 * onset);
-                self.shimmer = random(&mut self.seed) * 0.043;
+            // The broad singer’s formant and the valley below it travel
+            // with vocal tract length, independently of oscillator pitch.
+            let centre = h / length;
+            let peak = 1. / (1. + ((centre - 2360.) / 490.).powi(2));
+            let notch = 1. / (1. + ((centre - 1350.) / 170.).powi(2));
+            // Lip rounding increases the low-mid shoulder. Front vowels
+            // have a deeper valley between the first two formants.
+            let shoulder = 1. / (1. + ((centre - 1150.) / 310.).powi(2));
+            let roll = ((centre - 2380.) / 560.).clamp(0., 1.);
+            mag *= (peak * (1.63 + back * (4.44 - 3.03 * mouth) - 0.98 * front) + (-0.10 + 0.015 * front) * hf
+                - roll * (0.65 - 0.61 * front + 1.2 * back)
+                - notch * mouth * 1.41
+                + shoulder * (back * (1.04 - 0.94 * mouth) - front * 1.64))
+                .exp2();
+            // Accumulate the denominator of five second-order resonators
+            // at h Hz and take its complex reciprocal only once.
+            let (mut x, mut y) = (1., 0.);
+            for (&f, w) in freq.iter().zip(width) {
+                let a = 1. - (h / f).powi(2);
+                let b = h * w / (f * f);
+                (x, y) = (x * a - y * b, x * b + y * a);
             }
-            // Smooth opening and rapid closure. Difference the continuous
-            // volume pulse over one sample to integrate the closure edge.
-            let x = (self.phase / self.open).min(1.);
-            let flow = x * x * (1. - x) * (1. + self.shimmer);
-            let pulse = (flow - self.flow) * self.open / inc * voicing;
-            self.flow = flow;
-            let noise = random(&mut self.seed);
-            let aspiration = noise * air * (0.24 + flow * 5.);
-            self.tilt += tilt * (pulse + aspiration - self.tilt);
-            let mut y = self.tilt;
-            self.bright += shelf * (y - self.bright);
-            let edge_signal = y - self.bright;
-            ring_pole.tick(&mut self.ring, edge_signal);
-            edge.tick(&mut self.hiss, edge_signal);
-            for (pole, state) in poles.iter().zip(&mut self.tract) {
-                y = pole.tick(state, y);
-            }
-            self.dark += shelf * (y - self.dark);
-            self.air += shelf * (aspiration - self.air);
-            self.gain += smooth * (target - self.gain);
+            let norm = x * x + y * y;
+            mag /= norm;
+            *pair = (x * mag, -y * mag);
+            power += mag * mag * norm;
+        }
+        // Let aspiration precede the pitched component, then soften
+        // the harmonics first as the folds disengage.
+        let closure = 1. - (-(t * (29. - 14. * mouth)).powi(2)).exp();
+        let gain = 0.205 * support * closure * (1. - 0.32 * self.release.powi(2)) / (power + 0.015).sqrt();
+        for (a, (x, y)) in self.harmonics.iter_mut().zip(target) {
+            a.dx = (gain * x - a.x) / INTERVAL as f32;
+            a.dy = (gain * y - a.y) / INTERVAL as f32;
+        }
+        self.instability = 0.031 + 0.24 * entering + 0.24 * onset + 0.29 * self.release + 0.045 * movement;
+        self.air_poles = [(first, 195.), (second, 240.), (third, 465.)].map(|(f, w)| Pole::new(f, w, sr));
+        self.air = p[ix::CH_BREATH]
+            * 0.01
+            * (0.0034 + 0.046 * (1. - closure) + 0.007 * onset + 0.002 * entering + 0.012 * self.release + 0.004 * movement)
+            * (sr / 48000.).sqrt()
+            * (0.82 + ring);
+    }
 
-            let sample = (y + presence * (y - self.dark)) * self.gain
-                + edge_gain * (self.ring.band * 0.078 + self.hiss.band * 0.009)
-                + self.air * 0.082;
-            // A harmonic can briefly align with two moving poles during a
-            // large vowel jump. Leave ordinary phonation entirely linear.
-            let excess = (sample.abs() - 0.51).max(0.);
-            let sample = sample - (excess * excess / (0.16 + excess)).copysign(sample);
+    pub fn render(&mut self, p: &Patch, sr: f32, dt: &[f32], velocity: f32, released: bool, out: &mut [Col; 2]) {
+        out.fill([0.; crate::poly::CHUNK]);
+        let jitter_rate = 1. - (-TAU * 70. / sr).exp();
+        for (i, &step) in dt.iter().enumerate() {
+            if self.elapsed.is_multiple_of(INTERVAL as u64) {
+                self.update(p, sr, step * sr, velocity, released);
+            }
+            self.elapsed += 1;
+            // One phase accumulator, then complex multiplication for
+            // successive harmonics. No phase resets at control boundaries.
+            let (sin, cos) = (TAU * self.phase).sin_cos();
+            let (mut x, mut y) = (cos, sin);
+            let mut voiced = 0.;
+            for partial in &mut self.harmonics {
+                partial.x += partial.dx;
+                partial.y += partial.dy;
+                voiced += partial.x * x - partial.y * y;
+                (x, y) = (x * cos - y * sin, y * cos + x * sin);
+            }
+            let noise = random(&mut self.seed);
+            self.shimmer += jitter_rate * (random(&mut self.seed) - self.shimmer);
+            self.jitter += jitter_rate * (noise - self.jitter);
+            self.tuning += self.slope;
+            self.phase += (step * self.tuning * (1. + self.instability * self.jitter)).min(0.49);
+            self.phase -= self.phase.floor();
+            let air = noise * (1. - 0.53 * cos);
+            for (pole, res) in self.air_poles.iter().zip(&mut self.noise) {
+                pole.tick(res, air);
+            }
+            let sample = voiced * (1. + self.shimmer * (0.21 + 3.4 * self.instability))
+                + self.air * (self.noise[0].band + 0.67 * self.noise[1].band + 1.46 * self.noise[2].band);
+            // Soft knee for extreme colour/velocity combinations.
+            let excess = (sample.abs() - 0.50).max(0.);
+            let sample = sample - (excess * excess / (0.15 + excess)).copysign(sample);
             out[0][i] = sample;
             out[1][i] = sample;
         }
