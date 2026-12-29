@@ -1,0 +1,26 @@
+name: Verify the three local Stem Fission downloads
+on:
+  push:
+    branches: [test/fission-roundtrip-886]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/apt-install.sh libasound2-dev libjack-jackd2-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
+      - run: cargo test --locked -p wave-app --lib stems_actions_tests --no-run
+      - name: Cold install and project round trips
+        run: |
+          failed=0
+          for model in fission-small dereverb fission-large; do
+            TEST_FISSION="$model" cargo test --locked -p wave-app --lib stems_actions_tests::real_fission_round_trip -- --ignored --nocapture || failed=1
+          done
+          exit "$failed"
