@@ -1095,14 +1095,14 @@ fn choir_solo_keeps_harmonic_phase_across_uneven_host_blocks() {
 }
 
 #[test]
-fn choir_soprano_changes_the_resonances_at_the_same_pitch() {
+fn choir_solo_balances_the_fundamental_across_registers() {
     // At C4 on AH the soprano carries much more of the fundamental.
     // Measure short windows to tolerate unsynchronised vibrato.
-    let fundamental_share = |name| {
+    let fundamental_share = |name, key, hz: f64| {
         let p = presets::by_name(name).unwrap().patch;
         assert_eq!(p[ix::FX_REVERB], 0.);
         let mut s = SynthInst::new(54, p, 48000.);
-        s.key_down(60, 0.82, Dest::Click);
+        s.key_down(key, 0.82, Dest::Click);
         let (l, r) = lab::run(&mut s, 1.5, 48000.);
         assert_eq!(l, r);
         s.key_down(72, 0.8, Dest::Click);
@@ -1114,7 +1114,7 @@ fn choir_soprano_changes_the_resonances_at_the_same_pitch() {
         for window in l[24000..].as_chunks::<2400>().0 {
             let (mut x, mut y) = (0., 0.);
             for (i, &sample) in window.iter().enumerate() {
-                let (sin, cos) = (std::f64::consts::TAU * 261.63 * i as f64 / 48000.).sin_cos();
+                let (sin, cos) = (std::f64::consts::TAU * hz * i as f64 / 48000.).sin_cos();
                 x += sample as f64 * sin;
                 y += sample as f64 * cos;
                 power += (sample as f64).powi(2);
@@ -1123,8 +1123,11 @@ fn choir_soprano_changes_the_resonances_at_the_same_pitch() {
         }
         sum / power
     };
-    let solo = fundamental_share("Choir • Solo");
-    let soprano = fundamental_share("Choir • Soprano");
+    let solo = fundamental_share("Choir • Solo", 60, 261.63);
+    let soprano = fundamental_share("Choir • Soprano", 60, 261.63);
+    // A low AH still needs upper partials to carry the vowel.
+    let bass = fundamental_share("Choir • Solo", 48, 130.81);
+    assert!((0.01..0.25).contains(&bass), "C3 fundamental power fraction {bass}");
     assert!(soprano > 0.1 && soprano > 3. * solo, "C4 fundamental power fractions: {solo} vs {soprano}");
 }
 
@@ -1206,5 +1209,23 @@ fn choir_slurs_follow_velocity_and_return_to_the_held_note() {
         let (loud, back_loud) = sing(0.89);
         assert!(loud > 2. * soft, "{name}: {loud} vs {soft}");
         assert!((0.95..1.05).contains(&(back_soft / back_loud)), "{name}: {back_soft} vs {back_loud}");
+    }
+}
+
+#[test]
+fn choir_breath_does_not_burst_over_syllables() {
+    for name in ["Choir • Solo", "Choir • Soprano"] {
+        let sing = |breath| {
+            let mut p = presets::by_name(name).unwrap().patch;
+            p[ix::AMP_A] = 38.;
+            p[ix::CH_BREATH] = breath;
+            let mut s = SynthInst::new(54, p, SR as f32);
+            s.key_down(55, 0.72, Dest::Click);
+            lab::run(&mut s, 0.12, SR as f32).0
+        };
+        let dry = sing(0.);
+        let airy = sing(100.);
+        let db = residual_db(&airy, &dry);
+        assert!((-65.0..-28.0).contains(&db), "{name} onset breath residual {db} dB");
     }
 }

@@ -196,7 +196,10 @@ impl Solo {
         let front = ((f2 - 1400.) / 740.).clamp(0., 1.);
         let mouth = ((f1 - 280.) / 480.).clamp(0., 1.);
         let fresh = 1. - self.continuity;
-        let entry_time = t * self.pace;
+        // A slow scoop and a large simultaneous formant sweep make low
+        // syllables sound like a brass attack. Start nearer the vowel.
+        let low_voice = if self.soprano { 0. } else { ((280. - pitch) / 120.).clamp(0., 1.) };
+        let entry_time = t * self.pace * (1. + 0.22 * low_voice);
         let onset = (-entry_time * (18. - 9. * mouth)).exp();
         let entering = (-((entry_time - 0.14) * 12.).powi(2)).exp() * mouth.powi(2);
         let covered = back * (1. - mouth * 1.6).max(0.);
@@ -221,7 +224,12 @@ impl Solo {
         let rebound = (-((entry_time - 0.145) * 13.).powi(2)).exp();
         let entry = fresh * (1. - self.weight) * (self.scoop * 0.92 * start - (16. + 10. * pressure) * rebound);
         let pulse = vibr * depth * (p[ix::CH_VIB] * 0.02);
-        let motion = -entry - (0.20 * self.scoop + 25. * jaw) * catch + 27. * pulse + 14. * drift + 8. * pressure + 5. * jaw + 4. * focus;
+        let motion = -(entry + (0.20 * self.scoop + 25. * jaw) * catch) * (1. - 0.48 * low_voice)
+            + 27. * pulse
+            + 14. * drift
+            + 8. * pressure
+            + 5. * jaw
+            + 4. * focus;
         let cents = approach * self.weight + motion * if self.soprano { 0.92 } else { 1. };
         let tune = (cents / 1200.).exp2();
         if self.elapsed == 0 {
@@ -240,7 +248,7 @@ impl Solo {
         };
         let bloom = (-((entry_time - 0.23) * 6.).powi(2)).exp();
         // Vary breath pressure independently of the pitch oscillator.
-        let swell = 0.91 - 0.47 * catch + 0.19 * bloom - 0.15 * start;
+        let swell = 0.91 - (0.47 - 0.19 * low_voice) * catch + (0.19 - 0.12 * low_voice) * bloom - 0.15 * start;
         let support =
             attack * swell * (1. + 0.20 * pressure + 0.057 * drift + 0.058 * focus - 0.17 * movement + 0.053 * pulse + 0.067 * jaw);
         let effort = (velocity - 0.82) * 0.63 + 0.26 * colour + 0.18 * pressure + 0.11 * focus + 0.074 * pulse - 0.36 * catch
@@ -287,10 +295,7 @@ impl Solo {
                 ((f2 * 0.897 + back * 36. - front * (187. + 618. * mouth) + lips * 35. - back * 38. * onset) * length).max(first + 155.);
             let third = (f3 * 0.96 + back * (194. - 108. * mouth) - front * (386. - mouth * 110.) + focus * 19. + pressure * 23.) * length;
             let freq = [first, second, third, (2880. + (110. - mouth * 540.) * front) * length, (3580. + 65. * back) * length];
-            // Widen the lower resonances in chest voice. A narrow pole
-            // otherwise singles out one partial as the pitch crosses it.
-            let low = 1. - reg;
-            let width = [113. + 41. * low, 100. + 32. * low, 230. + 105. * back, 247., 297.];
+            let width = [113. - 30. * low_voice, 100. - 32. * low_voice, 230. + 105. * back, 247., 297.];
             let fundamental = self.weight * (onset * (3.25 - 2.9 * back) + entering * 1.87) + 0.25 * pressure + 0.60 - 1.79 * mouth
                 + 1.23 * high
                 + 0.73 * (1. - reg * 1.7).max(0.) * mouth
@@ -301,7 +306,7 @@ impl Solo {
         };
         // Extend the tract at onset, then open into the vowel. Jaw
         // travel and lip rounding move the first two formants separately.
-        let opening = (1. - self.weight * 0.7) * (-entry_time * 9.).exp() * (0.28 + 0.72 * fresh);
+        let opening = (1. - 0.72 * low_voice) * (1. - self.weight * 0.7) * (-entry_time * 9.).exp() * (0.28 + 0.72 * fresh);
         freq[0] = (freq[0] * (1. - (0.32 + jaw * 0.10) * opening) + 32. * rebound * mouth).max(1.03 * f0);
         freq[1] = (freq[1] + (1550. - freq[1]) * 0.70 * opening).max(freq[0] + 150.);
         let fundamental = fundamental + 2.25 * opening - 0.40 * rebound + 0.14 * lips - 0.14 * pulse;
@@ -310,9 +315,9 @@ impl Solo {
         // before the upper partials reach their sustained strength.
         let open_folds = (-((t - 0.033) * 28.).powi(2)).exp() * (0.35 + 0.65 * fresh);
         let mut power = 0.;
-        // Sustain the bottom of the spectrum below the first vowel resonance.
-        // Spread the extra weight across H1-H3 so the bass retains its vowel.
-        let chest = if self.soprano { 0. } else { ((215. - f0) / 108.).clamp(0., 1.) * (0.33 + 0.67 * mouth) };
+        // A rounded vowel already reinforces the lowest partials.
+        // Leave some weight at the bottom of the range for very low notes.
+        let low_cut = low_voice * (0.59 + 0.71 * back - 0.48 * ((125. - f0) / 55.).clamp(0., 1.));
         let limit = (sr * 0.46).min(8400.);
         let mut target = [(0., 0.); PARTIALS];
         for (i, pair) in target.iter_mut().enumerate() {
@@ -328,9 +333,7 @@ impl Solo {
             let mut mag =
                 fade / n * (1. + hf * hf) * (1. + 0.42 * hf * hf) * ((effort + tilt) * n.log2() + effort * 0.3 * hf - rolloff * hf).exp2();
             if i == 0 {
-                mag *= (fundamental + 0.92 * chest).exp2();
-            } else if i < 3 {
-                mag *= 1. + (1.15 - 0.28 * n) * chest;
+                mag *= (fundamental - low_cut).exp2();
             }
             let centre = h / length;
             if !self.soprano {
@@ -342,7 +345,8 @@ impl Solo {
                 // have a deeper valley between the first two formants.
                 let shoulder = 1. / (1. + ((centre - 1150.) / 310.).powi(2));
                 let roll = ((centre - 2380.) / 560.).clamp(0., 1.);
-                mag *= (peak * (1.63 + back * (4.44 - 3.03 * mouth) - 0.98 * front) + (-0.10 + 0.015 * front) * hf
+                mag *= (peak * (1.63 + low_voice * (0.34 + 0.32 * lips) + back * (4.44 - 3.03 * mouth) - 0.98 * front)
+                    + (-0.10 + 0.015 * front) * hf
                     - roll * (0.65 - 0.61 * front + 1.2 * back)
                     - notch * mouth * 1.41
                     + shoulder * (back * (1.04 - 0.94 * mouth) - front * 1.64))
@@ -370,7 +374,7 @@ impl Solo {
             // Soften isolated formant peaks and keep a little voiced edge
             // between the peaks, especially for widely spaced harmonics.
             let tube = norm.sqrt();
-            let direct = if self.soprano { 0.15 * high } else { 0.065 };
+            let direct = if self.soprano { 0.15 * high } else { 0.065 - 0.043 * low_voice };
             let leakage = direct / (1. + (h / 2700.).powi(4));
             mag *= (1. + leakage * tube) / (norm + 0.055 * tube);
             mag *= (1. - 0.62 * open_folds * hf.min(1.)).max(0.);
@@ -387,19 +391,15 @@ impl Solo {
             a.dy = (gain * y - a.y) / INTERVAL as f32;
         }
         self.instability =
-            (0.052 + 0.24 * entering + 0.24 * onset + 0.29 * self.release + 0.062 * movement) * if self.soprano { 0.65 } else { 1. };
+            (0.043 + 0.11 * entering + 0.11 * onset + 0.15 * self.release + 0.043 * movement) * if self.soprano { 0.65 } else { 1. };
         self.air_poles = [(first, 195.), (second, 240.), (third, 465.)].map(|(f, w)| Pole::new(f, w, sr));
-        // Breath stays in the vowel resonances, even at 100%. A separate
-        // broadband burst on each attack builds up quickly in unison.
+        // Automation can put several singers at maximum breath on the
+        // same syllable. Keep aspiration coupled to voicing and avoid
+        // stacking a separate noise burst on the moving formants.
         self.air = p[ix::CH_BREATH]
             * 0.01
-            * (0.0052
-                + 0.035 * open_folds
-                + 0.024 * (1. - closure)
-                + 0.005 * onset
-                + 0.002 * entering
-                + 0.006 * self.release
-                + 0.004 * movement)
+            * (0.0036 + 0.0045 * open_folds + 0.002 * self.release + 0.001 * movement)
+            * (0.65 + 0.35 * support)
             * (sr / 48000.).sqrt()
             * (0.82 + ring)
             * if self.soprano { 0.52 } else { 1. };
@@ -442,7 +442,7 @@ impl Solo {
                 pole.tick(res, air);
             }
             let sample = voiced * (1. + self.shimmer * (0.29 + 2.8 * self.instability))
-                + self.air * (self.noise[0].band + 0.67 * self.noise[1].band + 1.46 * self.noise[2].band);
+                + self.air * (self.noise[0].band + 0.67 * self.noise[1].band + 0.83 * self.noise[2].band);
             // Soft knee for extreme colour/velocity combinations.
             let excess = (sample.abs() - 0.50).max(0.);
             let sample = sample - (excess * excess / (0.15 + excess)).copysign(sample);
