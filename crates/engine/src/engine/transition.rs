@@ -112,7 +112,7 @@ impl Transition {
             TransitionKind::ReverseReverb => reverse(&mut wet, sr, level),
             TransitionKind::FilterSweep => {
                 let mut low = [[0.; 2]; 2];
-                for (i, pair) in wet.chunks_exact_mut(2).enumerate() {
+                for (i, pair) in wet.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                     let t = i as f32 / n as f32;
                     let hz = 20. * 150f32.powf(t);
                     let a = 1. - (-std::f32::consts::TAU * hz / sr).exp();
@@ -159,7 +159,7 @@ fn reverse(x: &mut [f32], sr: f32, level: f32) {
     let n = x.len() / 2;
     let mut l = vec![0.; n];
     let mut r = vec![0.; n];
-    let end = x.chunks_exact(2).rposition(|v| v[0].abs().max(v[1].abs()) > level * 0.25).unwrap_or(n - 1);
+    let end = x.as_chunks::<2>().0.iter().rposition(|v| v[0].abs().max(v[1].abs()) > level * 0.25).unwrap_or(n - 1);
     let size = (n / 2).min((sr * 0.65) as usize).min(end + 1);
     for j in 0..size {
         let k = 2 * (end - j);
@@ -170,7 +170,7 @@ fn reverse(x: &mut [f32], sr: f32, level: f32) {
         fx.process(a, b, &ctx);
     }
     let gain = (level * 0.75 / ((rms(&l) + rms(&r)) * 0.5).max(1e-6)).min(16.);
-    for (j, pair) in x.chunks_exact_mut(2).rev().enumerate() {
+    for (j, pair) in x.as_chunks_mut::<2>().0.iter_mut().rev().enumerate() {
         let a = gain * ramp((1. - j as f32 / n as f32) * 1.3);
         pair[0] += l[j] * a;
         pair[1] += r[j] * a;
@@ -192,7 +192,7 @@ fn drums(x: &mut [f32], sr: f32, level: f32) -> Result<(), EngineError> {
         let a = &kit[index];
         let start = step * n / 16;
         let g = velocity / a.peak().max(0.001);
-        for (i, pair) in hits[2 * start..].chunks_exact_mut(2).enumerate() {
+        for (i, pair) in hits[2 * start..].as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let pos = i as f64 * f64::from(a.sr) / f64::from(sr);
             if pos >= a.frames as f64 {
                 break;
