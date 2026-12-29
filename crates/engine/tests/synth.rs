@@ -1233,3 +1233,33 @@ fn choir_breath_does_not_burst_over_syllables() {
         assert!(attack < held - 3.0, "{name} initial breath {attack} vs held {held} dB");
     }
 }
+
+#[test]
+fn choir_bass_keeps_voiced_resonances_above_the_32nd_harmonic() {
+    // At C2 the 32nd harmonic is only 2093 Hz. With Breath turned off,
+    // a sustained AH must still have energy in the singer's formant.
+    let mut p = presets::by_name("Choir • Solo").unwrap().patch;
+    p[ix::CH_BREATH] = 0.;
+    let mut s = SynthInst::new(54, p, SR as f32);
+    s.key_down(36, 0.75, Dest::Click);
+    lab::run(&mut s, 0.32, SR as f32);
+    let (mut l, _) = lab::run(&mut s, 0.5, SR as f32);
+    let fft = realfft::RealFftPlanner::<f32>::new().plan_fft_forward(l.len());
+    let mut bins = fft.make_output_vec();
+    let step = std::f32::consts::TAU / l.len() as f32;
+    for (i, sample) in l.iter_mut().enumerate() {
+        *sample *= 0.5 - 0.5 * (i as f32 * step).cos();
+    }
+    fft.process(&mut l, &mut bins).unwrap();
+    // Two Hz per bin.
+    let ring = bins[1250..1525].iter().map(|b| b.norm_sqr()).sum::<f32>();
+    let total = bins.iter().map(|b| b.norm_sqr()).sum::<f32>();
+    assert!((0.001..0.20).contains(&(ring / total)), "C2 upper resonance fraction {}", ring / total);
+
+    // Crossing the extension boundary should not leave a ringing partial.
+    for key in [50, 36, 60] {
+        s.key_down(key, 0.75, Dest::Click);
+        let (legato, _) = lab::run(&mut s, 0.25, SR as f32);
+        assert!(lab::click_flags(&legato, SR as f32, 3.).is_empty());
+    }
+}
