@@ -1234,6 +1234,17 @@ fn choir_breath_does_not_burst_over_syllables() {
     }
 }
 
+fn choir_power_spectrum(mut l: Vec<f32>) -> Vec<f32> {
+    let fft = realfft::RealFftPlanner::<f32>::new().plan_fft_forward(l.len());
+    let mut bins = fft.make_output_vec();
+    let step = std::f32::consts::TAU / l.len() as f32;
+    for (i, sample) in l.iter_mut().enumerate() {
+        *sample *= 0.5 - 0.5 * (i as f32 * step).cos();
+    }
+    fft.process(&mut l, &mut bins).unwrap();
+    bins.iter().map(|b| b.norm_sqr()).collect()
+}
+
 #[test]
 fn choir_bass_keeps_voiced_resonances_above_the_32nd_harmonic() {
     // At C2 the 32nd harmonic is only 2093 Hz. With Breath turned off,
@@ -1243,17 +1254,10 @@ fn choir_bass_keeps_voiced_resonances_above_the_32nd_harmonic() {
     let mut s = SynthInst::new(54, p, SR as f32);
     s.key_down(36, 0.75, Dest::Click);
     lab::run(&mut s, 0.32, SR as f32);
-    let (mut l, _) = lab::run(&mut s, 0.5, SR as f32);
-    let fft = realfft::RealFftPlanner::<f32>::new().plan_fft_forward(l.len());
-    let mut bins = fft.make_output_vec();
-    let step = std::f32::consts::TAU / l.len() as f32;
-    for (i, sample) in l.iter_mut().enumerate() {
-        *sample *= 0.5 - 0.5 * (i as f32 * step).cos();
-    }
-    fft.process(&mut l, &mut bins).unwrap();
+    let bins = choir_power_spectrum(lab::run(&mut s, 0.5, SR as f32).0);
     // Two Hz per bin.
-    let ring = bins[1250..1525].iter().map(|b| b.norm_sqr()).sum::<f32>();
-    let total = bins.iter().map(|b| b.norm_sqr()).sum::<f32>();
+    let ring = bins[1250..1525].iter().sum::<f32>();
+    let total = bins.iter().sum::<f32>();
     assert!((0.001..0.20).contains(&(ring / total)), "C2 upper resonance fraction {}", ring / total);
 
     // Crossing the extension boundary should not leave a ringing partial.
@@ -1261,5 +1265,27 @@ fn choir_bass_keeps_voiced_resonances_above_the_32nd_harmonic() {
         s.key_down(key, 0.75, Dest::Click);
         let (legato, _) = lab::run(&mut s, 0.25, SR as f32);
         assert!(lab::click_flags(&legato, SR as f32, 3.).is_empty());
+    }
+}
+
+#[test]
+fn choir_bass_oh_keeps_the_vowel_on_both_sides_of_a_whole_step() {
+    // At Eb3 and F3 the second harmonic used to dominate the rounded
+    // vowel, particularly on the upper note. Check sustained notes dry.
+    let mut p = presets::by_name("Choir • Solo").unwrap().patch;
+    p[ix::VOWEL_X] = 96.;
+    p[ix::VOWEL_Y] = 60.;
+    p[ix::CH_BREATH] = 0.;
+    for (key, hz) in [(51, 155.56), (53, 174.61)] {
+        let mut s = SynthInst::new(54, p, SR as f32);
+        s.key_down(key, 0.74, Dest::Click);
+        lab::run(&mut s, 0.20, SR as f32);
+        let bins = choir_power_spectrum(lab::run(&mut s, 0.5, SR as f32).0);
+        let harmonic = |n: f32| {
+            let bin = (hz * n / 2.).round() as usize;
+            bins[bin - 22..=bin + 22].iter().sum::<f32>()
+        };
+        let ratio = (harmonic(3.) + harmonic(4.)) / harmonic(2.);
+        assert!(ratio > 1.5, "key {key} H3 + H4 relative to H2: {ratio}");
     }
 }

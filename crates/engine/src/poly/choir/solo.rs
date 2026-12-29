@@ -206,6 +206,10 @@ impl Solo {
         // A slow scoop and a large simultaneous formant sweep make low
         // syllables sound like a brass attack. Start nearer the vowel.
         let low_voice = if self.soprano { 0. } else { ((265. - pitch) / 65.).clamp(0., 1.) };
+        // Open a rounded back vowel gradually through the low register.
+        // Taper the correction towards closed OO and the tenor range.
+        let rounded = low_voice * ((back - 0.23) * 1.33).clamp(0., 1.) * (mouth * 2.5).clamp(0., 1.);
+        let lift = ((pitch - 116.) / 65.).clamp(0., 1.);
         let entry_time = t * self.pace * (1. - 0.21 * low_voice);
         let onset = (-entry_time * (18. - 9. * mouth)).exp();
         let entering = (-((entry_time - 0.14) * 12.).powi(2)).exp() * mouth.powi(2);
@@ -241,7 +245,8 @@ impl Solo {
         let arrive = (-t * 9.).exp() * fresh * low_voice;
         let cents = approach * self.weight * (1. - 0.45 * low_voice)
             + motion * if self.soprano { 0.92 } else { 1. }
-            + (85. * back - 83. * mouth + 48. * pressure - 20.) * arrive
+            + (85. * back - 83. * mouth + 48. * pressure - 20. - 62. * rounded) * arrive
+            + rounded * (29. + 16. * jaw) * (-((t - 0.205) * 8.).powi(2)).exp() * fresh
             - low_voice * movement * (15. + 16. * jaw);
         let tune = (cents / 1200.).exp2();
         if self.elapsed == 0 {
@@ -268,6 +273,7 @@ impl Solo {
             * (1. + (0.20 * pressure + 0.057 * drift + 0.058 * focus + 0.053 * pulse + 0.067 * jaw) * (1. - 0.18 * low_voice)
                 - 0.17 * movement);
         let effort = -0.46 * arrive
+            + rounded * (0.054 * lips + 0.065 * focus)
             + low_voice * (0.05 * drift + 0.05 * jaw + 0.04 * pressure)
             + (velocity - 0.82) * 0.63
             + 0.26 * colour
@@ -319,8 +325,18 @@ impl Solo {
             let third = (f3 * 0.96 + back * (194. - 108. * mouth) - front * (386. - mouth * 110.) + focus * 19. + pressure * 23.) * length;
             let first = (first + low_voice * (25. * mouth - 36. * back + 5. * jaw - 10. * pulse + 28. * pressure)).max(1.04 * f0);
             let second = (second + low_voice * (12. * mouth - 49. * back - 12. * lips)).max(first + 150.);
-            let freq = [first, second, third, (2880. + (110. - mouth * 540.) * front) * length, (3580. + 65. * back) * length];
-            let width = [113. - 19. * low_voice, 100. - 7. * low_voice, 230. + 105. * back, 247., 297.];
+            // Keep the vowel audible as the second harmonic passes F1.
+            let first = first + rounded * (38. + 167. * lift + 4. * jaw + 52. * start * fresh - 9. * pulse - 30. * pressure);
+            let second = second + rounded * (56. + 244. * lift - 21. * lips);
+            let third = third + (62. + 565. * lift) * rounded;
+            let freq = [
+                first,
+                second,
+                third,
+                (2880. + (12. + 415. * lift) * rounded + (110. - mouth * 540.) * front) * length,
+                (3580. + 65. * back) * length,
+            ];
+            let width = [113. - 19. * low_voice + rounded * 20., 100. - 7. * low_voice, 230. + 105. * back, 247., 297.];
             let fundamental = self.weight * (onset * (3.25 - 2.9 * back) + entering * 1.87) + 0.25 * pressure + 0.60 - 1.79 * mouth
                 + 1.23 * high
                 + 0.73 * (1. - reg * 1.7).max(0.) * mouth
@@ -342,7 +358,7 @@ impl Solo {
         let mut power = 0.;
         // A rounded vowel already reinforces the lowest partials.
         // Leave some weight at the bottom of the range for very low notes.
-        let low_cut = low_voice * (0.75 + 0.93 * back - 0.22 * ((125. - f0) / 55.).clamp(0., 1.));
+        let low_cut = 0.18 * rounded + low_voice * (0.75 + 0.93 * back - 0.22 * ((125. - f0) / 55.).clamp(0., 1.));
         let limit = (sr * 0.46).min(8400.);
         let mut extra = 0;
         let mut target = [(0., 0.); PARTIALS];
@@ -390,7 +406,18 @@ impl Solo {
                 } else {
                     0.
                 };
-                mag *= (chest
+                // Follow the shift in the upper resonances without raising
+                // the aspiration level or brightening other vowels.
+                let projection = if rounded > 0. {
+                    rounded
+                        * ((0.67 + 3.02 * lift) * band(2670. + 667. * lift, 307.)
+                            - 0.71 * band(2380., 316.)
+                            - 0.84 * band(651. + 237. * lift, 68.))
+                } else {
+                    0.
+                };
+                mag *= (projection
+                    + chest
                     + peak * (1.63 + low_voice * (0.30 + 0.18 * lips) + back * (4.44 - 3.03 * mouth) - 0.98 * front)
                     + (-0.10 + 0.015 * front) * hf
                     - roll * (0.65 - 0.61 * front + 1.2 * back)
