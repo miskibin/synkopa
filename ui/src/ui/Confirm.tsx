@@ -33,6 +33,24 @@ export function confirmRecover(savedMs: number, openPath: string | null = null, 
 const fileName = (path: string) => path.split(/[\\/]/).pop()!;
 const when = (ms: number) => new Date(ms).toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short' });
 
+// WebKitGTK can deliver a press from the Playlist or Mixer after Alt+F4 has
+// already opened the question. It hit-tests against the new overlay, even for
+// presses made seconds earlier. Compare on the document clock, without a grace
+// period that would swallow a real answer. A release can generate a newer click.
+function guardPrompt(overlay: HTMLElement) {
+  const opened = performance.now();
+  let stalePress = false;
+  const guard = (e: Event) => {
+    const stale = e.timeStamp > 0 && e.timeStamp < opened;
+    if (e.type === 'pointerdown') stalePress = stale;
+    if (stale || (stalePress && e.type === 'click' && (e as MouseEvent).detail > 0)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+  for (const type of ['pointerdown', 'click', 'keydown']) overlay.addEventListener(type, guard, true);
+}
+
 export function ConfirmDialog() {
   return (<>
     <Show when={askRec()}>
@@ -59,7 +77,7 @@ export function ConfirmDialog() {
     <Show when={ask()}>
       {q => (
         <DialogBoundary name={t('d.ui.unsaved')} close={() => q().done('cancel')} z={300}>
-        <div class="overlay" style={{ 'z-index': 300 }} onPointerDown={() => q().done('cancel')}>
+        <div ref={guardPrompt} class="overlay" style={{ 'z-index': 300 }} onPointerDown={() => q().done('cancel')}>
           <div class="dialog dlgsm" role="alertdialog" aria-labelledby="unsaved-hd" ref={el => modal(el, { close: () => q().done('cancel') })} onPointerDown={e => e.stopPropagation()}
             onKeyDown={e => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName !== 'BUTTON') { e.preventDefault(); q().done('save'); } }}>
             <div class="hd"><span id="unsaved-hd">{t('d.ui.unsaved')}</span><button aria-label={t('d.upd.btn.close')} onClick={() => q().done('cancel')}>×</button></div>
