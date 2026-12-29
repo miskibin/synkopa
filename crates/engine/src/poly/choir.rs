@@ -185,7 +185,6 @@ impl Ensemble {
         let air_rate = 1. - (-TAU * 4100. / sr).exp();
         let shimmer_rate = 1. - (-TAU * 23. / sr).exp();
         let loudness = 0.091 * (f0 / 220.).clamp(0.35, 1.4).powf(0.24);
-        let shade = (0.89 + 0.11 * (time * 2.).min(1.)) * (1. - 0.08 * (time * 3.1).cos());
         let width = p[ix::UNI_WIDTH] * 0.01;
         let bw = f0.min(700.) * 0.31;
         out.fill([0.; super::CHUNK]);
@@ -208,8 +207,12 @@ impl Ensemble {
                 Coef::new(tract * 3230., 205. + bw, g3 * 1.06 * brightness, sr),
                 Coef::new(tract * 3820., 265. + bw, g3 * 0.52 * brightness, sr),
             ];
-            let entrance = ((V::splat(time) - group.delay * scatter * 1.6) * 35.).max(V::ZERO).min(V::ONE);
-            let gain = entrance * (drift * 0.12 + vibr * 0.04 + 1.) * (loudness * shade);
+            // Let each singer swell from their own entrance, then follow
+            // their independent breath drift instead of a shared tremolo.
+            let age = (V::splat(time) - group.delay * scatter * 1.6).max(V::ZERO);
+            let entrance = (age * 35.).min(V::ONE);
+            let shade = (age * 2.).min(V::ONE) * 0.15 + 0.85;
+            let gain = entrance * (drift * 0.12 + vibr * 0.04 + 1.) * (shade * loudness);
             let left = gain * (V::ONE - group.pan * width).sqrt();
             let right = gain * (V::ONE + group.pan * width).sqrt();
             // Periodic, smooth glottal-flow derivative. Pulse width in seconds

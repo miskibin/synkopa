@@ -1127,3 +1127,36 @@ fn choir_soprano_changes_the_resonances_at_the_same_pitch() {
     let soprano = fundamental_share("Choir • Soprano");
     assert!(soprano > 0.1 && soprano > 3. * solo, "C4 fundamental power fractions: {solo} vs {soprano}");
 }
+
+#[test]
+fn choir_short_attack_supports_the_first_syllable() {
+    // At 162 BPM an eighth note lasts 185 ms. The AH gesture used to
+    // suppress almost the whole syllable even with a short amp attack.
+    for name in ["Choir • Solo", "Choir • Soprano"] {
+        let mut p = presets::by_name(name).unwrap().patch;
+        p[ix::AMP_A] = 28.;
+        let mut s = SynthInst::new(54, p, SR as f32);
+        s.key_down(60, 0.82, Dest::Click);
+        let (l, r) = lab::run(&mut s, 0.8, SR as f32);
+        let ratio = power(&l, &r, 0.09, 0.17) / power(&l, &r, 0.5, 0.75);
+        assert!(ratio > 0.30, "{name} syllable/sustain power ratio {ratio}");
+    }
+}
+
+#[test]
+fn choir_breath_can_articulate_a_held_vowel() {
+    let patch = presets::by_name("Choir • Solo").unwrap().patch;
+    let mut s = SynthInst::new(54, patch, SR as f32);
+    s.key_down(55, 0.82, Dest::Click);
+    let brightness = |s: &mut SynthInst, breath| {
+        s.set_param(ix::CH_BREATH, breath);
+        let (l, _) = lab::run(s, 0.5, SR as f32);
+        let steady = &l[l.len() / 2..];
+        steady.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>() / steady.iter().map(|x| x * x).sum::<f32>()
+    };
+    let before = brightness(&mut s, 25.);
+    let airy = brightness(&mut s, 100.);
+    let after = brightness(&mut s, 25.);
+    assert!(airy > 2. * before.max(after), "brightness {before}, {airy}, {after}");
+    assert_eq!(s.active_voices(), 1);
+}
