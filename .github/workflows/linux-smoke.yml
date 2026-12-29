@@ -205,4 +205,6 @@ jobs:
           done
           # LV2 hosting opens liblilv at run time (so ldd does not list it): the package must pull it in
           ls /usr/lib*/liblilv-0.so.0 /usr/lib/*-linux-gnu/liblilv-0.so.0 2>/dev/null | grep -q . && echo "RESULT lilv: installed" || { echo "RESULT lilv: MISSING"; exit 1; }
+          # WebKitGTK also loads GLES at runtime. Missing it silently selects CPU painting.
+          ls /usr/lib*/libGLESv2.so.2 /usr/lib/*-linux-gnu/libGLESv2.so.2 2>/dev/null | grep -q . && echo "RESULT GLES: installed" || { echo "RESULT GLES: MISSING"; exit 1; }
           ls /usr/bin | grep -i wave
