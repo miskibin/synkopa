@@ -3,7 +3,7 @@ import type { JSX } from '@solidjs/web';
 import type { Channel, SynthCatalog } from '../api/types';
 import { onCleanup } from '../lib/reactive';
 import { t, tName } from '../lib/i18n';
-import { withSynthParam } from '../lib/synth';
+import { isChoirSolo, withSynthParam } from '../lib/synth';
 import { captureArmed, capturePair, noteManualTweak } from '../state/automation';
 import { Gesture } from '../state/edit';
 import { chanOp } from '../state/pattern';
@@ -79,15 +79,16 @@ function VowelPad(props: { ctx: Ctx }) {
 export function ChoirPanel(props: { cat: SynthCatalog; c: Channel; preview: number; pointerKey: number | null; side?: JSX.Element }) {
   const ctx = untrack(() => synthCtx(props));
   const { presetName, browseLoad } = synthPresets(ctx.cat, ctx.ch);
-  const solo = () => ctx.v('choir') === 2;
+  const solo = () => isChoirSolo(ctx.v('choir'));
   const patches = () => props.cat.presets.filter(p => p.category === 'Choir');
   return (
     <div class="syn face face-synth choir">
       <div class="syn-top">
-        <strong>Synkopa Choir</strong>
+        <strong>Synkopa Choir<Show when={solo() && !presetName()}> · {ctx.def('choir')?.options?.[ctx.v('choir')]}</Show></strong>
         <div class="syn-tabs">
           <For each={patches()}>{p =>
-            <button class={{ on: presetName() === p.name }} onClick={() => browseLoad(p.name)}>{p.name.split(' • ').at(-1)}</button>
+            <button class={{ on: presetName() === p.name }} aria-pressed={presetName() === p.name ? 'true' : 'false'}
+              onClick={() => browseLoad(p.name)}>{p.name.split(' • ').at(-1)}</button>
           }</For>
         </div>
       </div>

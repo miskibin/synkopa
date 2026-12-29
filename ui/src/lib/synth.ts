@@ -7,7 +7,9 @@ import { keysInstrument } from './keysCatalog';
 import { HYBRID_CATALOG } from '../api/hybridCatalog';
 
 export const CHOIR_DEFAULT = 'Choir • Solo';
-export const isChoir = (c: Channel) => c.kind === 'synth' && (c.synth.params.choir === 1 || c.synth.params.choir === 2);
+// The source survives edits that clear the factory preset name.
+export const isChoirSolo = (source: number) => source === 2 || source === 3;
+export const isChoir = (c: Channel) => c.kind === 'synth' && (c.synth.params.choir === 1 || isChoirSolo(c.synth.params.choir));
 
 /** Every parameter definition, in panel order. */
 export const synthParams = (cat: SynthCatalog): ParamDef[] => cat.sections.flatMap(s => s.params);

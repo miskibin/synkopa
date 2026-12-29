@@ -268,6 +268,7 @@ fn voices_beside_the_synths_sound_exactly_like_one_thread() {
 fn workers_do_not_allocate_while_playing() {
     let _serial = serial();
     let mut p = project();
+    p.channels[5].src = ChannelSrc::Synth { synth: poly::preset_state("Choir • Soprano").unwrap() };
     p.channels[6].src = ChannelSrc::Synth { synth: poly::preset_state("Choir • Solo").unwrap() };
     p.channels[7].src = ChannelSrc::Synth { synth: poly::preset_state("Choir • Cathedral").unwrap() };
     let (_, allocs, threads) = play_project(p, 4, 400, true);

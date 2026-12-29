@@ -153,6 +153,29 @@ test('Choir XY edits one patch, undoes both axes together and keeps the editor o
   await patch().toEqual([null, 0, 0]);
 });
 
+test('Choir Soprano opens directly and keeps its solo controls after a vowel edit', async ({ app }) => {
+  await open(app);
+  await field(app).fill('choir soprano');
+  await field(app).press('Enter');
+  const panel = app.locator('.choir');
+  const voice = () => pollEngine(app, s => {
+    const c = s.project.channels?.at(-1);
+    if (c?.kind === 'synth') return [c.synth.preset, c.synth.params.choir];
+  });
+  const soprano = panel.getByRole('button', { name: 'Soprano', exact: true });
+  await voice().toEqual(['Choir • Soprano', 3]);
+  await expect(soprano).toHaveAttribute('aria-pressed', 'true');
+  await panel.getByRole('button', { name: 'EE', exact: true }).press('Enter');
+  await voice().toEqual([null, 3]);
+  await expect(panel.locator('.syn-top strong')).toContainText('Soprano');
+  await expect(panel.getByRole('img', { name: 'Vocal tract' })).toBeVisible();
+  await expect(panel.getByText('Glide', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'Solo', exact: true }).click();
+  await voice().toEqual(['Choir • Solo', 2]);
+  await soprano.click();
+  await voice().toEqual(['Choir • Soprano', 3]);
+});
+
 for (const input of ['pointer', 'keyboard']) test(`a Choir ${input} take records two lanes as one undo step`, async ({ app }) => {
   await app.getByRole('button', { name: 'Channel rack', exact: true }).click();
   await app.locator('.addch').click();

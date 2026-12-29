@@ -1294,7 +1294,7 @@ impl Voice {
         let n_uni2 = [1, 3, 5, 7][uni_row2];
         let drive_mod = (0..SLOTS).any(|s| p[ix::M1_SRC + 3 * s] > 0.5 && p[ix::M1_DST + 3 * s] as usize == dst::DRIVE);
         *self = Voice {
-            choir: (p[ix::CH_SOURCE] > 0.5).then(|| super::choir::Choir::new(seed, p[ix::CH_SOURCE] > 1.5)),
+            choir: (p[ix::CH_SOURCE] > 0.5).then(|| super::choir::Choir::new(seed, p[ix::CH_SOURCE])),
             on: true,
             note,
             key,

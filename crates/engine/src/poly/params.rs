@@ -247,7 +247,7 @@ params! {
     ARP_RATE = choice("arp_rate", "Arp rate", 4.0, ARP_RATES);
     ARP_OCT = choice("arp_oct", "Arp octaves", 1.0, ARP_OCTS);
     ARP_GATE = p("arp_gate", "Arp gate", 15.0, 100.0, 55.0, "%", false);
-    CH_SOURCE = choice("choir", "Source", 0.0, &["Oscillators", "Choir", "Solo"]);
+    CH_SOURCE = choice("choir", "Source", 0.0, &["Oscillators", "Choir", "Solo", "Soprano"]);
     VOWEL_X = p("vowel_x", "Vowel X", 0.0, 100.0, 50.0, "%", false);
     VOWEL_Y = p("vowel_y", "Vowel Y", 0.0, 100.0, 100.0, "%", false);
     CH_BREATH = p("ch_breath", "Breath", 0.0, 100.0, 32.0, "%", false);

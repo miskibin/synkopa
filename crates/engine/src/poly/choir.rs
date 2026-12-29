@@ -23,13 +23,18 @@ const VOWELS: [[f32; 7]; 11] = [
 ];
 
 fn vowel(x: f32, y: f32) -> [f32; 5] {
-    let mut out = [0.; 5];
+    interpolate(x, y, |_, [_, _, f1, f2, f3, g2, g3]| [f1, f2, f3, g2, g3])
+}
+
+fn interpolate<const N: usize>(x: f32, y: f32, row: impl Fn(usize, [f32; 7]) -> [f32; N]) -> [f32; N] {
+    let mut out = [0.; N];
     let mut sum = 0.;
-    for [a, b, f1, f2, f3, g2, g3] in VOWELS {
+    for (i, anchor) in VOWELS.into_iter().enumerate() {
+        let [a, b, ..] = anchor;
         let d = (x - a).powi(2) + (y - b).powi(2) + 1.;
         let weight = 1. / (d * d);
         sum += weight;
-        for (v, f) in out.iter_mut().zip([f1, f2, f3, g2, g3]) {
+        for (v, f) in out.iter_mut().zip(row(i, anchor)) {
             *v += weight * f;
         }
     }
@@ -132,8 +137,8 @@ enum Sound {
 mod solo;
 
 impl Choir {
-    pub fn new(seed: u32, solo: bool) -> Self {
-        let sound = if solo { Sound::Solo(solo::Solo::new(seed)) } else { Sound::Ensemble(Ensemble::new(seed)) };
+    pub fn new(seed: u32, source: f32) -> Self {
+        let sound = if source > 1.5 { Sound::Solo(solo::Solo::new(seed, source > 2.5)) } else { Sound::Ensemble(Ensemble::new(seed)) };
         Self { sound }
     }
 

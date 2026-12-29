@@ -1055,18 +1055,20 @@ fn choir_solo_sings_one_dry_legato_line() {
 #[test]
 fn choir_solo_handles_extreme_registers_during_vowel_changes() {
     for sr in [44100., 48000., 96000.] {
-        for (key, tone, breath) in [(91, -100., 0.), (29, 100., 100.)] {
-            let mut p = presets::by_name("Choir • Solo").unwrap().patch;
-            p[ix::CH_TONE] = tone;
-            p[ix::CH_BREATH] = breath;
-            p[ix::CH_VIB] = 100.;
-            let mut s = SynthInst::new(1, p, sr);
-            s.key_down(key, 1., Dest::Click);
-            for (x, y) in [(50., 100.), (100., 52.), (100., 0.), (0., 0.), (0., 55.), (10., 91.)] {
-                s.set_param(ix::VOWEL_X, x);
-                s.set_param(ix::VOWEL_Y, y);
-                let (l, _) = lab::run(&mut s, 0.224, sr);
-                assert!(l.iter().all(|v| v.is_finite() && v.abs() < 1.));
+        for name in ["Choir • Solo", "Choir • Soprano"] {
+            for (key, tone, breath) in [(91, -100., 0.), (29, 100., 100.)] {
+                let mut p = presets::by_name(name).unwrap().patch;
+                p[ix::CH_TONE] = tone;
+                p[ix::CH_BREATH] = breath;
+                p[ix::CH_VIB] = 100.;
+                let mut s = SynthInst::new(1, p, sr);
+                s.key_down(key, 1., Dest::Click);
+                for (x, y) in [(50., 100.), (100., 52.), (100., 0.), (0., 0.), (0., 55.), (10., 91.)] {
+                    s.set_param(ix::VOWEL_X, x);
+                    s.set_param(ix::VOWEL_Y, y);
+                    let (l, _) = lab::run(&mut s, 0.224, sr);
+                    assert!(l.iter().all(|v| v.is_finite() && v.abs() < 1.));
+                }
             }
         }
     }
@@ -1090,4 +1092,38 @@ fn choir_solo_keeps_harmonic_phase_across_uneven_host_blocks() {
         let error = residual_db(&reference, &render(block));
         assert!(error < -70., "block size {block}, residual {error} dB");
     }
+}
+
+#[test]
+fn choir_soprano_changes_the_resonances_at_the_same_pitch() {
+    // At C4 on AH the soprano carries much more of the fundamental.
+    // Measure short windows to tolerate unsynchronised vibrato.
+    let fundamental_share = |name| {
+        let p = presets::by_name(name).unwrap().patch;
+        assert_eq!(p[ix::FX_REVERB], 0.);
+        let mut s = SynthInst::new(54, p, 48000.);
+        s.key_down(60, 0.82, Dest::Click);
+        let (l, r) = lab::run(&mut s, 1.5, 48000.);
+        assert_eq!(l, r);
+        s.key_down(72, 0.8, Dest::Click);
+        let (legato, _) = lab::run(&mut s, 0.35, 48000.);
+        assert_eq!(s.active_voices(), 1);
+        assert!(lab::click_flags(&legato, 48000., 3.).is_empty());
+        let mut sum = 0.;
+        let mut power = 0.;
+        for window in l[24000..].as_chunks::<2400>().0 {
+            let (mut x, mut y) = (0., 0.);
+            for (i, &sample) in window.iter().enumerate() {
+                let (sin, cos) = (std::f64::consts::TAU * 261.63 * i as f64 / 48000.).sin_cos();
+                x += sample as f64 * sin;
+                y += sample as f64 * cos;
+                power += (sample as f64).powi(2);
+            }
+            sum += 2. * (x * x + y * y) / window.len() as f64;
+        }
+        sum / power
+    };
+    let solo = fundamental_share("Choir • Solo");
+    let soprano = fundamental_share("Choir • Soprano");
+    assert!(soprano > 0.1 && soprano > 3. * solo, "C4 fundamental power fractions: {solo} vs {soprano}");
 }
