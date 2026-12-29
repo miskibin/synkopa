@@ -4,7 +4,9 @@ import './sheets.css'
 import { initExplore } from './explore'
 import { listenTo, preview } from './motion'
 import { initSheets } from './sheets'
+import { showRepoStars } from '../repo-stars'
 import { installer } from '../installer'
+showRepoStars(document.querySelector('.repo-star'))
 installer().then((url) => {
   if (url)
     for (const link of document.querySelectorAll('a.download')) link.href = url
