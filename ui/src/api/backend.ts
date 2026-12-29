@@ -270,12 +270,13 @@ export interface Backend {
   unfreezeTrack(track: number): Promise<{ revision: number }>;
   /** The stem separation model (HTDemucs): size, licence, whether it is installed. */
   stemsModelStatus(): Promise<StemModelStatus>;
-  /** Downloads the stem model (progress: `model-progress` with id `htdemucs`), SHA-256 checked. `stemsCancel` stops it. */
-  stemsModelInstall(): Promise<StemModelStatus | { cancelled: true }>;
+  stemsModels(): Promise<StemModelStatus[]>;
+  /** Downloads only the requested model. Progress events carry its id. */
+  stemsModelInstall(model?: string): Promise<StemModelStatus | { cancelled: true }>;
   /** FL's *Extract stems*: the audio clip separated into `stems` (progress: `stems-progress`), one new track per stem
    *  right below the clip with a clip at the same place playing the same part the same way; the clip is muted. One
    *  undo step. Rejects with `ERR_NO_STEM_MODEL` when the model is missing; `stemsCancel` stops it (`cancelled`). */
-  extractStems(clipId: Id, stems: StemId[]): Promise<ExtractStemsResult | { cancelled: true }>;
+  extractStems(clipId: Id, stems: StemId[], model?: string): Promise<ExtractStemsResult | { cancelled: true }>;
   /** Stops a running `extractStems` or `stemsModelInstall`; nothing is left behind. */
   stemsCancel(): Promise<void>;
   /** DeepFilterNet3 speech denoising model status (downloaded on demand when Speech mode is used). */

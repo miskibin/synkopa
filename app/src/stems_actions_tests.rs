@@ -74,16 +74,16 @@ fn the_model_table_lists_every_model_with_its_own_state() {
     let doc = Files.create("sketch").unwrap();
     let list = doc.call("stems_models", &json!({}), None).unwrap();
     let list = list.as_array().unwrap();
-    assert_eq!(list.len(), wave_stems::MODELS.len(), "{list:?}");
+    assert_eq!(list.len(), wave_stems::MODELS.len() + crate::fission::models().len(), "{list:?}");
     let standard = list.iter().find(|m| m["id"] == "htdemucs").expect("the standard model is listed");
     assert_eq!(standard["stems"], json!(["drums", "bass", "other", "vocals"]));
     assert_eq!(standard["bytes"].as_u64().unwrap(), wave_stems::STANDARD.bytes);
     assert_eq!(standard["installed"].as_bool().unwrap(), wave_stems::model_path_for("htdemucs").is_file());
     // an unknown model id refuses by name, naming what there is — on install and extract alike
     let e = doc.call("stems_model_install", &json!({ "model": "htdemucs_6s" }), None).unwrap_err();
-    assert!(e.contains("no stem model `htdemucs_6s` (has: htdemucs)"), "{e}");
+    assert!(e.contains("no stem model `htdemucs_6s` (has: htdemucs"), "{e}");
     let e = doc.call("extract_stems", &json!({ "clipId": 1, "model": "htdemucs_6s" }), None).unwrap_err();
-    assert!(e.contains("no stem model `htdemucs_6s` (has: htdemucs)"), "{e}");
+    assert!(e.contains("no stem model `htdemucs_6s` (has: htdemucs"), "{e}");
 }
 
 #[test]
@@ -168,4 +168,41 @@ fn extracts_stems_with_the_real_model() {
     let (re, warnings) = Files.open(&saved).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(re.call("missing", &json!({}), None).unwrap().as_array().map_or(0, Vec::len), 0);
+}
+
+#[test]
+fn dereverb_refuses_mix_outputs_before_loading_weights() {
+    let doc = Files.create("sketch").unwrap();
+    if crate::fission::models().is_empty() {
+        return;
+    }
+    let status = doc.call("stems_model", &json!({"model":"dereverb"}), None).unwrap();
+    assert_eq!(status["stems"], json!(["vocals", "reverb"]));
+    assert_eq!(status["bytes"], 3_634_680_254_u64);
+    for (model, stem) in [("dereverb", "drums"), ("fission-small", "reverb"), ("fission-large", "reverb"), ("htdemucs", "reverb")] {
+        let args = json!({"clipId":1, "model":model, "stems":[stem]});
+        assert!(doc.call("extract_stems", &args, None).unwrap_err().contains("no stem called"));
+    }
+}
+
+#[test]
+#[ignore = "requires installed Stem Fission weights and runtime"]
+fn real_fission_round_trip() {
+    let model = std::env::var("TEST_FISSION").unwrap_or_else(|_| "dereverb".to_owned());
+    let d = tmp("fission");
+    let path = d.join("voice.wav");
+    let data = mix(&path);
+    write_wav(&path, &data[..2 * 48000], 48000).unwrap();
+    let doc = Files.create("empty").unwrap();
+    let r = doc.call("import", &json!({"paths":[path],"track":1,"beat":4}), None).unwrap();
+    let id = &r["clipIds"][0];
+    let outputs = if model == "dereverb" { vec!["vocals", "reverb"] } else { vec!["vocals"] };
+    let placed = doc.call("extract_stems", &json!({"clipId":id,"model":model,"stems":outputs}), None).unwrap();
+    assert_eq!(placed["mutedClip"], *id);
+    assert_eq!(placed["clipIds"].as_array().unwrap().len(), outputs.len());
+    let saved = d.join("test.synkopa");
+    doc.save(&saved).unwrap();
+    let (doc, warnings) = Files.open(&saved).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(doc.call("missing", &json!({}), None).unwrap().as_array().unwrap().len(), 0);
 }

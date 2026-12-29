@@ -7,12 +7,12 @@ import type { StemId } from '../api/types';
 import { t } from '../lib/i18n';
 import { fmtBytes } from '../lib/format';
 import { S } from '../state/store';
-import { cancelStems, closeStems, fmtEta, fmtSpan, openStems, runStems, STEM_COLORS, STEM_IDS, STEMS, stemsEta, toggleStem } from '../state/stems';
+import { cancelStems, chooseModel, closeStems, currentModel, selectedOutputs, fmtEta, fmtSpan, openStems, runStems, STEM_COLORS, STEM_IDS, STEMS, stemsEta, toggleStem } from '../state/stems';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
 
 const pct = (f: number) => Math.round(Math.max(0, Math.min(1, f)) * 100) + ' %';
-const STAGE_KEY = { download: 'd.stems.stage.download', prepare: 'd.stems.stage.prepare', load: 'd.stems.stage.load', separate: 'd.stems.stage.separate', place: 'd.stems.stage.place' } as const;
+const STAGE_KEY = { runtime: 'd.stems.runtimeStage', download: 'd.stems.stage.download', prepare: 'd.stems.stage.prepare', load: 'd.stems.stage.load', separate: 'd.stems.stage.separate', place: 'd.stems.stage.place' } as const;
 
 export function StemsDialog() {
   const clip = createMemo(() => (STEMS.win != null ? S.project.clips.find(c => c.id === STEMS.win) : undefined));
@@ -25,7 +25,7 @@ export function StemsDialog() {
   };
   const job = () => STEMS.job;
   const mine = () => job()?.clipId === STEMS.win;
-  const n = () => STEMS.picked.length;
+  const n = () => selectedOutputs().length;
   const blocked = (): string | null => {
     const c = clip(); if (!c) return null;
     if (job() && !mine()) return t('d.stems.busyOther');
@@ -34,8 +34,11 @@ export function StemsDialog() {
     if (!n()) return t('d.stems.none');
     return null;
   };
-  const size = () => fmtBytes(STEMS.model?.bytes ?? 0);
-  const needModel = () => STEMS.model != null && !STEMS.model.installed;
+  const splitModels = () => STEMS.models.filter(m => m.id !== 'dereverb');
+  const fission = () => currentModel()?.id !== 'htdemucs';
+  const nameOf = (s: StemId) => STEMS.dereverb && s === 'vocals' ? 'dry' : s;
+  const size = () => fmtBytes(currentModel()?.bytes ?? 0);
+  const needModel = () => currentModel() != null && !currentModel()?.installed;
   const label = () => (needModel() ? t('d.stems.downloadExtract', { size: size() }) : n() === 1 ? t('d.stems.extract1') : t('d.stems.extract', { n: n() }));
   const stretched = () => { const c = clip(); return !!c && ((c.stretch ?? 1) !== 1 || !!c.pitch || !!c.gain || !!c.fadeIn || !!c.fadeOut); };
   const go = () => { const c = clip(); if (c && !blocked() && !job()) void runStems(c.id); };
@@ -59,21 +62,39 @@ export function StemsDialog() {
                   <span id="stems-title" class="stems-title">{t('d.stems.title')}</span>
                   <span class="stems-sub">
                     <span class="ell" title={src()?.name}>{src()?.name}</span>
-                    <span class="mono stems-len">{t('d.stems.length', { len: fmtSpan(audioS()), eta: fmtEta(stemsEta(audioS())) })}</span>
+                    <span class="mono stems-len">{fission() ? fmtSpan(audioS()) : t('d.stems.length', { len: fmtSpan(audioS()), eta: fmtEta(stemsEta(audioS())) })}</span>
                   </span>
                 </div>
                 <button class="stems-x" onClick={closeStems} title={t('d.stems.close')} aria-label={t('d.stems.close')}>×</button>
               </div>
+              <Show when={STEMS.models.some(m => m.id === 'dereverb')}>
+                <div class="stem-modes" role="group" aria-labelledby="stems-title">
+                  <button data-mode="split" aria-pressed={!STEMS.dereverb} disabled={!!job()} onClick={() => chooseModel(STEMS.splitModel)}>{t('d.stems.split')}</button>
+                  <button data-mode="dereverb" aria-pressed={STEMS.dereverb} disabled={!!job()} onClick={() => chooseModel('dereverb')}>{t('d.stems.dereverb')}</button>
+                </div>
+                <Show when={!STEMS.dereverb} fallback={
+                  <div class="stem-advice">{t('d.stems.isolated')}</div>
+                }>
+                  <div class="stem-models" role="group" aria-label={t('d.stems.model')}>
+                    <For each={splitModels()}>{m => (
+                      <button data-model={m.id} aria-pressed={STEMS.splitModel === m.id} disabled={!!job()} onClick={() => chooseModel(m.id)}>
+                        <span>{m.id === 'htdemucs' ? 'HTDemucs' : m.name}</span>
+                        <small>{m.installed ? t('d.stems.ready') : fmtBytes(m.bytes)} · {m.id === 'htdemucs' ? 'CPU' : m.id === 'fission-small' ? '4 GB VRAM' : '7 GB VRAM'}</small>
+                      </button>
+                    )}</For>
+                  </div>
+                </Show>
+              </Show>
               <div class="stems-picks" role="group" aria-label={t('d.stems.title')}>
-                <For each={STEM_IDS}>
+                <For each={currentModel()?.stems ?? STEM_IDS}>
                   {(s: StemId) => {
-                    const on = () => (mine() ? !!job()?.stems.includes(s) : STEMS.picked.includes(s));
+                    const on = () => (mine() ? !!job()?.stems.includes(s) : selectedOutputs().includes(s));
                     return (
                       <button type="button" class={['stem-pick', { on: on() }]} style={{ '--stem': STEM_COLORS[s] }}
-                        aria-pressed={on() ? 'true' : 'false'} disabled={mine()} title={t(`d.stems.${s}.hint` as 'd.stems.drums.hint')} onClick={() => toggleStem(s)} data-stem={s}>
+                        aria-pressed={on() ? 'true' : 'false'} disabled={!!job()} title={t(`d.stems.${nameOf(s)}.hint` as 'd.stems.drums.hint')} onClick={() => toggleStem(s)} data-stem={s}>
                         <span class="stem-dot" />
-                        <span class="stem-name">{t(`d.stems.${s}` as 'd.stems.drums')}</span>
-                        <span class="stem-hint">{t(`d.stems.${s}.hint` as 'd.stems.drums.hint')}</span>
+                        <span class="stem-name">{t(`d.stems.${nameOf(s)}` as 'd.stems.drums')}</span>
+                        <span class="stem-hint">{t(`d.stems.${nameOf(s)}.hint` as 'd.stems.drums.hint')}</span>
                       </button>
                     );
                   }}
@@ -94,10 +115,13 @@ export function StemsDialog() {
                   </div>
                 </div>
               </Show>
-              <Show when={needModel() && !mine()}>
-                <div class="stems-box">
-                  <span>{t('d.stems.modelNeeded', { size: size() })}</span>
-                  <span class="mono sel-text stems-lic ell" title={STEMS.model?.licenseUrl}>{t('d.stems.license')}: {STEMS.model?.licenseUrl?.replace(/^https?:\/\//, '')}</span>
+              <Show when={!mine() && (needModel() || fission()) && currentModel()}>
+                <div class="stems-box" title={currentModel()?.licenseUrl}>
+                  <Show when={fission()} fallback={<span>{t('d.stems.modelNeeded', { size: size() })}</span>}>
+                    <span>{currentModel()?.name} · {needModel() ? size() : t('d.stems.ready')} · MIT</span>
+                    <Show when={currentModel()?.runtimeNeeded}><span>{t('d.stems.runtime')}</span></Show>
+                    <span>{t('d.stems.gpu', { gb: currentModel()?.id === 'fission-small' ? 4 : 7 })}</span>
+                  </Show>
                 </div>
               </Show>
               <Show when={failed()}>
@@ -107,7 +131,7 @@ export function StemsDialog() {
                 <Show when={mine()} fallback={
                   <>
                     <button class="smallbtn" onClick={closeStems}>{t('d.stems.close')}</button>
-                    <button class="smallbtn primary" data-autofocus disabled={!!blocked() || STEMS.model == null} title={blocked() ?? ''} onClick={go} data-stems-go>
+                    <button class="smallbtn primary" data-autofocus disabled={!!blocked() || currentModel() == null} title={blocked() ?? ''} onClick={go} data-stems-go>
                       {failed() ? t('d.stems.retry') : label()}
                     </button>
                   </>
