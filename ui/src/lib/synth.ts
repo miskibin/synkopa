@@ -6,8 +6,8 @@ import { tName } from './i18n';
 import { keysInstrument } from './keysCatalog';
 import { HYBRID_CATALOG } from '../api/hybridCatalog';
 
-export const CHOIR_DEFAULT = 'Choir • Cathedral';
-export const isChoir = (c: Channel) => c.kind === 'synth' && c.synth.params.choir === 1;
+export const CHOIR_DEFAULT = 'Choir • Solo';
+export const isChoir = (c: Channel) => c.kind === 'synth' && (c.synth.params.choir === 1 || c.synth.params.choir === 2);
 
 /** Every parameter definition, in panel order. */
 export const synthParams = (cat: SynthCatalog): ParamDef[] => cat.sections.flatMap(s => s.params);

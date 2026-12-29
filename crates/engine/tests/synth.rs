@@ -1016,3 +1016,58 @@ fn choir_morphs_held_notes_and_respects_width_and_stop() {
         assert!(residual_db(&held, &render(false)) > -10.);
     }
 }
+
+#[test]
+fn choir_solo_sings_one_dry_legato_line() {
+    let patch = presets::by_name("Choir • Solo").unwrap().patch;
+    assert_eq!(patch[ix::FX_REVERB], 0.);
+    for sr in [44100., 48000., 96000.] {
+        let sing = |morph: bool| {
+            let mut s = SynthInst::new(54, patch, sr);
+            s.key_down(55, 0.8, Dest::Click);
+            let (l, r) = lab::run(&mut s, 0.64, sr);
+            assert_eq!(l, r);
+            assert!(peak(&l) > 0.01);
+            s.key_down(62, 0.9, Dest::Click);
+            if morph {
+                s.set_param(ix::VOWEL_X, 0.);
+                s.set_param(ix::VOWEL_Y, 0.);
+            }
+            let (legato, r) = lab::run(&mut s, 0.65, sr);
+            assert_eq!(s.active_voices(), 1);
+            assert_eq!(legato, r);
+            assert!(legato.iter().all(|v| v.is_finite() && v.abs() < 0.5));
+            assert!(lab::click_flags(&legato, sr, 3.).is_empty());
+            s.key_up(62);
+            let (back, _) = lab::run(&mut s, 0.25, sr);
+            assert!(peak(&back) > 0.01);
+            s.key_up(55);
+            let (end, _) = lab::run(&mut s, 0.75, sr);
+            assert_eq!(peak(&end[end.len() / 2..]), 0.);
+            legato
+        };
+        let held = sing(true);
+        assert_eq!(held, sing(true));
+        assert!(residual_db(&held, &sing(false)) > -10.);
+    }
+}
+
+#[test]
+fn choir_solo_handles_extreme_registers_during_vowel_changes() {
+    for sr in [44100., 48000., 96000.] {
+        for (key, tone, breath) in [(91, -100., 0.), (29, 100., 100.)] {
+            let mut p = presets::by_name("Choir • Solo").unwrap().patch;
+            p[ix::CH_TONE] = tone;
+            p[ix::CH_BREATH] = breath;
+            p[ix::CH_VIB] = 100.;
+            let mut s = SynthInst::new(1, p, sr);
+            s.key_down(key, 1., Dest::Click);
+            for (x, y) in [(50., 100.), (100., 52.), (100., 0.), (0., 0.), (0., 55.), (10., 91.)] {
+                s.set_param(ix::VOWEL_X, x);
+                s.set_param(ix::VOWEL_Y, y);
+                let (l, _) = lab::run(&mut s, 0.224, sr);
+                assert!(l.iter().all(|v| v.is_finite() && v.abs() < 1.));
+            }
+        }
+    }
+}

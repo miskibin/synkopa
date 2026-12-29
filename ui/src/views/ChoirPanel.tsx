@@ -1,4 +1,4 @@
-import { For, untrack } from 'solid-js';
+import { For, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Channel, SynthCatalog } from '../api/types';
 import { onCleanup } from '../lib/reactive';
@@ -9,6 +9,7 @@ import { Gesture } from '../state/edit';
 import { chanOp } from '../state/pattern';
 import { track } from '../ui/drag';
 import { Card, K, synthCtx, synthPresets, type Ctx } from './SynthPanel';
+import { VocalTract } from './VocalTract';
 import './choir.css';
 
 const vowels = [
@@ -26,14 +27,24 @@ function VowelPad(props: { ctx: Ctx }) {
   onCleanup(() => finish?.());
   const x = () => c.v('vowel_x'), y = () => c.v('vowel_y');
   const label = 'Vowel XY';
-  const set = (x: number, y: number) => c.setMany({ vowel_x: x, vowel_y: y }, label);
+  const begin = () => {
+    const tx = c.target('vowel_x'), ty = c.target('vowel_y');
+    if (captureArmed()) return capturePair(label, tx, ty, mint);
+    noteManualTweak(tx); noteManualTweak(ty);
+    return null;
+  };
+  const set = (x: number, y: number) => {
+    if (finish) return;
+    const caps = begin();
+    if (!caps) return c.setMany({ vowel_x: x, vowel_y: y }, label);
+    caps[0].move(x / 100); caps[1].move(y / 100);
+    caps.forEach(k => k.end());
+  };
   const down = (e: PointerEvent) => {
     if (e.button !== 0 || finish) return;
     e.preventDefault();
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const tx = c.target('vowel_x'), ty = c.target('vowel_y');
-    const caps = captureArmed() ? capturePair(label, tx, ty, mint) : null;
-    if (!caps) { noteManualTweak(tx); noteManualTweak(ty); }
+    const caps = begin();
     const g = caps ? null : new Gesture(label);
     const at = (ev: PointerEvent) => {
       const px = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
@@ -65,9 +76,10 @@ function VowelPad(props: { ctx: Ctx }) {
   );
 }
 
-export function ChoirPanel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
+export function ChoirPanel(props: { cat: SynthCatalog; c: Channel; preview: number; pointerKey: number | null; side?: JSX.Element }) {
   const ctx = untrack(() => synthCtx(props));
   const { presetName, browseLoad } = synthPresets(ctx.cat, ctx.ch);
+  const solo = () => ctx.v('choir') === 2;
   const patches = () => props.cat.presets.filter(p => p.category === 'Choir');
   return (
     <div class="syn face face-synth choir">
@@ -86,20 +98,26 @@ export function ChoirPanel(props: { cat: SynthCatalog; c: Channel; side?: JSX.El
             <K ctx={ctx} id="vowel_x" label="X" color={mint} />
             <K ctx={ctx} id="vowel_y" label="Y" color={mint} />
             <K ctx={ctx} id="ch_tone" label={tName('Colour')} color={mint} />
+            <Show when={solo()}><K ctx={ctx} id="ch_vib" label={tName('Vibrato')} color={mint} /></Show>
             <K ctx={ctx} id="ch_breath" label={tName('Breath')} color={mint} />
           </div>
         </Card>
-        <Card title={tName('Ensemble')} color="#b49afa">
-          <div class="choir-params">
-            <K ctx={ctx} id="ch_spread" label={tName('Scatter')} />
-            <K ctx={ctx} id="ch_vib" label={tName('Vibrato')} />
-            <K ctx={ctx} id="uni_width" label={tName('Width')} />
-          </div>
-        </Card>
+        <Show when={solo()} fallback={
+          <Card title={tName('Ensemble')} color="#b49afa">
+            <div class="choir-params">
+              <K ctx={ctx} id="ch_spread" label={tName('Scatter')} />
+              <K ctx={ctx} id="ch_vib" label={tName('Vibrato')} />
+              <K ctx={ctx} id="uni_width" label={tName('Width')} />
+            </div>
+          </Card>
+        }>
+          <VocalTract ctx={ctx} preview={props.preview} pointerKey={props.pointerKey} />
+        </Show>
         <Card title={tName('Envelope')} color="#f0bd76">
           <div class="choir-params">
             <K ctx={ctx} id="amp_a" label={tName('Attack')} />
             <K ctx={ctx} id="amp_r" label={tName('Release')} />
+            <Show when={solo()}><K ctx={ctx} id="v_glide" label={tName('Glide')} /></Show>
             {props.side}
           </div>
         </Card>

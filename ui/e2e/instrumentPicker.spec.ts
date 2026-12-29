@@ -131,7 +131,11 @@ test('Choir XY edits one patch, undoes both axes together and keeps the editor o
     const c = s.project.channels?.at(-1);
     if (c?.kind === 'synth') return [c.synth.preset, c.synth.params.vowel_x, c.synth.params.vowel_y];
   });
-  await patch().toEqual(['Choir • Cathedral', 50, 100]);
+  await patch().toEqual(['Choir • Solo', 50, 100]);
+  const tract = panel.locator('.choir-tract svg');
+  await expect(tract).toBeVisible();
+  const airway = () => tract.locator('.choir-air').getAttribute('d');
+  const before = await airway();
   const pad = panel.locator('.choir-pad');
   const box = (await pad.boundingBox())!;
   await app.mouse.move(box.x + box.width / 2, box.y + box.height);
@@ -139,15 +143,17 @@ test('Choir XY edits one patch, undoes both axes together and keeps the editor o
   await app.mouse.move(box.x + box.width, box.y, { steps: 10 });
   await app.mouse.up();
   await patch().toEqual([null, 100, 0]);
+  await expect.poll(airway).not.toEqual(before);
   await app.keyboard.press(`${MOD}+z`);
-  await patch().toEqual(['Choir • Cathedral', 50, 100]);
+  await patch().toEqual(['Choir • Solo', 50, 100]);
   await panel.getByRole('button', { name: 'Chamber' }).click();
   await patch().toEqual(['Choir • Chamber', 0, 55]);
+  await expect(tract).toHaveCount(0);
   await panel.getByRole('button', { name: 'EE', exact: true }).press('Enter');
   await patch().toEqual([null, 0, 0]);
 });
 
-test('a Choir pad take records two lanes as one undo step', async ({ app }) => {
+for (const input of ['pointer', 'keyboard']) test(`a Choir ${input} take records two lanes as one undo step`, async ({ app }) => {
   await app.getByRole('button', { name: 'Channel rack', exact: true }).click();
   await app.locator('.addch').click();
   await app.getByRole('menuitem', { name: 'Synkopa Choir', exact: true }).click();
@@ -158,10 +164,14 @@ test('a Choir pad take records two lanes as one undo step', async ({ app }) => {
     await m.transportPlay(0);
   });
   await playing(app, true);
-  await app.mouse.move(box.x + 10, box.y + 10);
-  await app.mouse.down();
-  await app.mouse.move(box.x + box.width - 30, box.y + box.height - 30, { steps: 8 });
-  await app.mouse.up();
+  if (input === 'keyboard') {
+    await app.locator('.choir').getByRole('button', { name: 'EE', exact: true }).press('Enter');
+  } else {
+    await app.mouse.move(box.x + 10, box.y + 10);
+    await app.mouse.down();
+    await app.mouse.move(box.x + box.width - 30, box.y + box.height - 30, { steps: 8 });
+    await app.mouse.up();
+  }
   const lanes = () => pollEngine(app, s => (s.project.automations ?? []).flatMap(a =>
     a.target.kind === 'synth' && a.target.param.startsWith('vowel_') && s.project.clips.some(c => c.kind === 'auto' && c.ref === a.id)
       ? [a.target.param] : []).sort());
@@ -169,4 +179,20 @@ test('a Choir pad take records two lanes as one undo step', async ({ app }) => {
   await app.evaluate(() => (window as unknown as { __waveMock: import('../src/api/mock').MockBackend }).__waveMock.transportStop());
   await app.keyboard.press(`${MOD}+z`);
   await lanes().toEqual([]);
+});
+
+test('Choir Solo follows held piano keys and stops at release', async ({ app }) => {
+  await open(app);
+  await field(app).fill('Synkopa Choir');
+  await field(app).press('Enter');
+  const panel = app.locator('.win').filter({ has: app.locator('.choir') }).last();
+  const active = panel.locator('.choir-tract svg[data-voiced]');
+  const keys = panel.locator('.pkeys');
+  if (!(await keys.isVisible())) await panel.locator('[data-chan-keys]').click();
+  const r = (await keys.boundingBox())!;
+  await app.mouse.move(r.x + 0.39 * r.width, r.y + r.height * 0.85);
+  await app.mouse.down();
+  await expect(active).toHaveCount(1);
+  await app.mouse.up();
+  await expect(active).toHaveCount(0);
 });

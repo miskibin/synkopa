@@ -4483,6 +4483,26 @@ fn build() -> Vec<Preset> {
             &[(VEL, CUT, oct(1.8)), (VEL, DETUNE, 24.0), (MAC1, CUT, oct(2.2)), (MAC2, DETUNE, 55.0)],
         ),
         pr(
+            "Choir • Solo",
+            "Choir",
+            &[
+                (CH_SOURCE, 2.0),
+                (V_MODE, LEGATO),
+                (V_GLIDE, 85.0),
+                (VOWEL_X, 50.0),
+                (VOWEL_Y, 100.0),
+                (CH_BREATH, 33.0),
+                (CH_VIB, 49.0),
+                (AMP_A, 86.0),
+                (AMP_R, 225.0),
+                (FLT_HPF, 52.0),
+                (FX_REVERB, 0.0),
+                (FX_RSIZE, 2.5),
+                (FX_OUT, 0.0),
+            ],
+            &[],
+        ),
+        pr(
             "Choir • Cathedral",
             "Choir",
             &[

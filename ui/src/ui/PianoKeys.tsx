@@ -17,6 +17,7 @@ export type KeyPlayer = { ch: Id } | { play: (key: number, vel: number, on: bool
 
 export function PianoKeys(props: {
   player: KeyPlayer; lo: number; hi: number;
+  onPointerKey?: (key: number | null) => void;
   /** The root key, tinted and named; the keyboard grows to show it. */
   root?: number;
   /** Right-click on a key makes it the root. Without it right-click does nothing. */
@@ -52,6 +53,7 @@ export function PianoKeys(props: {
     return { key: ws[i], vel: vel(r.height) };
   };
   const send = async (key: number, vel: number, on: boolean) => {
+    props.onPointerKey?.(on ? key : null);
     const p = props.player;
     try {
       if ('ch' in p) await be().typingNote({ ch: p.ch, key, vel, on });

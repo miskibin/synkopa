@@ -79,7 +79,7 @@ const stockEntries = (): Entry[] => [
   ...STOCK.filter(s => (s.kind !== 'synth' && s.kind !== 'hybrid') || S.catalog?.[s.kind])
   .map(s => ({ key: s.kind, kind: s.kind, name: s.name(), desc: tr(s.desc) })),
   ...(S.catalog?.synth.presets.some(p => p.name === CHOIR_DEFAULT) ? [{
-    key: 'choir', kind: 'synth' as const, initial: CHOIR_DEFAULT, name: 'Synkopa Choir', desc: '8 voices per note · 11 vowels · XY · Hall',
+    key: 'choir', kind: 'synth' as const, initial: CHOIR_DEFAULT, name: 'Synkopa Choir', desc: 'Solo or ensemble · 11 vowels · XY · Hall',
   }] : []),
 ];
 const pluginEntries = (): Entry[] => pluginVariants(pluginScan()?.instruments ?? []).map(builds => ({

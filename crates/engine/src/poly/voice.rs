@@ -1294,7 +1294,7 @@ impl Voice {
         let n_uni2 = [1, 3, 5, 7][uni_row2];
         let drive_mod = (0..SLOTS).any(|s| p[ix::M1_SRC + 3 * s] > 0.5 && p[ix::M1_DST + 3 * s] as usize == dst::DRIVE);
         *self = Voice {
-            choir: (p[ix::CH_SOURCE] > 0.5).then(|| super::choir::Choir::new(seed)),
+            choir: (p[ix::CH_SOURCE] > 0.5).then(|| super::choir::Choir::new(seed, p[ix::CH_SOURCE] > 1.5)),
             on: true,
             note,
             key,
@@ -1606,8 +1606,9 @@ impl Voice {
                 store(&mut w.dt, v, simd::exp2((load(&w.note, v) - 69.0) * (1.0 / 12.0)) * dt_a4);
             }
         }
+        let released = self.released();
         if let Some(choir) = &mut self.choir {
-            choir.render(p, c.sr, &w.dt[..n], self.vel, &mut w.x);
+            choir.render(p, c.sr, &w.dt[..n], self.vel, released, &mut w.x);
         } else {
             let (mut dt1, mut dt2) = (w.dt, w.dt);
             for (dt, tune, ds) in [(&mut dt1, c1, dst::P1), (&mut dt2, c2, dst::P2)] {

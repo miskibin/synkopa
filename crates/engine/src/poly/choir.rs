@@ -118,12 +118,41 @@ impl Section {
 
 #[derive(Clone)]
 pub(super) struct Choir {
+    sound: Sound,
+}
+
+// Bounded, inline state. The audio thread creates a voice on every note-on.
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone)]
+enum Sound {
+    Ensemble(Ensemble),
+    Solo(solo::Solo),
+}
+
+mod solo;
+
+impl Choir {
+    pub fn new(seed: u32, solo: bool) -> Self {
+        let sound = if solo { Sound::Solo(solo::Solo::new(seed)) } else { Sound::Ensemble(Ensemble::new(seed)) };
+        Self { sound }
+    }
+
+    pub fn render(&mut self, p: &Patch, sr: f32, dt: &[f32], velocity: f32, released: bool, out: &mut [Col; 2]) {
+        match &mut self.sound {
+            Sound::Solo(s) => s.render(p, sr, dt, velocity, released, out),
+            Sound::Ensemble(e) => e.render(p, sr, dt, velocity, out),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Ensemble {
     groups: [Section; 2],
     age: u64,
     vowel: [f32; 5],
 }
 
-impl Choir {
+impl Ensemble {
     pub fn new(seed: u32) -> Self {
         let mut s = seed | 1;
         Self { groups: [Section::new(&mut s, 1.), Section::new(&mut s, -1.)], age: 0, vowel: [0.; 5] }

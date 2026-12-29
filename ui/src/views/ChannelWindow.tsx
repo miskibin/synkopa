@@ -179,6 +179,8 @@ export function ChannelWindow() {
 function Body(props: { w: Win; c: Channel }) {
   const c = () => chanById(props.c.id) ?? props.c;
   const live = () => chanById(props.c.id)!;
+  const [previewUntil, setPreviewUntil] = createSignal(0);
+  const [pointerKey, setPointerKey] = createSignal<number | null>(null);
   const [toolbar, setToolbar] = createSignal<HTMLDivElement | undefined>(undefined);
   const inlineHybrid = () => c().kind === 'hybrid' && props.w.w >= 980 && chPage() !== 'func';
   const channelTitle = () => {
@@ -210,7 +212,10 @@ function Body(props: { w: Win; c: Channel }) {
         onClick={() => { const on = !prefs().chanKeys; setPref('chanKeys', on); say(t(on ? 'b.cw.keysOn' : 'b.cw.keysOff')); }}>
         <svg width="16" height="13" viewBox="0 0 16 13" aria-hidden="true"><rect x="1" y="1" width="14" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" /><path d="M5.7 7.5V12M10.3 7.5V12" stroke="currentColor" stroke-width="1.1" /><path d="M4.4 1h2.6v6.5H4.4zM9 1h2.6v6.5H9z" fill="currentColor" /></svg>
       </button>}
-      preview={{ act: () => audition(c().id, undefined, 0.9, true) }}
+      preview={{ act: () => {
+        if (isChoir(c()) && !c().frozen) setPreviewUntil(performance.now() + 350);
+        audition(c().id, undefined, 0.9, true);
+      } }}
       // the plugin's own window again, in this window's place (the reverse of its header's gear)
       after={<Show when={c().kind === 'plugin' && canShowPlugin(c().id)}>
         <button class="chip cwplug" title={t('b.cw.pluginTip')} onClick={() => void flipToPlugin(c().id, closeChannelWindow)}>{t('b.cw.plugin')}</button>
@@ -221,7 +226,7 @@ function Body(props: { w: Win; c: Channel }) {
         <div style={{ display: chPage() === 'func' ? 'none' : 'contents' }}>
         <Show when={c().kind === 'synth'}>
           <Show when={isChoir(c()) && S.catalog?.synth} fallback={<SynthPanel c={c()} side={<ChannelRootKnob channel={c()} size="sm" />} />}>
-            {cat => <ChoirPanel cat={cat()} c={c()} side={<ChannelRootKnob channel={c()} size="sm" />} />}
+            {cat => <ChoirPanel preview={previewUntil()} pointerKey={pointerKey()} cat={cat()} c={c()} side={<ChannelRootKnob channel={c()} size="sm" />} />}
           </Show>
         </Show>
         <Show when={c().kind === 'hybrid'}><HybridPanel c={c()} toolbar={inlineHybrid() ? toolbar() : undefined} side={<ChannelRootKnob channel={c()} head />} /></Show>
@@ -235,7 +240,7 @@ function Body(props: { w: Win; c: Channel }) {
         </div>
         <Show when={prefs().chanKeys}>
           <Show when={c().kind === 'keys'} fallback={
-            <PianoKeys player={{ ch: c().id }} lo={c().kind === 'musicbox' ? 48 : 36} hi={c().kind === 'musicbox' ? 108 : 96} root={c().root} range={funcRange(c())}
+            <PianoKeys onPointerKey={setPointerKey} player={{ ch: c().id }} lo={c().kind === 'musicbox' ? 48 : 36} hi={c().kind === 'musicbox' ? 108 : 96} root={c().root} range={funcRange(c())}
               onRoot={key => { commit([chanOp(live(), { root: key })], t('b.cw.rootCh')); say(t('b.pk.rootSay', { name: c().name, note: noteName(key) })); }} />
           }>
             {/* Synkopa Instruments plays every key at its own pitch (no root): the keyboard shows the instrument's range and keyswitches */}
