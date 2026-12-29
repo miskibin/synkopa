@@ -1379,7 +1379,7 @@ impl Engine {
             preview_start = tempo.seconds_at((start - 2.).max(from)) - tempo.seconds_at(from);
             if t.mode != TransitionMode::Original {
                 let offset = (frame * 2).min(data.len());
-                t.process(&mut data[offset..], sample_rate)?;
+                t.process(&mut data[offset..], sample_rate, &tempo, start)?;
             }
             to - from
         } else {

@@ -32,3 +32,25 @@ for (const kind of ['pattern', 'audio']) {
     await pollEngine(app, s => s.project.clips).toEqual(before.project.clips);
   });
 }
+
+test('cancelling while Apply waits for another edit never submits a render', async ({ app }) => {
+  const grid = (await app.locator('.gridArea').boundingBox())!;
+  await app.mouse.click(grid.x + 30, grid.y + 8, { button: 'right' });
+  await app.getByRole('menuitem', { name: 'Smart Transitions…' }).click();
+  const dlg = app.getByRole('dialog', { name: 'Smart Transitions' });
+  const before = await engine(app);
+  // Model an earlier engine command still waiting for its reply.
+  await app.evaluate(async () => {
+    const path = '/src/state/edit.ts';
+    const { enqueue } = await import(path);
+    void enqueue(() => new Promise<void>(resolve => {
+      window.addEventListener('release-edit', () => resolve(), { once: true });
+    }));
+  });
+  const apply = dlg.getByRole('button', { name: 'Apply' });
+  await apply.click();
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await app.evaluate(() => window.dispatchEvent(new Event('release-edit')));
+  await expect(apply).toBeEnabled();
+  expect((await engine(app)).revision).toBe(before.revision);
+});

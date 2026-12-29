@@ -43,6 +43,8 @@ export function TransitionDialog(props: { clips: Clip[]; close: () => void }) {
   const [error, setError] = createSignal('');
   let timer: ReturnType<typeof setTimeout>;
   let disposed = false;
+  let cancelled = false;
+  let submitted = false;
   function silence() {
     clearTimeout(timer);
     if (playing()) void be().previewStop().catch(() => {});
@@ -54,7 +56,11 @@ export function TransitionDialog(props: { clips: Clip[]; close: () => void }) {
     if (playing()) void be().previewStop().catch(() => {});
   });
   function close() {
-    if (busy()) { void be().exportCancel().catch(e => setError(String(e))); return; }
+    if (busy()) {
+      cancelled = true;
+      if (submitted) void be().exportCancel().catch(e => setError(String(e)));
+      return;
+    }
     silence();
     props.close();
   }
@@ -64,14 +70,20 @@ export function TransitionDialog(props: { clips: Clip[]; close: () => void }) {
     silence();
     if (same) return;
     setError('');
+    cancelled = false;
     setBusy(true);
     try {
       if ((U.playing || U.patPlaying) && !await stop()) return;
       const args = { clipIds, revision, kind: kind(), beats: beats(), amount: amount() / 100, mode };
-      const r = await enqueue(() => be().smartTransition(args));
+      const r = await enqueue(async () => {
+        if (cancelled || disposed) return { cancelled: true } as const;
+        submitted = true;
+        return be().smartTransition(args);
+      });
+      submitted = false;
       if ('cancelled' in r) return;
       if ('seconds' in r) {
-        if (disposed) { await be().previewStop(); return; }
+        if (disposed || cancelled) { await be().previewStop(); return; }
         setPlaying(mode);
         timer = setTimeout(() => setPlaying(null), r.seconds * 1000);
       } else {
@@ -80,7 +92,7 @@ export function TransitionDialog(props: { clips: Clip[]; close: () => void }) {
         props.close();
       }
     } catch (e) { setError(String(e)); }
-    finally { if (!disposed) setBusy(false); }
+    finally { submitted = false; if (!disposed) setBusy(false); }
   }
   return <div class="overlay" onClick={e => { if (e.target === e.currentTarget) close(); }}>
     <div class="dialog transition-dlg" role="dialog" aria-modal="true" aria-label="Smart Transitions"

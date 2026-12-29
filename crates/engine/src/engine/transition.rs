@@ -63,13 +63,20 @@ fn rms(x: &[f32]) -> f32 {
 }
 
 impl Transition {
-    pub(super) fn process(&self, x: &mut [f32], rate: u32) -> Result<(), EngineError> {
+    pub(super) fn process(&self, x: &mut [f32], rate: u32, tempo: &tempo::TempoMap, start_beat: f64) -> Result<(), EngineError> {
         let n = x.len() / 2;
         let sr = rate as f32;
         let level = rms(x);
         if n < 128 || !level.is_finite() || level < 1e-6 {
             return Err(EngineError::Msg("Choose an ending with audible material".into()));
         }
+        // Grid the ending in beats. Equal sample counts would drift on tempo ramps.
+        let origin = tempo.seconds_at(start_beat);
+        let mut grid: [usize; 17] = std::array::from_fn(|i| {
+            let at = tempo.seconds_at(start_beat + self.beats * i as f64 / 16.);
+            (((at - origin) * f64::from(rate)).round() as usize).min(n)
+        });
+        grid[16] = n;
         let mut wet = x.to_vec();
         let amt = self.amount;
         match self.kind {
@@ -89,34 +96,42 @@ impl Transition {
             }
             TransitionKind::Stutter => {
                 // Four eighths of the window, then eight sixteenths.
-                let seed = if rms(&x[..2 * (n / 8)]) > level * 0.2 {
-                    0
-                } else {
-                    (0..8)
-                        .map(|k| (n * k / 8, rms(&x[2 * (n * k / 8)..2 * (n * (k + 1) / 8)])))
+                let eighths = (0..16).step_by(2);
+                let mut seed = 0;
+                if rms(&x[..2 * grid[2]]) <= level * 0.2 {
+                    seed = eighths
+                        .clone()
+                        .map(|k| (grid[k], rms(&x[2 * grid[k]..2 * grid[k + 2]])))
                         .max_by(|a, b| a.1.total_cmp(&b.1))
-                        .map_or(0, |(start, _)| start)
-                };
-                // Each acceleration keeps the loudness of a repeated kick in check.
-                let gain = [8, 16].map(|div| (level / rms(&x[2 * seed..2 * (seed + n / div)]).max(1e-6)).min(1.));
-                for i in 0..n {
-                    let div = if i < n / 2 { 8 } else { 16 };
-                    let j = (i * div % n) / div;
-                    let f = (sr * 0.002).min(n as f32 / div as f32 * 0.2);
-                    let edge = ramp(j.min((n / div).saturating_sub(j)) as f32 / f);
-                    for c in 0..2 {
-                        wet[2 * i + c] = x[2 * (seed + j) + c] * edge * gain[usize::from(div == 16)];
+                        .map_or(0, |(start, _)| start);
+                }
+                for step in eighths.take(4).chain(8..16) {
+                    let start = grid[step];
+                    let len = grid[step + if step < 8 { 2 } else { 1 }] - start;
+                    // If the tempo slows down, play more of the seed at its original pitch.
+                    let end = (seed + len).min(n);
+                    let gain = (level / rms(&x[2 * seed..2 * end]).max(1e-6)).min(1.);
+                    let f = (sr * 0.002).min(len as f32 * 0.2);
+                    for i in 0..len {
+                        let edge = ramp(i.min(len - i) as f32 / f);
+                        for c in 0..2 {
+                            wet[2 * (start + i) + c] = x.get(2 * (seed + i) + c).copied().unwrap_or(0.) * edge * gain;
+                        }
                     }
                 }
             }
             TransitionKind::ReverseReverb => reverse(&mut wet, sr, level),
             TransitionKind::FilterSweep => {
                 let mut low = [[0.; 2]; 2];
+                let mut step = 0;
                 for (i, pair) in wet.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                     let t = i as f32 / n as f32;
                     let hz = 20. * 150f32.powf(t);
                     let a = 1. - (-std::f32::consts::TAU * hz / sr).exp();
-                    let pulse = (t * 8.).fract();
+                    while step < 14 && i >= grid[step + 2] {
+                        step += 2;
+                    }
+                    let pulse = (i - grid[step]) as f32 / (grid[step + 2] - grid[step]).max(1) as f32;
                     let gate = 1. - 0.65 * ramp((t - 0.45) * 5.) * ramp((pulse - 0.38) * 4.) * ramp((1. - pulse) * 6.);
                     for (v, l) in pair.iter_mut().zip(&mut low) {
                         for stage in l {
@@ -127,7 +142,7 @@ impl Transition {
                     }
                 }
             }
-            TransitionKind::DrumFill => drums(&mut wet, sr, level)?,
+            TransitionKind::DrumFill => drums(&mut wet, sr, level, &grid)?,
         }
         let mix = if matches!(self.kind, TransitionKind::TapeStop) { 1. } else { amt };
         let peak = x.iter().fold(1f32, |a, b| a.max(b.abs()));
@@ -177,8 +192,7 @@ fn reverse(x: &mut [f32], sr: f32, level: f32) {
     }
 }
 
-fn drums(x: &mut [f32], sr: f32, level: f32) -> Result<(), EngineError> {
-    let n = x.len() / 2;
+fn drums(x: &mut [f32], sr: f32, level: f32, grid: &[usize; 17]) -> Result<(), EngineError> {
     let mut hits = vec![0.; x.len()];
     let names = ["snare-rock-warm", "tom-rock-high", "tom-rock-rack", "tom-rock-floor-live"];
     let mut kit = Vec::new();
@@ -190,7 +204,7 @@ fn drums(x: &mut [f32], sr: f32, level: f32) -> Result<(), EngineError> {
         [(0, 0, 1., 0.), (2, 0, 0.46, 0.), (4, 1, 1., -0.32), (6, 1, 0.67, -0.32), (8, 2, 1., 0.1), (11, 3, 1., 0.3), (14, 3, 0.78, 0.3)]
     {
         let a = &kit[index];
-        let start = step * n / 16;
+        let start = grid[step];
         let g = velocity / a.peak().max(0.001);
         for (i, pair) in hits[2 * start..].as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let pos = i as f64 * f64::from(a.sr) / f64::from(sr);
@@ -207,4 +221,22 @@ fn drums(x: &mut [f32], sr: f32, level: f32) -> Result<(), EngineError> {
         *a = *a * 0.61 + b * gain;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smart_transition_stutter_follows_tempo_changes_within_the_window() {
+        let map = tempo::TempoMap::compile(&[TempoPoint { beat: 5., bpm: 60., ramp: false }], 120.);
+        let t = Transition { kind: TransitionKind::Stutter, beats: 2., amount: 1., mode: TransitionMode::Preview, revision: 0 };
+        let mut audio = vec![0.25; 2 * 72000];
+        t.process(&mut audio, 48000, &map, 4.).unwrap();
+        // One beat takes 24k frames, then 48k. The repeats double at the change.
+        for frame in [6000, 12000, 18000, 24000, 30000, 36000, 42000, 48000, 54000, 60000, 66000] {
+            assert_eq!(audio[2 * frame], 0.);
+            assert_eq!(audio[2 * (frame + 200)], 0.25);
+        }
+    }
 }
