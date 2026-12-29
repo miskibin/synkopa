@@ -114,12 +114,14 @@
           </ol>
 
           <h3>Linux</h3>
-          <p>Pick one package. The <code>.deb</code> and <code>.rpm</code> packages also install <code>liblilv</code>, the library Synkopa needs to load LV2 effects.</p>
+          <p>Pick one package. The <code>.deb</code> and <code>.rpm</code> packages also install <code>liblilv</code> for LV2 effects and the OpenGL ES library for WebKitGTK.</p>
           <ul>
             <li><strong>Debian, Ubuntu:</strong> run <code>sudo apt install ./</code> followed by the <code>.deb</code> file name.</li>
             <li><strong>Fedora:</strong> run <code>sudo dnf install ./</code> followed by the <code>.rpm</code> file name.</li>
             <li><strong>Any distribution:</strong> make the AppImage executable (<code>chmod +x</code> followed by its file name) and run it.</li>
           </ul>
+          <p>If clicks lag during playback with the AppImage, check that your system has <code>libGLESv2.so.2</code>. Without it, Synkopa falls back to CPU painting. On Ubuntu or Debian run <code>sudo apt install libgles2</code>, or on Fedora run <code>sudo dnf install libglvnd-gles</code>, then restart Synkopa.</p>
+          <p>If the window stays blank and the terminal shows <code>EGL_BAD_PARAMETER</code>, check that your graphics driver provides EGL. Synkopa ignores <code>__EGL_VENDOR_LIBRARY_FILENAMES</code> or <code>__EGL_VENDOR_LIBRARY_DIRS</code> for this launch if all paths in that list are missing. If an outdated driver file still exists, try starting the AppImage with <code>env -u __EGL_VENDOR_LIBRARY_FILENAMES -u __EGL_VENDOR_LIBRARY_DIRS ./Synkopa.AppImage</code> using your actual filename.</p>
         </section>
 
         <section>

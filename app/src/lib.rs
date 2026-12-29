@@ -19,6 +19,8 @@ mod community_store;
 mod crash_report;
 mod detach;
 mod drafts;
+#[cfg(target_os = "linux")]
+mod egl;
 mod fission;
 mod fx_chains;
 mod global_maps;
@@ -2890,6 +2892,8 @@ pub fn run_community_viz_qualify(out_path: Option<&str>) -> std::process::ExitCo
 }
 
 pub fn run(project_arg: Option<&str>) {
+    #[cfg(target_os = "linux")]
+    egl::restore_vendor_discovery();
     // before any plugin loads: a crash in one is named at the next start
     plugins::record_crashes();
     // plugin windows are X11: keep them above Synkopa's window under Wayland too
