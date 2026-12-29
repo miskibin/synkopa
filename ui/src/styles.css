@@ -2956,7 +2956,7 @@ button.chip { color: var(--fg); }
 .stem-modes, .stem-models { display: grid; margin: 0 18px 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
 .stem-modes { background: var(--bg1); padding: 3px; border-radius: 6px; }
 .stem-modes button, .stem-models button { background: transparent; color: var(--fg3); font: 12px var(--sans); border-radius: 5px; padding: 7px 3px; cursor: pointer; border: 1px solid transparent; }
-.stem-modes button[aria-pressed=true] { background: var(--bg3); color: var(--fg-hi); border-color: var(--line2); font-weight: 600; }
+.stem-modes button[aria-pressed=true] { background: var(--bg5); color: var(--fg-hi); border-color: var(--line2); font-weight: 600; }
 .stem-modes button:hover:not(:disabled), .stem-models button:hover:not(:disabled) { color: var(--fg-hi); border-color: var(--line3); }
 .stem-models { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .stem-models button { display: grid; gap: 3px; border-color: var(--line2); font-weight: 550; }

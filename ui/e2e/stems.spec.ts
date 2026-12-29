@@ -16,9 +16,11 @@ test('vocal dereverb is opt-in and separate from the mix selection', async ({ ap
   const dialog = app.locator('[data-stems-dialog]');
   const go = dialog.locator('[data-stems-go]');
   await expect(go).toContainText('90 MB');
+  await expect(dialog.locator('[data-model=htdemucs]')).toHaveAttribute('aria-pressed', 'true');
   await dialog.locator('[data-stem=drums]').click();
   await dialog.locator('[data-model=fission-large]').click();
   await expect(go).toContainText('4.1 GB');
+  await expect(dialog.locator('[data-model=fission-large]')).toHaveAttribute('aria-pressed', 'true');
   await dialog.locator('[data-model=fission-small]').click();
   await expect(go).toContainText('1.8 GB');
   await dialog.locator('[data-mode=dereverb]').click();

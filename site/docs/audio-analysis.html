@@ -277,18 +277,13 @@
             <li>When it is done, solo each stem and listen for bits of other instruments and watery artifacts.<span class="result">Each stem sits on a new track below the original, starting at the same beat. The original clip is muted.</span></li>
           </ol>
           <p>HTDemucs is about 90 MB. Stem Fission Small is 1.8 GB, Large is 4.1 GB and Dereverb is 3.6 GB. These optional desktop models work on x64 Windows, x64 or ARM64 Linux and Apple silicon. A recent NVIDIA GPU is recommended (4 GB VRAM for Small, 7 GB for Large or Dereverb with BF16). CPU runs use the medium setting and can be very slow. Use a short clip first.</p>
-          <figure class="annotated-shot">
-            <div class="shot-frame">
-              <a class="shot" href="images/audio-analysis-stems.webp"><img src="images/audio-analysis-stems.webp" width="690" height="615" alt="Extract stems dialog with the four available stem categories and first-download control." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 27%; --y: 23%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 73%; --y: 93%" aria-hidden="true">2</span>
-            </div>
-            <figcaption>
-              <ol>
-                <li>Tick the stems you want.</li>
-                <li>Download the model if needed, and start.</li>
-              </ol>
-            </figcaption>
+          <figure>
+            <a class="shot" href="images/audio-analysis-stems.webp"><img src="images/audio-analysis-stems.webp" width="984" height="956" alt="Extract stems with the default HTDemucs model and four selected outputs." loading="lazy"></a>
+            <figcaption>Choose a model and tick the tracks to extract.</figcaption>
+          </figure>
+          <figure>
+            <a class="shot" href="images/audio-analysis-dereverb.webp"><img src="images/audio-analysis-dereverb.webp" width="984" height="844" alt="Vocal dereverb with Dry vocal selected and Reverb turned off." loading="lazy"></a>
+            <figcaption>Choose Dry vocal alone to hear the cleaned take. Playing both tracks together restores the original room sound.</figcaption>
           </figure>
           <p>One <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes all the stems. Only the part of the clip that plays is separated, with its stretch, pitch, fades and gain; pitch-editor edits are not carried over. Clips longer than 30 minutes must be split first.</p>
           <p>Want your own song's mixer tracks as separate files instead? That is <a href="export.html#stems">exporting stems</a>, not extracting them.</p>

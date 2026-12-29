@@ -69,15 +69,15 @@ export function StemsDialog() {
               </div>
               <Show when={STEMS.models.some(m => m.id === 'dereverb')}>
                 <div class="stem-modes" role="group" aria-labelledby="stems-title">
-                  <button data-mode="split" aria-pressed={!STEMS.dereverb} disabled={!!job()} onClick={() => chooseModel(STEMS.splitModel)}>{t('d.stems.split')}</button>
-                  <button data-mode="dereverb" aria-pressed={STEMS.dereverb} disabled={!!job()} onClick={() => chooseModel('dereverb')}>{t('d.stems.dereverb')}</button>
+                  <button data-mode="split" aria-pressed={!STEMS.dereverb ? 'true' : 'false'} disabled={!!job()} onClick={() => chooseModel(STEMS.splitModel)}>{t('d.stems.split')}</button>
+                  <button data-mode="dereverb" aria-pressed={STEMS.dereverb ? 'true' : 'false'} disabled={!!job()} onClick={() => chooseModel('dereverb')}>{t('d.stems.dereverb')}</button>
                 </div>
                 <Show when={!STEMS.dereverb} fallback={
                   <div class="stem-advice">{t('d.stems.isolated')}</div>
                 }>
                   <div class="stem-models" role="group" aria-label={t('d.stems.model')}>
                     <For each={splitModels()}>{m => (
-                      <button data-model={m.id} aria-pressed={STEMS.splitModel === m.id} disabled={!!job()} onClick={() => chooseModel(m.id)}>
+                      <button data-model={m.id} aria-pressed={STEMS.splitModel === m.id ? 'true' : 'false'} disabled={!!job()} onClick={() => chooseModel(m.id)}>
                         <span>{m.id === 'htdemucs' ? 'HTDemucs' : m.name}</span>
                         <small>{m.installed ? t('d.stems.ready') : fmtBytes(m.bytes)} · {m.id === 'htdemucs' ? 'CPU' : m.id === 'fission-small' ? '4 GB VRAM' : '7 GB VRAM'}</small>
                       </button>
@@ -116,9 +116,9 @@ export function StemsDialog() {
                 </div>
               </Show>
               <Show when={!mine() && (needModel() || fission()) && currentModel()}>
-                <div class="stems-box" title={currentModel()?.licenseUrl}>
+                <div class="stems-box" title={currentModel()?.licenseNote + " · " + currentModel()?.licenseUrl}>
                   <Show when={fission()} fallback={<span>{t('d.stems.modelNeeded', { size: size() })}</span>}>
-                    <span>{currentModel()?.name} · {needModel() ? size() : t('d.stems.ready')} · MIT</span>
+                    <Show when={STEMS.dereverb}><span>{currentModel()?.name} · {needModel() ? size() : t('d.stems.ready')} · MIT</span></Show>
                     <Show when={currentModel()?.runtimeNeeded}><span>{t('d.stems.runtime')}</span></Show>
                     <span>{t('d.stems.gpu', { gb: currentModel()?.id === 'fission-small' ? 4 : 7 })}</span>
                   </Show>

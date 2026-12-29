@@ -142,7 +142,8 @@ fn setup(cancel: &AtomicBool) -> Result<(), String> {
     uv.fetch(wheel.clone(), cancel, |_, _| {})?;
     let mut zip = zip::ZipArchive::new(fs::File::open(wheel).map_err(err)?).map_err(err)?;
     let exe = if cfg!(windows) { "uv.exe" } else { "uv" };
-    let i = zip.file_names().position(|name| name.ends_with(&format!(".data/scripts/{exe}"))).ok_or_else(|| err("missing uv"))?;
+    let suffix = format!(".data/scripts/{exe}");
+    let i = zip.file_names().position(|name| name.is_ok_and(|s| s.ends_with(&suffix))).ok_or_else(|| err("missing uv"))?;
     let path = tmp.path().join(exe);
     std::io::copy(&mut zip.by_index(i).map_err(err)?, &mut fs::File::create(&path).map_err(err)?).map_err(err)?;
     #[cfg(unix)]
