@@ -15,6 +15,9 @@
 //! ([`takes`]). Every other key reaches the plugin as before. With the button on
 //! ([`set_keys_to_plugin`]) every key goes to the plugin.
 //!
+//! On X11 the host listens on the embedded client alongside the plugin. The plugin may
+//! also see a handled key. The keyboard button disables host handling for text entry.
+//!
 //! A key whose press was taken has its release taken too, wherever the button or the typing
 //! keyboard went meanwhile, and a window that loses the focus releases every key it took
 //! ([`release_window`]): no note is left hanging.
@@ -512,7 +515,7 @@ fn report(event: &KeyEvent) {
 
 /// A native key event in the window tagged `tag` (UI thread, called by backends): `true` =
 /// swallow it, Synkopa has it.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), allow(dead_code))]
 pub(crate) fn on_key(tag: u64, code: &'static str, key: &'static str, down: bool, repeat: bool, mods: Mods) -> bool {
     let verdict = ROUTER.with(|r| r.borrow_mut().on_key(tag, code, key, down, repeat, mods, typing_keyboard(), keys_to_plugin(tag)));
     match verdict {
@@ -527,7 +530,7 @@ pub(crate) fn on_key(tag: u64, code: &'static str, key: &'static str, down: bool
 }
 
 /// A plugin window lost the focus: release every key it took (UI thread, called by backends).
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), allow(dead_code))]
 pub(crate) fn release_window(tag: u64) {
     let released = ROUTER.with(|r| r.borrow_mut().release_window(tag));
     for event in &released {
@@ -537,7 +540,7 @@ pub(crate) fn release_window(tag: u64) {
 
 /// The keyboard button of the window tagged `tag` was clicked: flip it and tell the app
 /// (UI thread, called by backends). Returns the new state.
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "linux")), allow(dead_code))]
 pub(crate) fn toggle_to_plugin(tag: u64) -> bool {
     let on = !keys_to_plugin(tag);
     set_keys_to_plugin(tag, on);

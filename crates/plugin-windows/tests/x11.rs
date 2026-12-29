@@ -219,3 +219,142 @@ fn without_an_installed_loop_no_window_opens() {
     let err = Service::new().open_window(&WindowOptions::new("x", WindowSize::new(200, 100))).unwrap_err();
     assert!(matches!(err, wave_plugin_windows::WindowError::NoEventLoop), "{err:?}");
 }
+
+#[test]
+fn pin_is_relative_to_the_owner_and_unpin_restores_normal_stacking() {
+    if !display() {
+        return;
+    }
+    let _turn = one_at_a_time();
+    let lp = PollLoop::new();
+    event_loop::install(lp.clone());
+    let service = Service::new();
+    let (x, screen) = x11rb::connect(None).unwrap();
+    let owner = x.generate_id().unwrap();
+    x.create_window(0, owner, x.setup().roots[screen].root, 0, 0, 600, 400, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new())
+        .unwrap()
+        .check()
+        .unwrap();
+    service.set_owner_window(owner as isize);
+    let window = service.open_window(&WindowOptions::new("Pin", WindowSize::new(320, 200))).unwrap();
+    window.show().unwrap();
+    let frame = x.query_tree(window.native_handle() as u32).unwrap().reply().unwrap().parent;
+    let transient = || {
+        x.get_property(false, frame, AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW, 0, 1)
+            .unwrap()
+            .reply()
+            .unwrap()
+            .value32()
+            .and_then(|mut v| v.next())
+    };
+    assert_eq!(transient(), None);
+    window.set_pinned(true).unwrap();
+    assert!(until(&lp, || transient() == Some(owner)));
+    window.set_pinned(false).unwrap();
+    assert!(until(&lp, || transient().is_none()));
+    window.close().unwrap();
+    event_loop::uninstall();
+}
+
+#[test]
+fn focused_editor_plays_chords_and_releases_on_focus_loss_and_close() {
+    if !display() {
+        return;
+    }
+    let _turn = one_at_a_time();
+    let lp = PollLoop::new();
+    event_loop::install(lp.clone());
+    let service = Service::new();
+    let seen = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let events = seen.clone();
+    service.set_key_handler(Rc::new(move |k| events.borrow_mut().push((k.tag, k.code, k.down))));
+    wave_plugin_windows::set_typing_keyboard(true);
+    let window = service.open_window(&WindowOptions::new("Synth", WindowSize::new(320, 200)).tag(882)).unwrap();
+    window.show().unwrap();
+    let (x, screen) = x11rb::connect(None).unwrap();
+    let root = x.setup().roots[screen].root;
+    let child = x.generate_id().unwrap();
+    x.create_window(
+        0,
+        child,
+        window.native_handle() as u32,
+        0,
+        0,
+        320,
+        200,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        0,
+        &CreateWindowAux::new().event_mask(EventMask::KEY_PRESS | EventMask::KEY_RELEASE),
+    )
+    .unwrap();
+    x.map_window(child).unwrap().check().unwrap();
+    let focus = |id| x.set_input_focus(x11rb::protocol::xproto::InputFocus::PARENT, id, 0u32).unwrap().check().unwrap();
+    let key = |down, code| x.xtest_fake_input(if down { 2 } else { 3 }, code, 0, root, 0, 0, 0).unwrap().check().unwrap();
+    let widget = |parent| {
+        let id = x.generate_id().unwrap();
+        let mask = EventMask::KEY_PRESS | EventMask::KEY_RELEASE;
+        x.create_window(0, id, parent, 0, 0, 40, 40, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new().event_mask(mask)).unwrap();
+        x.map_window(id).unwrap().check().unwrap();
+        id
+    };
+    // This widget exists before the client is adopted. A second one appears later.
+    let nested = widget(child);
+    focus(child);
+    assert!(until(&lp, || window.has_child_window().unwrap()));
+    lp.run_once(Duration::from_millis(20));
+    key(true, 52); // Z
+    focus(nested);
+    key(true, 53); // X
+    assert!(until(&lp, || seen.borrow().len() == 2));
+    let late = widget(nested);
+    let watching = || {
+        let mask = x.get_window_attributes(late).unwrap().reply().unwrap().all_event_masks;
+        mask.contains(EventMask::SUBSTRUCTURE_NOTIFY)
+    };
+    assert!(until(&lp, watching));
+    focus(late);
+    key(false, 52);
+    assert!(until(&lp, || seen.borrow().len() == 3), "release in the nested widget reaches the host");
+    focus(root);
+    assert!(until(&lp, || seen.borrow().len() == 4));
+    assert_eq!(*seen.borrow(), [(882, "KeyZ", true), (882, "KeyX", true), (882, "KeyZ", false), (882, "KeyX", false)]);
+    // Return with X still physically held. A repeat must not start another note.
+    focus(child);
+    let repeat = x11rb::protocol::xproto::KeyPressEvent {
+        response_type: x11rb::protocol::xproto::KEY_PRESS_EVENT,
+        detail: 53,
+        root,
+        event: child,
+        same_screen: true,
+        ..Default::default()
+    };
+    x.send_event(false, child, EventMask::KEY_PRESS, repeat).unwrap().check().unwrap();
+    key(false, 53);
+    for _ in 0..5 {
+        lp.run_once(Duration::from_millis(5));
+    }
+    assert_eq!(seen.borrow().len(), 4);
+    // A detached subtree is no longer part of the editor.
+    x.reparent_window(nested, root, 0, 0).unwrap().check().unwrap();
+    assert!(until(&lp, || !watching()));
+    focus(late);
+    key(true, 52);
+    key(false, 52);
+    wave_plugin_windows::set_keys_to_plugin(882, true);
+    focus(child);
+    key(true, 52);
+    key(false, 52);
+    for _ in 0..5 {
+        lp.run_once(Duration::from_millis(5));
+    }
+    assert_eq!(seen.borrow().len(), 4);
+    wave_plugin_windows::set_keys_to_plugin(882, false);
+    key(true, 52);
+    assert!(until(&lp, || seen.borrow().len() == 5));
+    window.close().unwrap();
+    assert_eq!(seen.borrow()[5..], [(882, "KeyZ", false)]);
+    key(false, 52);
+    wave_plugin_windows::set_typing_keyboard(false);
+    event_loop::uninstall();
+}

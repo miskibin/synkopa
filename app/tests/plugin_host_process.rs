@@ -242,6 +242,7 @@ fn the_plugins_own_window_opens_in_its_process_and_reports_back() {
     };
     until("the window is on the screen", &|| frames().iter().any(|f| f.1 == host.pid() && f.2));
     let frame = frames().into_iter().find(|f| f.1 == host.pid()).unwrap().0;
+    assert_eq!(host.ui(json!({ "op": "editorFrames" }), t).unwrap(), json!([frame]));
     let g = x.get_geometry(frame).unwrap().reply().unwrap();
     assert!(g.height > wave_plugin_windows::header::HEIGHT as u16, "the plugin's area is below Synkopa's header");
     // the plugin's interface is embedded in it (a window of the plugin's, under Synkopa's)
@@ -278,6 +279,7 @@ fn the_plugins_own_window_opens_in_its_process_and_reports_back() {
     host.ui(json!({ "op": "close", "tag": tag }), t).unwrap();
     assert_eq!(host.ui(json!({ "op": "isOpen" }), t).unwrap(), false);
     until("closed", &|| !frames().iter().any(|f| f.1 == host.pid() && f.2));
+    assert_eq!(host.ui(json!({ "op": "editorFrames" }), t).unwrap(), json!([]));
     host.ui(open, Duration::from_secs(30)).unwrap();
     until("open again", &|| frames().iter().any(|f| f.1 == host.pid() && f.2));
     // SAFETY: a plain signal to the child this test started

@@ -30,7 +30,7 @@
 //! the keyboard focus when the window gets it, so text fields in plugin UIs can be typed in.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::fd::AsRawFd;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -42,9 +42,10 @@ use x11rb::connection::{Connection, RequestConnection};
 use x11rb::properties::WmSizeHints;
 use x11rb::protocol::xproto::{
     AtomEnum, ClientMessageEvent, ConfigureNotifyEvent, ConfigureWindowAux, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask,
-    ImageFormat, ImageOrder, InputFocus, KeyButMask, PropMode, StackMode, Window as XWindow, WindowClass, CONFIGURE_NOTIFY_EVENT,
+    ImageFormat, ImageOrder, InputFocus, KeyButMask, NotifyDetail, NotifyMode, PropMode, StackMode, Window as XWindow, WindowClass,
+    CONFIGURE_NOTIFY_EVENT,
 };
-use x11rb::protocol::Event;
+use x11rb::protocol::{xkb, Event};
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 use x11rb::CURRENT_TIME;
@@ -103,6 +104,7 @@ const XEMBED_MAPPED: u32 = 1;
 
 struct Win {
     frame: XWindow,
+    owner: XWindow,
     header: XWindow,
     embed: XWindow,
     /// Left, right, bottom resize strips (resizable plugins only).
@@ -113,6 +115,7 @@ struct Win {
     border: Cell<u32>,
     /// The plugin's own window inside `embed`, once it appeared.
     client: Cell<XWindow>,
+    key_windows: RefCell<HashSet<XWindow>>,
 }
 
 struct Conn {
@@ -121,6 +124,8 @@ struct Conn {
     depth: u8,
     atoms: Atoms,
     dpi: Cell<u32>,
+    // X11 keycodes 8..=255, in KeymapNotify order.
+    pressed: Cell<[u8; 31]>,
     /// `PutImage` of 32-bit little-endian pixels is right for this server.
     image_ok: bool,
     gc: u32,
@@ -206,6 +211,13 @@ fn connection() -> Result<Rc<Conn>, WindowError> {
     let image_ok = setup.image_byte_order == ImageOrder::LSB_FIRST
         && depth >= 24
         && setup.pixmap_formats.iter().any(|f| f.depth == depth && f.bits_per_pixel == 32);
+    // With detectable repeat, a held note is repeated presses followed by one real release.
+    // This setting is local to our connection, leaving the plugin's own text input alone.
+    if xkb::use_extension(&conn, 1, 0).ok().and_then(|r| r.reply().ok()).is_some_and(|r| r.supported) {
+        let repeat = xkb::PerClientFlag::DETECTABLE_AUTO_REPEAT;
+        let none = xkb::BoolCtrl::default();
+        let _ = xkb::per_client_flags(&conn, xkb::ID::USE_CORE_KBD.into(), repeat, repeat, none, none, none);
+    }
     let atoms = Atoms::new(&conn).map_err(|e| err("InternAtom", e))?.reply().map_err(|e| err("InternAtom", e))?;
     let gc = conn.generate_id().map_err(|e| err("generate_id", e))?;
     conn.create_gc(gc, root, &CreateGCAux::new()).map_err(|e| err("CreateGC", e))?;
@@ -219,6 +231,7 @@ fn connection() -> Result<Rc<Conn>, WindowError> {
         depth,
         atoms,
         dpi: Cell::new(dpi),
+        pressed: Cell::new([0; 31]),
         image_ok,
         gc,
         windows: RefCell::new(HashMap::new()),
@@ -351,7 +364,9 @@ fn make_window(
         WindowClass::INPUT_OUTPUT,
         x11rb::COPY_FROM_PARENT,
         // no pointer events here: see the module docs
-        &CreateWindowAux::new().background_pixel(FRAME_BG).event_mask(EventMask::STRUCTURE_NOTIFY | EventMask::FOCUS_CHANGE),
+        &CreateWindowAux::new().background_pixel(FRAME_BG).event_mask(
+            EventMask::STRUCTURE_NOTIFY | EventMask::FOCUS_CHANGE | EventMask::KEYMAP_STATE | EventMask::KEY_PRESS | EventMask::KEY_RELEASE,
+        ),
     )
     .map_err(|e| err("CreateWindow", e))?;
     x.create_window(
@@ -430,13 +445,10 @@ fn make_window(
             return Err(error);
         }
     }
-    if owner > 0 {
-        // above the app window and minimised with it (an X11 session's GTK window only)
-        let _ = x.change_property32(PropMode::REPLACE, frame, a.WM_TRANSIENT_FOR, AtomEnum::WINDOW, &[owner as u32]);
-    }
     x.map_subwindows(frame).map_err(|e| err("MapWindow", e))?;
     let w = Rc::new(Win {
         frame,
+        owner: XWindow::try_from(owner).unwrap_or_default(),
         header,
         embed,
         borders,
@@ -444,6 +456,7 @@ fn make_window(
         size: Cell::new((fw, fh)),
         border: Cell::new(border),
         client: Cell::new(x11rb::NONE),
+        key_windows: RefCell::default(),
     });
     w.state.embed.set(embed as isize);
     set_size_hints(c, &w, Some(size));
@@ -492,7 +505,8 @@ pub(crate) fn owns_window(frame: isize, embed: isize) -> bool {
 pub(crate) fn destroy_window(frame: isize) {
     let Some(c) = CONN.with(|c| c.borrow().clone()) else { return };
     let removed = c.windows.borrow_mut().remove(&(frame as XWindow));
-    if removed.is_some() {
+    if let Some(w) = removed {
+        crate::keys::release_window(w.state.tag);
         let _ = c.conn.destroy_window(frame as XWindow);
         let _ = c.conn.flush();
     }
@@ -516,6 +530,7 @@ pub(crate) fn show_window(frame: isize, request_activation: bool) {
 /// Hide the window (unmapped; it stays open, its plugin keeps running).
 pub(crate) fn hide_window(frame: isize) {
     with_win(frame, |c, w| {
+        crate::keys::release_window(w.state.tag);
         let _ = c.conn.unmap_window(w.frame);
         let _ = c.conn.flush();
     });
@@ -553,30 +568,29 @@ pub(crate) fn refresh_header(frame: isize, f: &dyn Fn(&WindowState)) {
     });
 }
 
-/// Pin (`pinned`) or unpin the window on top of the app's: the window manager's "above"
-/// state, changed the EWMH way (a client message to the root; a window manager that
-/// refuses it simply leaves the stacking as it was). The header's pin follows.
+/// Keep the editor above its owner only while pinned. _NET_WM_STATE_ABOVE would also
+/// cover unrelated desktop applications. Native Wayland owners have no XID to relate to.
 pub(crate) fn set_always_on_top(frame: isize, pinned: bool) {
     with_win(frame, |c, w| {
         w.state.set_pinned_state(pinned);
-        send_above(c, w.frame, pinned);
-        paint(c, w);
+        apply_pin(c, w);
     });
 }
 
-/// The click's half: apply what the header's pin now says.
-fn apply_pin(c: &Rc<Conn>, w: &Rc<Win>) {
-    let pinned = w.state.pinned();
-    send_above(c, w.frame, pinned);
+fn apply_pin(c: &Conn, w: &Win) {
+    if w.owner != x11rb::NONE {
+        if w.state.pinned() {
+            let _ = c.conn.change_property32(PropMode::REPLACE, w.frame, c.atoms.WM_TRANSIENT_FOR, AtomEnum::WINDOW, &[w.owner]);
+        } else {
+            let _ = c.conn.delete_property(w.frame, c.atoms.WM_TRANSIENT_FOR);
+        }
+    } else {
+        // With no X11 owner, retain the explicit pin as the user's opt-in to global stacking.
+        let action = u32::from(w.state.pinned());
+        let msg = ClientMessageEvent::new(32, w.frame, c.atoms._NET_WM_STATE, [action, c.atoms._NET_WM_STATE_ABOVE, 0, 0, 0]);
+        let _ = c.conn.send_event(false, c.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, msg);
+    }
     paint(c, w);
-}
-
-/// Ask the window manager to keep (`set`) or stop keeping the frame above other windows
-/// (`_NET_WM_STATE`, source: application, `_NET_WM_STATE_ABOVE`).
-fn send_above(c: &Conn, frame: XWindow, set: bool) {
-    let action = u32::from(set); // 0 = remove, 1 = add
-    let msg = ClientMessageEvent::new(32, frame, c.atoms._NET_WM_STATE, [action, c.atoms._NET_WM_STATE_ABOVE, 0, 0, 0]);
-    let _ = c.conn.send_event(false, c.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, msg);
     let _ = c.conn.flush();
 }
 
@@ -731,16 +745,71 @@ fn send_xembed(c: &Conn, to: XWindow, message: u32, detail: u32, data1: u32) {
     let _ = c.conn.send_event(false, to, EventMask::NO_EVENT, msg);
 }
 
+// A focused widget that selects key events stops their propagation. Watch the
+// embedded subtree on our connection, without grabbing keys or pointer events.
+// Subscribe before querying so children created during the walk are seen too.
+fn watch_keys(c: &Conn, w: &Win, start: XWindow) {
+    use x11rb::protocol::xproto::ChangeWindowAttributesAux;
+    let mut pending = vec![start];
+    let mut queries = Vec::new();
+    let mut watched = w.key_windows.borrow_mut();
+    // Send sibling queries together to avoid a round trip per widget.
+    while !pending.is_empty() {
+        for id in pending.drain(..) {
+            if !watched.insert(id) {
+                continue;
+            }
+            let mut mask = EventMask::KEY_PRESS | EventMask::KEY_RELEASE | EventMask::SUBSTRUCTURE_NOTIFY;
+            if id == w.client.get() {
+                mask |= EventMask::PROPERTY_CHANGE;
+            }
+            let _ = c.conn.change_window_attributes(id, &ChangeWindowAttributesAux::new().event_mask(mask));
+            queries.push((id, c.conn.query_tree(id)));
+        }
+        for (id, query) in queries.drain(..) {
+            if let Some(tree) = query.ok().and_then(|r| r.reply().ok()) {
+                pending.extend(tree.children);
+            } else {
+                watched.remove(&id);
+            }
+        }
+    }
+}
+
+// Reparenting can move a whole subtree out of the editor. Stop listening to
+// detached windows even if the plugin keeps them alive in another top level.
+fn refresh_keys(c: &Conn, w: &Win) {
+    let old = w.key_windows.take();
+    if w.state.activate && w.client.get() != x11rb::NONE {
+        watch_keys(c, w, w.client.get());
+    }
+    let clear = x11rb::protocol::xproto::ChangeWindowAttributesAux::new().event_mask(EventMask::NO_EVENT);
+    for id in old.difference(&w.key_windows.borrow()) {
+        let _ = c.conn.change_window_attributes(*id, &clear);
+    }
+}
+
+fn child_added(c: &Conn, parent: XWindow, child: XWindow) {
+    let Some(w) = frame_of(c, parent) else { return };
+    if w.embed == parent {
+        adopt(c, &w, child);
+    } else if w.key_windows.borrow().contains(&parent) {
+        watch_keys(c, &w, child);
+    }
+}
+
 /// A window appeared in (or was reparented into) the embed child: the plugin's.
 fn adopt(c: &Conn, w: &Win, client: XWindow) {
     if w.client.get() == client {
         return;
     }
     w.client.set(client);
-    let _ = c.conn.change_window_attributes(
-        client,
-        &x11rb::protocol::xproto::ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE),
-    );
+    if w.state.activate {
+        refresh_keys(c, w);
+    } else {
+        let attrs = x11rb::protocol::xproto::ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+        let _ = c.conn.change_window_attributes(client, &attrs);
+    }
     send_xembed(c, client, XEMBED_EMBEDDED_NOTIFY, 0, w.embed);
     map_if_wanted(c, client);
     // the plugin watches its parent from now on: give it the parent's place
@@ -818,8 +887,32 @@ fn mods_of(state: KeyButMask) -> crate::Mods {
 fn frame_of(c: &Conn, window: XWindow) -> Option<Rc<Win>> {
     let ws = c.windows.borrow();
     ws.get(&window).cloned().or_else(|| {
-        ws.values().find(|w| w.header == window || w.embed == window || w.borders.contains(&window) || w.client.get() == window).cloned()
+        ws.values()
+            .find(|w| {
+                w.header == window
+                    || w.embed == window
+                    || w.borders.contains(&window)
+                    || w.client.get() == window
+                    || w.key_windows.borrow().contains(&window)
+            })
+            .cloned()
     })
+}
+
+/// Xorg and XWayland use evdev keycodes plus 8. The non-extended typing rows
+/// match set-1 scan codes; the navigation block has separate evdev codes.
+fn key_name(detail: u8) -> Option<(&'static str, &'static str)> {
+    let scan = detail.checked_sub(8)?;
+    let extended = match scan {
+        102 => 0x47,
+        104 => 0x49,
+        107 => 0x4f,
+        109 => 0x51,
+        110 => 0x52,
+        111 => 0x53,
+        _ => return crate::keys::code_for_scancode(u32::from(scan), false),
+    };
+    crate::keys::code_for_scancode(extended, true)
 }
 
 fn dispatch(c: &Rc<Conn>, event: Event) {
@@ -923,7 +1016,30 @@ fn dispatch(c: &Rc<Conn>, event: Event) {
                 set_header(c, &w, None, pressed);
             }
         }
-        Event::FocusIn(e) => {
+        // Focus loss releases Synkopa's notes. A key still physically held must not
+        // start a second note on repeat. Resync on FocusIn for releases made elsewhere.
+        Event::KeymapNotify(e) => c.pressed.set(e.keys),
+        Event::KeyPress(e) | Event::KeyRelease(e) => {
+            if let Some(w) = frame_of(c, e.event).filter(|w| w.state.activate) {
+                if let Some((code, key)) = key_name(e.detail) {
+                    let down = matches!(event, Event::KeyPress(_));
+                    let mut pressed = c.pressed.get();
+                    let byte = &mut pressed[usize::from(e.detail / 8) - 1];
+                    let bit = 1 << (e.detail % 8);
+                    let repeat = *byte & bit != 0;
+                    if down {
+                        *byte |= bit;
+                    } else {
+                        *byte &= !bit;
+                    }
+                    c.pressed.set(pressed);
+                    crate::keys::on_key(w.state.tag, code, key, down, repeat, mods_of(e.state));
+                }
+            }
+        }
+        Event::FocusIn(e)
+            if e.detail != NotifyDetail::INFERIOR && e.detail != NotifyDetail::VIRTUAL && e.detail != NotifyDetail::NONLINEAR_VIRTUAL =>
+        {
             if let Some(w) = win(c, e.event as isize).filter(|w| w.state.activate) {
                 let client = w.client.get();
                 if client != x11rb::NONE {
@@ -934,8 +1050,10 @@ fn dispatch(c: &Rc<Conn>, event: Event) {
                 }
             }
         }
-        Event::FocusOut(e) => {
+        // Moving focus from the frame to its own XEmbed client stays in this editor.
+        Event::FocusOut(e) if e.detail != NotifyDetail::INFERIOR && e.mode != NotifyMode::GRAB => {
             if let Some(w) = win(c, e.event as isize).filter(|w| w.state.activate) {
+                crate::keys::release_window(w.state.tag);
                 let client = w.client.get();
                 if client != x11rb::NONE {
                     send_xembed(c, client, XEMBED_FOCUS_OUT, 0, 0);
@@ -943,22 +1061,30 @@ fn dispatch(c: &Rc<Conn>, event: Event) {
                 }
             }
         }
-        Event::CreateNotify(e) => {
-            if let Some(w) = frame_of(c, e.parent).filter(|w| w.embed == e.parent) {
-                adopt(c, &w, e.window);
-            }
-        }
-        Event::ReparentNotify(e) => {
-            if let Some(w) = frame_of(c, e.parent).filter(|w| w.embed == e.parent) {
-                adopt(c, &w, e.window);
-            } else if let Some(w) = win(c, e.window as isize) {
+        // Only the server can report changes to the tree we subscribe to.
+        Event::CreateNotify(e) if e.response_type & 0x80 == 0 => child_added(c, e.parent, e.window),
+        Event::ReparentNotify(e) if e.response_type & 0x80 == 0 => {
+            if let Some(w) = win(c, e.window as isize) {
                 // the window manager framed (or unframed) the frame
                 announce_position(c, &w);
+            } else if e.event == e.parent {
+                child_added(c, e.parent, e.window);
+            } else if let Some(w) = frame_of(c, e.event) {
+                // The old parent receives its own notification.
+                if w.client.get() == e.window {
+                    crate::keys::release_window(w.state.tag);
+                    w.client.set(x11rb::NONE);
+                }
+                refresh_keys(c, &w);
             }
         }
-        Event::DestroyNotify(e) => {
-            if let Some(w) = frame_of(c, e.window).filter(|w| w.client.get() == e.window) {
-                w.client.set(x11rb::NONE);
+        Event::DestroyNotify(e) if e.response_type & 0x80 == 0 => {
+            if let Some(w) = frame_of(c, e.window) {
+                w.key_windows.borrow_mut().remove(&e.window);
+                if w.client.get() == e.window {
+                    crate::keys::release_window(w.state.tag);
+                    w.client.set(x11rb::NONE);
+                }
             }
         }
         Event::PropertyNotify(e) if e.window == c.root && e.atom == a.RESOURCE_MANAGER => {

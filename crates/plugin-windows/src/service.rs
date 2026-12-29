@@ -597,6 +597,12 @@ impl Service {
         self.registry.lock().iter().any(|(known, _)| *known == id)
     }
 
+    /// The editor frames owned by this service, for the Linux bug report screenshot.
+    #[cfg(target_os = "linux")]
+    pub fn editor_frames(&self) -> Vec<u32> {
+        self.registry.lock().iter().map(|(_, frame)| *frame as u32).collect()
+    }
+
     /// How many windows are open.
     pub fn open_count(&self) -> usize {
         self.registry.lock().len()
