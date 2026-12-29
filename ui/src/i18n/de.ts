@@ -1,7 +1,11 @@
 import type { en } from './en';
 
 export const de: Record<keyof typeof en, string> = {
-  'b.tr.info': 'Höre das Ende der Auswahl an. Anwenden rendert die Clips auf eine neue Spur und schaltet die Originale stumm.',
+  'b.var.from': 'Motiv',
+  'b.var.to': 'Spielen auf',
+  'b.var.context': 'Weitere Harmonien berücksichtigt.',
+  'b.var.info': 'Anwenden erstellt ein bearbeitbares Pattern auf einer neuen Spur.',
+  'b.tr.info': 'Die Vorschau enthält den Wiedereinstieg. Anwenden erzeugt eine Audiospur und schaltet die Originale stumm.',
   'b.tr.invalid': 'Wähle nicht stummgeschaltete Clips mit einer Spanne von einem Schlag bis zwei Minuten.',
   "d.web.title": "Browser-Demo (frühe Vorschau)",
   "d.web.website": "Synkopa-Website",

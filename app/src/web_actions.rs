@@ -84,6 +84,7 @@ pub(super) fn control(ss: &Session, cmd: &str, a: &Value) -> Option<R<Reply>> {
         }
         // --- bounces that stay in the song
         "clip_sample" => bounce(ss, || actions::clip_sample(host, u(a, "clipId")?)),
+        "smart_variation" => bounce(ss, || actions::smart_variation(host, &a["args"], &ss.cancel)),
         "smart_transition" => bounce(ss, || actions::smart_transition(host, &a["args"], &ss.cancel)),
         "export_in_place" => bounce(ss, || {
             let ids: Vec<u64> = serde_json::from_value(a.get("clipIds").cloned().unwrap_or(json!([]))).map_err(es)?;

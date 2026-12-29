@@ -558,3 +558,10 @@ fn smart_transition_dispatches_the_whole_selection() {
     assert_eq!(cmd, "smart_transition");
     assert_eq!(a, json!({"clipIds":[8,9],"kind":"reverseReverb","amount":0.7,"beats":4.0}));
 }
+
+#[test]
+fn smart_variation_sends_the_source_and_destination_independently() {
+    let (cmd, a) = sent_for(&["variation", "--clip", "4", "--source-channel", "7", "--target", "8", "--kind", "shadow", "--plan"]);
+    assert_eq!(cmd, "smart_variation");
+    assert_eq!(a, json!({"clipId":4,"kind":"shadow","octave":-1,"sourceChannel":7,"target":8,"plan":true}));
+}

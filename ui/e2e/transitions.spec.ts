@@ -16,6 +16,8 @@ for (const kind of ['pattern', 'audio']) {
     await open();
     const dlg = app.getByRole('dialog', { name: 'Smart Transitions' });
     await dlg.getByRole('button', { name: 'Drum Fill' }).click();
+    await dlg.getByRole('button', { name: 'Snare Roll' }).click();
+    await expect(dlg.getByRole('button', { name: 'Snare Roll' })).toHaveAttribute('aria-pressed', 'true');
     await dlg.getByRole('button', { name: '1', exact: true }).click();
     await dlg.getByRole('button', { name: 'Preview' }).click();
     await expect(dlg.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();

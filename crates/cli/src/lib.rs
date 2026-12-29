@@ -108,7 +108,9 @@ EDIT  (all edits are one undo step each; --if-revision N refuses to act if the p
                                            sample on a new track below, routed to a free mixer insert
   sampler-from-clip --clip ID [--index N] a sampler channel playing exactly what the audio clip plays (its part,
                                            pitch and stretch; a stretched clip's part is rendered to a new file)
-  transition --clip ID[,ID...] --kind tapeStop|stutter|reverseReverb|filterSweep|drumFill
+  variation --clip ID --kind answer|shadow|arpeggio [--source-channel ID] [--target ID]
+                                  [--octave -1|0|1] [--plan] add a MIDI pattern or just inspect its notes
+  transition --clip ID[,ID...] --kind tapeStop|stutter|reverseReverb|filterSweep|drumFill|snareRoll|pickup
                                   [--beats 1|2|4|8] [--amount 0.01..1] print a clip ending
   export-in-place --clip ID[,ID...]        render clips (with their mixer effects) to one audio clip on a new
                                            track below them; the originals are muted (one undo step)
@@ -1199,6 +1201,22 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 .map(|x| x.trim().parse::<u64>().map_err(|_| u(format!("--clip takes clip ids separated by commas, got {x}"))))
                 .collect::<Result<Vec<_>, _>>()?;
             send(cx, a, "make_unique", json!({ "clipIds": ids }))
+        }
+        "variation" => {
+            let id = |k: &str| a.get(k).map(|v| v.parse::<u64>().map_err(|_| u(format!("invalid --{k}")))).transpose();
+            let clip = id("clip")?.ok_or_else(|| u("missing --clip".into()))?;
+            let kind = a.get("kind").ok_or_else(|| u("missing --kind".into()))?;
+            let octave = a
+                .get("octave")
+                .unwrap_or(if kind == "shadow" { "-1" } else { "0" })
+                .parse::<i32>()
+                .map_err(|_| u("invalid --octave".into()))?;
+            send(
+                cx,
+                a,
+                "smart_variation",
+                json!({"clipId":clip,"kind":kind,"octave":octave,"sourceChannel":id("source-channel")?,"target":id("target")?,"plan":a.has("plan")}),
+            )
         }
         "transition" => {
             let ids = a

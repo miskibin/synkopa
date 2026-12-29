@@ -12,7 +12,6 @@ struct InPlaceRender {
     sample_rate: u32,
     split: bool,
     to: f64,
-    preview_start: f64,
 }
 
 impl Engine {
@@ -1266,9 +1265,67 @@ impl Engine {
         if self.revision() != rendered.at_rev {
             return Err(EngineError::Msg("The project changed. Preview again.".into()));
         }
-        let audio = Audio::from_stereo(rendered.data, rendered.sample_rate, 2);
-        let seconds = audio.seconds() - rendered.preview_start;
-        self.preview_audio(Arc::new(audio), rendered.preview_start, 1.)?;
+        // Recreate what Apply leaves live: the rest of the arrangement, plus
+        // the printed selection. Include the return without baking it into the file.
+        let p = self.project();
+        let tempo = p.tempo_map();
+        let from = (rendered.to - settings.beats - 2.).max(rendered.from);
+        let selected: HashSet<_> = ids.iter().copied().collect();
+        let end = (rendered.to + 2.).min(TOTAL_BEATS);
+        let mut to = rendered.to;
+        let mut backing = false;
+        for clip in &p.clips {
+            if clip.muted
+                || selected.contains(&clip.id)
+                || clip.kind == ClipKind::Auto
+                || clip.start >= end
+                || clip.start + clip.len <= from
+            {
+                continue;
+            }
+            backing = true;
+            to = to.max((clip.start + clip.len).min(end));
+        }
+        let offset = ((tempo.seconds_at(from) - tempo.seconds_at(rendered.from)) * f64::from(rendered.sample_rate)).round() as usize;
+        let mut data = rendered.data[(offset * 2).min(rendered.data.len())..].to_vec();
+        if backing {
+            let (rest, _) = self.render_scoped(
+                &|mut p| {
+                    for clip in &mut p.clips {
+                        clip.muted |= selected.contains(&clip.id);
+                    }
+                    if let Some(master) = p.inserts.iter_mut().find(|m| m.id == 0) {
+                        master.fx.clear();
+                        master.vol = VOL_UNITY;
+                        master.pan = 0.;
+                        master.width = 1.;
+                        master.muted = false;
+                    }
+                    p
+                },
+                from,
+                to,
+                RenderTail::Seconds(0.),
+                rendered.sample_rate,
+                cancel,
+                &mut |_| {},
+                None,
+                None,
+            )?;
+            data.resize(data.len().max(rest.len()), 0.);
+            for (dst, s) in data.iter_mut().zip(rest) {
+                *dst += s;
+            }
+        }
+        if cancel.load(Relaxed) {
+            return Err(EngineError::Cancelled);
+        }
+        if self.revision() != rendered.at_rev {
+            return Err(EngineError::Msg("Project changed. Reopen Smart Transitions.".into()));
+        }
+        let audio = Audio::from_stereo(data, rendered.sample_rate, 2);
+        let seconds = audio.seconds();
+        self.preview_audio(Arc::new(audio), 0., 1.)?;
         Ok(TransitionResult::Preview { seconds })
     }
 
@@ -1372,11 +1429,9 @@ impl Engine {
         };
         let tail = if transition.is_some() { RenderTail::Seconds(0.) } else { RenderTail::Decay { max: IN_PLACE_MAX_TAIL_S } };
         let mut data = self.render_scoped(&scope, from, to, tail, sample_rate, cancel, progress, None, None)?.0;
-        let mut preview_start = 0.;
         let len = if let Some(t) = transition {
             let start = (to - t.beats).max(from);
             let frame = ((tempo.seconds_at(start) - tempo.seconds_at(from)) * f64::from(sample_rate)).round() as usize;
-            preview_start = tempo.seconds_at((start - 2.).max(from)) - tempo.seconds_at(from);
             if t.mode != TransitionMode::Original {
                 let offset = (frame * 2).min(data.len());
                 t.process(&mut data[offset..], sample_rate, &tempo, start)?;
@@ -1385,7 +1440,7 @@ impl Engine {
         } else {
             (tempo.beat_at(tempo.seconds_at(from) + (data.len() / 2) as f64 / f64::from(sample_rate)) - from).max(to - from)
         };
-        Ok(InPlaceRender { picked, from, to, len, data, sample_rate, at_rev, split: range.is_some(), preview_start })
+        Ok(InPlaceRender { picked, from, to, len, data, sample_rate, at_rev, split: range.is_some() })
     }
 
     fn place_render(&self, render: InPlaceRender, freeze: Option<(Id, bool)>, effect: Option<&str>) -> Result<InPlace, EngineError> {

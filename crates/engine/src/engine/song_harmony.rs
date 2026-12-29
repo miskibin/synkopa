@@ -26,8 +26,30 @@ impl Engine {
     /// the clear pitch classes of every audible audio clip's frames. Analysis of a long audio
     /// source the first time takes a moment (call off the UI thread).
     pub fn song_melody(&self, from: f64, to: f64) -> Vec<MelodyNote> {
-        let p = self.project();
-        let mut out = Vec::new();
+        self.song_parts(&self.project(), from, to, None).1
+    }
+
+    /// Keep a focused motif separate from its accompaniment. A missing focus
+    /// preserves Auto chords' original exclusion of generated chord channels.
+    pub(super) fn song_parts(
+        &self,
+        p: &Project,
+        from: f64,
+        to: f64,
+        focus: Option<(Id, Option<Id>)>,
+    ) -> (Vec<MelodyNote>, Vec<MelodyNote>) {
+        let mut lead = Vec::new();
+        let mut backing = Vec::new();
+        let mut add = |clip: Id, channel: Option<Id>, n: MelodyNote| {
+            if n.len <= 1e-9 || n.start < 0. {
+                return;
+            }
+            if focus.is_some_and(|(id, ch)| clip == id && (ch.is_none() || ch == channel)) {
+                lead.push(n);
+            } else {
+                backing.push(n);
+            }
+        };
         let any_track_solo = p.tracks.iter().any(|t| t.solo);
         let any_chan_solo = p.channel_solo_active();
         let audible = |c: &Clip| !c.muted && p.tracks.get(c.track as usize).is_some_and(|t| p.track_audible_with(t, any_track_solo));
@@ -51,14 +73,19 @@ impl Engine {
                                 continue;
                             }
                             let Some(ch) = p.channels.iter().find(|x| x.id == n.ch) else { continue };
-                            if ch.mute || (any_chan_solo && !ch.solo) || ch.harmony_of.is_some() || n.slide || n.v <= 0.0 {
+                            if ch.mute
+                                || (any_chan_solo && !ch.solo)
+                                || (focus.is_none() && ch.harmony_of.is_some())
+                                || n.slide
+                                || n.v <= 0.0
+                            {
                                 continue;
                             }
-                            let Some(key) = crate::project_key::sounding_key(&p, ch, n.p.unwrap_or(ch.root)) else { continue };
+                            let Some(key) = crate::project_key::sounding_key(p, ch, n.p.unwrap_or(ch.root)) else { continue };
                             let start = c.start + at - c.offset.max(0.0) - from;
                             // playback cuts a note at its clip's end
                             let len = (onset + held - at).min(to.min(c.start + c.len) - from - start);
-                            out.push(MelodyNote { start, len, key, vel: f64::from(n.v).max(0.05) });
+                            add(c.id, Some(n.ch), MelodyNote { start, len, key, vel: f64::from(n.v).max(0.05) });
                         }
                         k += 1.0;
                     }
@@ -91,20 +118,23 @@ impl Engine {
                         }
                         for k in clear {
                             let pc = (k as i32 + semis).rem_euclid(12) as u8;
-                            out.push(MelodyNote {
-                                start: at - from,
-                                len: frame.min(clip_end - at),
-                                key: AUDIO_OCTAVE + pc,
-                                vel: f64::from(f[k]),
-                            });
+                            add(
+                                c.id,
+                                None,
+                                MelodyNote {
+                                    start: at - from,
+                                    len: frame.min(clip_end - at),
+                                    key: AUDIO_OCTAVE + pc,
+                                    vel: f64::from(f[k]),
+                                },
+                            );
                         }
                     }
                 }
                 _ => {}
             }
         }
-        out.retain(|n| n.len > 1e-9 && n.start >= 0.0);
-        out
+        (lead, backing)
     }
 
     /// Chord progression alternatives for the Playlist between song beats `from..to` (`from` a

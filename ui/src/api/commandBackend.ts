@@ -123,6 +123,7 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     trimClip: clipId => invoke('trim_clip', { clipId }),
     makeUnique: clipIds => invoke('make_unique', { clipIds }),
     clipSample: clipId => invoke('clip_sample', { clipId }),
+    smartVariation: args => invoke('smart_variation', { args }),
     smartTransition: args => invoke('smart_transition', { args }),
     exportInPlace: (clipIds, range) => invoke('export_in_place', { clipIds, range: range ?? null }),
     consolidateTrack: (track, fromSongStart) => invoke('consolidate_track', { track, fromSongStart }),

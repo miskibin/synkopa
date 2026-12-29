@@ -1,3 +1,4 @@
+import { VariationDialog } from './VariationDialog';
 import { TransitionDialog } from './TransitionDialog';
 import { stripLabel } from '../lib/mixer';
 import { editMark } from '../ui/editMotion';
@@ -191,6 +192,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
   let mkCv: HTMLCanvasElement | undefined, mkRow: HTMLDivElement | undefined;
   /** The tempo lane's canvas and its head cell's live BPM readout (updated from the draw loop). */
   let tpCv: HTMLCanvasElement | undefined, tpNowEl: HTMLElement | undefined;
+  const [variation, setVariation] = createSignal<Clip | null>(null);
   const [transition, setTransition] = createSignal<Clip[] | null>(null);
   /** The tempo point under the pointer (brighter); the strip's value axis, frozen while a drag moves so the curve does not rescale under the pointer. */
   const [tpHover, setTpHover] = createSignal<number | null>(null);
@@ -1898,6 +1900,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     const selectSource: MenuItem = { t: 'item', label: tl('a.pl.selAllSource'), act: all };
     // Auto chords: chords under what plays in the loop region (or this clip's bars), audio loops included
     const autoChords: MenuItem = { t: 'item', label: tl('b.pl.autoChordsMenu'), title: tl('b.pl.autoChordsTip'), act: () => setAutoChords({ kind: 'song', ...autoChordsRange(S.project, c) }) };
+    const variations: MenuItem = { t: 'item', label: 'Smart Variations…', disabled: S.transport.rec && (U.playing || U.patPlaying), act: () => setVariation(c) };
     const transitions: MenuItem = { t: 'item', label: 'Smart Transitions…', disabled: S.transport.rec && (U.playing || U.patPlaying), act: () => {
       const selection = new Set(U.sel.includes(c.id) ? U.sel : [c.id]);
       setTransition(S.project.clips.filter(v => selection.has(v.id) && v.kind !== 'auto'));
@@ -1940,7 +1943,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
             { t: 'item', label: tl('b.pm.split'), disabled: !multi, title: multi ? tl('b.pm.splitTitle') : tl('b.st.splitOne'), act: () => pt && splitByChannel(pt) } as MenuItem,
           ];
         })()),
-        autoChords, transitions,
+        autoChords, variations, transitions,
         // the voice bake: the pattern's lyrics become a sung audio clip; the pattern stays
         ...((() => {
           const hasLyric = S.project.patterns.find(x => x.id === c.ref)?.notes.some(n => n.lyric != null);
@@ -1956,7 +1959,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
           { t: 'item', label: tl('a.pl.editPitch'), kbd: c.tune?.notes.length ? tl('a.pl.edited') : '', act: () => A.openPitchEditor(c.id) } as MenuItem,
           ...(S.stretching[c.id] ? [{ t: 'item', label: tl('a.pl.stretchFailed'), title: S.stretching[c.id], disabled: true, act: () => {} } as MenuItem] : []),
           { t: 'item', label: tl('a.pl.detectTempoKey'), act: () => A.openMusicAnalysis({ clipId: c.id }) } as MenuItem,
-          autoChords, transitions,
+          autoChords, variations, transitions,
           { t: 'sub', label: tl('a.pl.audioTools'), items: [
             { t: 'item', label: tl('a.pl.extractStems'), title: tl('a.pl.extractStemsTip'), act: () => openStems(c.id) },
             { t: 'item', label: tl('a.pl.cleanup'), title: tl('a.pl.cleanupTip'), disabled: c.ref in S.missing, act: () => openCleanup(c.id) },
@@ -2481,6 +2484,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
       </div>
         <ZoomScrollbar orient="v" class="plv" range={vRange} limits={vLimits} onChange={setV} title={tl('a.pl.vbarTip')} />
       </div>
+      <Show when={variation()}>{c => <VariationDialog clip={c()} close={() => setVariation(null)} />}</Show>
       <Show when={transition()}>{cs => <TransitionDialog clips={cs()} close={() => setTransition(null)} />}</Show>
       <Show when={autoChordsReq()}>{r => <HarmonizeDialog req={r()} onClose={() => setAutoChords(null)} />}</Show>
       <Show when={U.dragOver}>

@@ -37,7 +37,9 @@ pub use preview::{PreviewWave, PREVIEW_WAVE_PAIRS};
 mod project_files;
 mod render;
 mod transition;
+mod variation;
 pub use transition::{Transition, TransitionKind, TransitionMode, TransitionResult};
+pub use variation::{Variation, VariationKind, VariationMode, VariationResult};
 mod takes;
 
 pub use analysis::{PitchView, VoiceBake};

@@ -178,13 +178,23 @@
             <li>Groups are one level deep, as in FL Studio: a group cannot contain another group. A group is not a mixer bus: route its tracks' sound to one Mixer insert for that.</li>
           </ul>
 
+          <h3 id="smart-variations">Add a part that follows a melody</h3>
+          <p>Right-click a melodic pattern or an audio loop on the Playlist and choose <strong>Smart Variations…</strong>. Pick a phrase of 1–32 beats, up to two minutes. Synkopa uses the pitches sounding alongside that clip, including notes in other patterns and melodic audio loops.</p>
+          <figure><img src="images/smart-variations.png" loading="lazy" alt="Answer adds eight green notes in the gaps between four phrases on Velvet Rhodes"></figure>
+          <ol class="steps">
+            <li>Under <strong>Follow</strong>, choose the whole pattern or a single instrument. Other instruments in the pattern can still supply harmony. For audio, the detected pitches are an estimate. A clean melodic loop works best.</li>
+            <li>Under <strong>Play on</strong>, pick an instrument channel or let Synkopa create a Velvet Rhodes. Choose <strong>Answer</strong> for short replies in gaps, <strong>Shadow</strong> to double the melody's rhythm, or <strong>Arpeggio</strong> for a repeating figure. If the melody leaves no gaps, try Shadow.</li>
+            <li>Compare the grey source and the green layer on the eighth-note grid. Move the layer up or down an octave and switch between <strong>Original</strong> and <strong>Preview</strong> to hear the phrase in the arrangement.</li>
+            <li>Click <strong>Apply</strong> to add a new pattern on a separate track. The original keeps playing. Double-click the new pattern to edit it or press <kbd>Ctrl</kbd>+<kbd>Z</kbd> once to undo the addition.</li>
+          </ol>
+
           <h3 id="smart-transitions">Add a transition to a clip ending</h3>
           <p>To slow down the guitar while the drums keep playing, right-click the guitar clip and choose <strong>Smart Transitions…</strong>. For a stop across the whole beat, select the instruments together first and right-click one of the selected clips. Audio and pattern clips can be mixed.</p>
           <figure><img src="images/smart-transitions.png" loading="lazy" alt="Smart Transitions with Drum Fill selected, two beats and 85% Amount"></figure>
           <ol class="steps">
-            <li>Choose <strong>Tape Stop</strong> for a slowdown, <strong>Stutter</strong> for accelerating repeats, <strong>Reverse Reverb</strong> for a swell from the selected sound, <strong>Filter Sweep</strong> to thin out the low end and gate the last pulses, or <strong>Drum Fill</strong> for a snare and tom run using the built-in kit.</li>
+            <li>Choose <strong>Tape Stop</strong> for a slowdown, <strong>Stutter</strong> for accelerating repeats, <strong>Reverse Reverb</strong> for a swell from the selected sound, <strong>Filter Sweep</strong> to thin out the low end and gate the last pulses, or <strong>Drum Fill</strong> for a built-in kit. Choose <strong>Toms</strong>, <strong>Snare Roll</strong> or a short <strong>Pickup</strong>.</li>
             <li>Pick the last 1, 2, 4 or 8 beats of the selection. <strong>Amount</strong> controls how early Tape Stop starts braking or how much of the other effects you hear.</li>
-            <li>Compare <strong>Original</strong> and <strong>Preview</strong>. Both play just the selected material with up to two beats of lead-in. The following section and the master effects are outside the preview. <kbd>Esc</kbd> cancels a render or closes the idle dialog.</li>
+            <li>Compare <strong>Original</strong> and <strong>Preview</strong>. Both play the ending with the surrounding tracks, up to two beats of lead-in and up to two beats of the following section. Master effects are outside the preview. <kbd>Esc</kbd> cancels a render or closes the idle dialog.</li>
             <li>Click <strong>Apply</strong>.<span class="result">Synkopa renders the whole selection through its inserts to one audio clip on a new track below, routed to the master. The new clip ends at the selection boundary, including any reverb. The original clips are muted. Press <kbd>Ctrl</kbd>+<kbd>Z</kbd> once to undo.</span></li>
           </ol>
           <p>Choose audible clips spanning at least one beat and at most two minutes. Split a longer clip first if you only want to print its last phrase. Automation still affects the render.</p>

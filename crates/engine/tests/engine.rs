@@ -1290,7 +1290,7 @@ fn smart_transition_previews_and_only_changes_the_ending() {
     let never = AtomicBool::new(false);
     let hear = || e.render(c.start, c.start + c.len, 0., 48000).unwrap();
     let dry = hear();
-    for kind in [TapeStop, Stutter, ReverseReverb, FilterSweep, DrumFill] {
+    for kind in [TapeStop, Stutter, ReverseReverb, FilterSweep, DrumFill, SnareRoll, Pickup] {
         let mut t = Transition { kind, beats: 2., amount: 0.85, mode: TransitionMode::Original, revision: e.revision() };
         for mode in [TransitionMode::Original, TransitionMode::Preview] {
             t.mode = mode;
@@ -1316,6 +1316,21 @@ fn smart_transition_previews_and_only_changes_the_ending() {
 }
 
 #[test]
+fn smart_transition_preview_includes_two_beats_of_the_next_clip() {
+    use wave_engine::engine::{Transition, TransitionKind, TransitionMode, TransitionResult};
+    let (e, c) = one_bar_through(FxKind::Eq, &[]);
+    let mut p = e.project();
+    let next = Clip { id: p.alloc_id(), start: c.start + c.len, ..c.clone() };
+    e.apply(&[Op::PutClips { clips: vec![next] }], false, None).unwrap();
+    for mode in [TransitionMode::Original, TransitionMode::Preview] {
+        let t = Transition { kind: TransitionKind::Pickup, beats: 2., amount: 0.85, mode, revision: e.revision() };
+        let TransitionResult::Preview { seconds } = e.smart_transition(&[c.id], &t, &AtomicBool::new(false)).unwrap() else { panic!() };
+        assert!((seconds - 6. * 60. / p.bpm).abs() < 0.001);
+        assert_eq!(e.revision(), t.revision);
+    }
+}
+
+#[test]
 fn smart_transition_rejects_bad_windows_and_cancellation_without_mutating() {
     use wave_engine::engine::{Transition, TransitionKind, TransitionMode};
     let (e, c) = one_bar_through(FxKind::Eq, &[]);
@@ -1328,4 +1343,83 @@ fn smart_transition_rejects_bad_windows_and_cancellation_without_mutating() {
     t.amount = f32::NAN;
     assert!(e.smart_transition(&[c.id], &t, &never).is_err());
     assert_eq!(e.revision(), t.revision);
+}
+
+#[test]
+fn smart_variation_targets_one_instrument_and_hears_other_parts() {
+    use wave_engine::engine::{Variation, VariationKind::*, VariationMode, VariationResult};
+    let mut p = Project::sketch();
+    let mut channel = |name: &str| {
+        let id = p.alloc_id();
+        p.channels.push(Channel::new(
+            id,
+            name,
+            "#55cbb2",
+            ChannelSrc::Synth { synth: wave_engine::poly::preset_state("Velvet Rhodes").unwrap() },
+        ));
+        id
+    };
+    let lead = channel("Lead");
+    let keys = channel("Keys");
+    let reply = channel("Reply");
+    p.patterns[0].notes = vec![Note::new(lead, 0., 1.5, Some(64)), Note::new(lead, 2., 1.5, Some(67))];
+    for key in [60, 64, 67] {
+        p.patterns[0].notes.push(Note::new(keys, 0., 16., Some(key)));
+    }
+    p.clips.truncate(1);
+    p.clips[0].len = 8.;
+    let mut v = Variation {
+        clip_id: p.clips[0].id,
+        source_channel: Some(lead),
+        target: Some(reply),
+        kind: Answer,
+        octave: 0,
+        mode: VariationMode::Plan,
+        revision: 0,
+    };
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    let never = AtomicBool::new(false);
+    v.revision = e.revision();
+    let before = e.project();
+    let VariationResult::Plan { notes, context, .. } = e.smart_variation(&v, &never).unwrap() else { panic!() };
+    assert!(context);
+    assert!(!notes.is_empty());
+    assert!(notes.iter().all(|n| n.ch == reply && n.step % 16. >= 4. && n.step + n.len <= 32.));
+    v.mode = VariationMode::Preview;
+    assert!(matches!(e.smart_variation(&v,&never),Ok(VariationResult::Preview{seconds}) if seconds>2.));
+    assert_eq!(e.revision(), v.revision);
+    v.mode = VariationMode::Apply;
+    assert!(e.smart_variation(&v, &AtomicBool::new(true)).is_err());
+    let VariationResult::Applied { pattern_id, .. } = e.smart_variation(&v, &never).unwrap() else { panic!() };
+    let after = e.project();
+    assert_eq!(after.patterns.iter().find(|p| p.id == pattern_id).unwrap().notes, notes);
+    assert_eq!(after.channels.len(), before.channels.len());
+    assert_eq!(after.clips[0], before.clips[0]);
+    assert!(e.smart_variation(&v, &never).is_err());
+    assert!(e.undo());
+    assert_eq!(e.project().patterns, before.patterns);
+    assert!(e.redo());
+    assert_eq!(e.project().patterns, after.patterns);
+}
+
+#[test]
+fn smart_variation_reads_audio_and_writes_a_new_pattern() {
+    use wave_engine::engine::{Variation, VariationKind, VariationMode, VariationResult};
+    let (e, c) = one_bar_through(FxKind::Eq, &[]);
+    let v = Variation {
+        clip_id: c.id,
+        source_channel: None,
+        target: None,
+        kind: VariationKind::Shadow,
+        octave: -1,
+        mode: VariationMode::Apply,
+        revision: e.revision(),
+    };
+    let before = e.project();
+    let VariationResult::Applied { clip_id, channel_id, .. } = e.smart_variation(&v, &AtomicBool::new(false)).unwrap() else { panic!() };
+    let after = e.project();
+    assert!(after.channels.iter().any(|x| x.id == channel_id));
+    assert!(after.clips.iter().any(|x| x.id == clip_id && x.kind == ClipKind::Pat && x.start == c.start && x.len == c.len));
+    assert!(e.undo());
+    assert_eq!(e.project().channels, before.channels);
 }
