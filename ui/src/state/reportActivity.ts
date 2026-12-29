@@ -1,6 +1,7 @@
 import { untrack } from 'solid-js';
 import type { Backend } from '../api/backend';
-import { journal, watchDelay, type Activity } from '../lib/activity';
+import { journal, type Activity } from '../lib/activity';
+import { listenAll, onSurfaceRemoved } from '../ui/surfaces';
 import { audioStatus } from './audioWatch';
 import { inGesture, waitingEdits } from './edit';
 import { S } from './store';
@@ -20,8 +21,43 @@ export function snapshot(): Activity {
   });
 }
 
+// Each window has its own time origin and frame queue. Only durations cross into the shared journal.
+function watchDelay() {
+  const clocks = new WeakMap<Window, { visibleSince: number; waiting: boolean }>();
+  clocks.set(window, { visibleSince: performance.now(), waiting: false });
+  listenAll('visibilitychange', e => {
+    const w = e.currentTarget as Window;
+    clocks.set(w, { visibleSince: w.performance.now(), waiting: false });
+  }, true);
+  onSurfaceRemoved(w => clocks.delete(w));
+
+  const input = (e: KeyboardEvent | PointerEvent) => {
+    const w = e.currentTarget as Window;
+    if (!e.isTrusted || w.document.hidden || !(e.timeStamp > 0) || ('repeat' in e && e.repeat)) return;
+    let clock = clocks.get(w);
+    if (!clock) {
+      clock = { visibleSince: 0, waiting: false };
+      clocks.set(w, clock);
+    }
+    if (e.timeStamp < clock.visibleSince) return;
+    journal.delayed(w.performance.now() - e.timeStamp);
+    // One callback per active window. No idle polling or pointermove handler.
+    if (clock.waiting || e.type !== 'pointerdown') return;
+    clock.waiting = true;
+    const start = w.performance.now();
+    w.requestAnimationFrame(() => {
+      // Hiding, closing or reattaching a panel invalidates its outstanding measurement.
+      if (clocks.get(w) !== clock) return;
+      clock.waiting = false;
+      if (!w.document.hidden) journal.delayed(w.performance.now() - start, 'Input to frame');
+    });
+  };
+  listenAll('pointerdown', input, true);
+  listenAll('keydown', input, true);
+}
+
 export function startReportActivity(backend: Backend) {
-  watchDelay(window);
+  watchDelay();
   const write = backend.reportCheckpoint;
   if (write) journal.checkpoint(() => write(snapshot()));
 }

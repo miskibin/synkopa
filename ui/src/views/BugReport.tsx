@@ -136,7 +136,7 @@ function BugDialog() {
     const p = saved();
     const parts = past() ? [
       '### Previous session',
-      p && withSaved() ? p.runtime + '\nLast saved snapshot (may predate the incident)\n' + activityText(p.activity) : '',
+      p && withSaved() ? p.runtime + `\nSnapshot saved at ${new Date(p.saved * 1000).toISOString()} (may predate the incident)\n` + activityText(p.activity) : '',
       withCrash() ? sys()?.crash : '',
     ] : [withActivity() ? activity : '', withSys() ? sys()?.current : '', withSong() ? song : ''];
     if (topic()) parts.unshift('Symptom: ' + topic());

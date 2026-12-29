@@ -138,11 +138,14 @@ test('a pasted picture becomes the screenshot', async ({ app }) => {
 test('after restart, preview and send only the selected session, even after Escape', async ({ app }) => {
   const got = await server(app, 200, { number: 31 });
   await app.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: async (s: string) => { document.body.dataset.copied = s; },
+    } });
     Object.assign((window as unknown as { __waveMock: Mock }).__waveMock, {
       windowShot: 'data:image/jpeg;base64,QUJD',
       crashReport: async () => '- Synkopa NEW\n- Crash: segmentation fault\n- Crashed in: `/home/ann/Secret/Plugin.so`\n- While opening a project: `Song.synkopa`',
       reportContext: async () => ({ runtime: 'Synkopa NEW', previous: {
-        saved: Math.floor(Date.now() / 1000), runtime: 'Synkopa OLD',
+        saved: Date.parse('2026-03-01T22:17:09Z') / 1000, runtime: 'Synkopa OLD',
         activity: { events: [[8, 200, -1]], state: [1, 0, 0, 0, 21], audio: [1, 48000, 256, 2, 0, 0] },
       } }),
     });
@@ -156,6 +159,12 @@ test('after restart, preview and send only the selected session, even after Esca
   await d.getByRole('button', { name: 'Crash', exact: true }).click();
   await expect(d.locator('.bugshot')).toHaveCount(0);
   await expect(d.locator('pre')).toContainText('Open plugin editor (pending)');
+  const saved = d.getByRole('checkbox', { name: /^Last saved activity/ });
+  const stamp = '2026-03-01T22:17:09.000Z';
+  await expect(d.locator('pre')).toContainText(stamp);
+  await saved.uncheck();
+  await expect(d.locator('pre')).not.toContainText(stamp);
+  await saved.check();
   await d.getByRole('textbox').fill('Closed while opening editor');
   const trace = d.getByRole('checkbox', { name: /^Crash details/ });
   await trace.uncheck();
@@ -169,9 +178,16 @@ test('after restart, preview and send only the selected session, even after Esca
   const shown = await d.locator('pre').textContent();
   expect(shown).toContain('segmentation fault');
   expect(shown).toContain('Plugin.so');
+  expect(shown).toContain(stamp);
   expect(shown).not.toMatch(/NEW|### Project|Engine answered|Song.synkopa|ann|Secret/);
+  await d.getByRole('button', { name: 'Copy report' }).click();
+  expect(await app.evaluate(() => document.body.dataset.copied)).toContain(stamp);
+  await app.route('**/report', r => r.abort(), { times: 1 });
   await d.getByRole('textbox').press('Control+Enter');
-  await expect(d.getByRole('status')).toBeVisible();
+  await d.getByRole('button', { name: 'Finish it on GitHub' }).click();
+  await expect.poll(() => mock(app, m => m.lastNewIssue?.body)).toContain(stamp);
+  await d.getByRole('textbox').press('Control+Enter');
+  await expect(d.getByRole('status')).toContainText('issue 31');
   expect(got[0]).toMatchObject({ details: shown, image: null });
 });
 
@@ -210,4 +226,28 @@ test('a slow pointer handler survives recovery and the later fast engine ping', 
   expect(got[0].details).toMatch(/Play song[\s\S]*Pause/);
   expect(got[0].details).toMatch(/Input to frame \(\d+ ms\)/);
   expect(got[0].details).toContain('Engine answered');
+});
+
+test('a slow click in a newly detached Mixer is in the main window report', async ({ app }) => {
+  await app.locator('.mixhd').click({ button: 'right', position: { x: 400, y: 8 } });
+  const popup = app.waitForEvent('popup');
+  await app.getByText('Detached (own window)').click();
+  const mixer = await popup;
+  await expect(mixer.locator('.fxchain')).toBeVisible();
+  // Let the main window finish detaching. Use Play to separate the click from any slow startup frames.
+  await app.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  await mixer.keyboard.press('Space');
+  await mixer.evaluate(() => {
+    window.addEventListener('pointerdown', () => {
+      const start = performance.now();
+      while (performance.now() - start < 350) { /* block only this press */ }
+    }, { capture: true, once: true });
+  });
+  await mixer.mouse.click(100, 100);
+  await mixer.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  await mixer.close();
+  await button(app).click();
+  const d = dialog(app);
+  await d.locator('summary').click();
+  await expect(d.locator('pre')).toContainText(/Play (song|pattern)[\s\S]*Input to frame \(\d+ ms\)/);
 });

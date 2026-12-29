@@ -46,9 +46,9 @@ export class Journal {
     } finally { this.changed?.(); }
   }
 
-  delayed(stamp: number, action: 'Delayed input' | 'Input to frame' = 'Delayed input') {
-    const now = performance.now(), delay = now - stamp;
-    if (!(stamp > 0 && delay >= 250 && delay < 60_000)) return;
+  delayed(delay: number, action: 'Delayed input' | 'Input to frame' = 'Delayed input') {
+    if (!(delay >= 250 && delay < 60_000)) return;
+    const now = performance.now();
     // A burst released from the input queue should not erase the preceding commands.
     const last = this.entries.at(-1);
     if (last?.action === action && now - last.at < 1000) last.result = Math.max(last.result, Math.round(delay));
@@ -82,26 +82,6 @@ export class Journal {
 }
 
 export const journal = new Journal();
-
-export function watchDelay(w: Window) {
-  let visibleSince = w.performance.now();
-  w.document.addEventListener('visibilitychange', () => { visibleSince = w.performance.now(); });
-  let waiting = false;
-  const input = (e: KeyboardEvent | PointerEvent) => {
-    if (!e.isTrusted || w.document.hidden || e.timeStamp < visibleSince || ('repeat' in e && e.repeat)) return;
-    journal.delayed(e.timeStamp);
-    // One callback on an already-waking frame. No idle polling or pointermove handler.
-    if (waiting || e.type !== 'pointerdown') return;
-    waiting = true;
-    const start = w.performance.now();
-    w.requestAnimationFrame(() => {
-      waiting = false;
-      if (!w.document.hidden && start >= visibleSince) journal.delayed(start, 'Input to frame');
-    });
-  };
-  w.addEventListener('pointerdown', input, true);
-  w.addEventListener('keydown', input, true);
-}
 
 export function activityText(a: Activity) {
   const [mode, armed, edits, gesture, age] = a.state;

@@ -7,10 +7,10 @@ afterEach(() => { vi.useRealTimers(); });
 it('bounds events by count and age, ignoring invalid and small input delays', () => {
   const j = new Journal();
   vi.advanceTimersByTime(65_000);
-  for (const t of [0, 1, 64_999, 65_001, Date.now()]) j.delayed(t);
+  for (const t of [-1, 0, 249, 60_000, NaN, Date.now()]) j.delayed(t);
   expect(j.events()).toEqual([]);
   for (let i = 0; i < 50; i++) j.note('Play song');
-  j.delayed(64_700);
+  j.delayed(300);
   expect(j.events()).toHaveLength(24);
   expect(j.events().at(-1)).toEqual([14, 0, 300]);
   vi.advanceTimersByTime(60_001);
