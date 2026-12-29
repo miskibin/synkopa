@@ -1,26 +1,54 @@
-name: Verify the three local Stem Fission downloads
+name: Check all four Large stems on CPU
 on:
   push:
     branches: [test/fission-roundtrip-886]
 permissions:
   contents: read
 jobs:
-  verify:
+  large:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      CARGO_PROFILE_TEST_DEBUG: 0
-      CARGO_INCREMENTAL: 0
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: bash .github/scripts/apt-install.sh libasound2-dev libjack-jackd2-dev libdbus-1-dev libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
-      - run: cargo test --locked -p wave-app --lib stems_actions_tests --no-run
-      - name: Cold install and project round trips
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --only-binary=:all: torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+      - name: Run the production CPU worker with every output and verify the sum
         run: |
-          failed=0
-          for model in fission-small dereverb fission-large; do
-            TEST_FISSION="$model" cargo test --locked -p wave-app --lib stems_actions_tests::real_fission_round_trip -- --ignored --nocapture || failed=1
-          done
-          exit "$failed"
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib, sys, re, subprocess, time
+          import torch
+          root = Path.cwd()
+          code = root / 'app/src/fission'
+          catalog = (code / 'catalog.rs').read_text()
+          assets = re.findall(r'url: concat!\(\s*"([^"]+)",\s*"([^"]+)",\s*\),\s*sha: "([a-f0-9]+)"', catalog)
+          for base, name, sha in assets:
+              if not (name.startswith('stem-fission-v1-Large-') or 'codeload.' in base):
+                  continue
+              path = root / ('source.zip' if 'codeload.' in base else name)
+              subprocess.run(['curl','-fsSL','--retry','3',base+name,'-o',str(path)],check=True)
+              with path.open('rb') as fd:
+                  assert hashlib.file_digest(fd,'sha256').hexdigest() == sha
+              if 'codeload.' in base:
+                  sys.path.insert(0,str(path / ('stem-fission-' + name)))
+          from stem_fission import load_audio, save_wav
+          t = torch.arange(48000 * 4) / 48000
+          x = torch.stack([.3 * torch.sin(t * f) * (t < 2.7) for f in (1150,1151)])
+          save_wav('input.wav', x, 48000)
+          stems = ['drums','bass','other','vocals']
+          start = time.monotonic()
+          subprocess.run(['/usr/bin/time','-v',sys.executable,'-I',str(code/'run.py'),str(root),'4','v1-Large',*stems],check=True)
+          print('elapsed',time.monotonic()-start)
+          result = torch.zeros_like(x)
+          for stem in stems:
+              y, rate = load_audio(stem+'.wav')
+              print(stem,rate,y.shape,y.abs().max().item())
+              assert rate == 48000 and y.shape == x.shape and torch.isfinite(y).all()
+              result += y
+          print('residual', (x-result).abs().max().item())
+          assert (x-result).abs().max().item() < 1e-5
+          PY

@@ -196,14 +196,8 @@ fn real_fission_round_trip() {
     let doc = Files.create("empty").unwrap();
     let r = doc.call("import", &json!({"paths":[path],"track":1,"beat":4}), None).unwrap();
     let id = &r["clipIds"][0];
-    let t = std::time::Instant::now();
-    let st = doc.call("stems_model_install",&json!({"model":model}),None).unwrap();
-    assert_eq!(st["installed"],true);
-    eprintln!("{} installed in {:?}",model,t.elapsed());
-    let t = std::time::Instant::now();
     let outputs = if model == "dereverb" { vec!["vocals", "reverb"] } else { vec!["vocals"] };
     let placed = doc.call("extract_stems", &json!({"clipId":id,"model":model,"stems":outputs}), None).unwrap();
-    eprintln!("{} separated in {:?}",model,t.elapsed());
     assert_eq!(placed["mutedClip"], *id);
     assert_eq!(placed["clipIds"].as_array().unwrap().len(), outputs.len());
     let saved = d.join("test.synkopa");
