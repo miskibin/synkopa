@@ -139,16 +139,25 @@ jobs:
       # The AppImage does not bundle OpenGL ES and some distributions package it separately
       # (Fedora libglvnd-gles, openSUSE libGLESv2-2). Without it WebKit's compositing aborts, so the
       # app must fall back to CPU painting and still start.
-      - name: Without OpenGL ES it still starts (CPU painting)
+      - name: Without OpenGL ES and with stale EGL paths it still starts (CPU painting)
         run: |
           cat > nogles.sh <<'EOF'
           for f in /usr/lib/x86_64-linux-gnu/libGLESv2.so*; do [ -f "$f" ] && mount --bind /dev/null "$f"; done
           export HOME=$(mktemp -d); printf 'pcm.!default { type null }\n' > $HOME/.asoundrc
+          # A stale GLVND list can kill just the web process, leaving the main window blank.
+          export __EGL_VENDOR_LIBRARY_FILENAMES="$HOME/removed.json"
+          export __EGL_VENDOR_LIBRARY_DIRS="$HOME/removed.d"
           APPIMAGE_EXTRACT_AND_RUN=1 ./pkg/*.AppImage > app-nogles.log 2>&1 &
           PID=$!
           sleep 30
           kill -0 $PID 2>/dev/null && echo "RESULT no GLES: alive after 30 s" || echo "RESULT no GLES: DIED"
           W=$(pgrep -n -f WebKitWebProcess)
+          if [ -n "$W" ] && ! grep -q 'Could not create .*EGL display' app-nogles.log &&
+             ! grep -zqE '^__EGL_VENDOR_LIBRARY_(FILENAMES|DIRS)=' "/proc/$W/environ"; then
+            echo "RESULT EGL: using system discovery"
+          else
+            echo "RESULT EGL: FAILED"
+          fi
           tr '\0' '\n' < /proc/$W/environ | grep -qx 'WEBKIT_DISABLE_DMABUF_RENDERER=1' && echo "RESULT no GLES renderer: CPU fallback" || echo "RESULT no GLES renderer: FAILED"
           kill $PID 2>/dev/null; sleep 2
           EOF

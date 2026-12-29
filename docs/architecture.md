@@ -817,7 +817,10 @@ elsewhere show live. A knob being dragged keeps its own position until the relea
   (`GDK_BACKEND=x11`, set at start by `plugin_loop::prefer_x11`, as Bitwig, REAPER and Ardour run):
   an X11 window cannot stay above a native Wayland window, and every click on Synkopa sent the
   plugin windows behind it. `WAVE_WAYLAND=1`, or a `GDK_BACKEND` the user set, keeps native
-  Wayland. At startup `plugin_loop::webkit_renderer` selects shared-memory transport
+  Wayland. Before GTK starts, `egl::restore_vendor_discovery` drops a GLVND vendor override
+  only if every path is missing. A file list takes precedence over directories. Mixed lists and
+  paths that cannot be checked are preserved. WebKitGTK 2.50 still needs EGL for CPU painting.
+  At startup `plugin_loop::webkit_renderer` selects shared-memory transport
   (`WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`) on WebKitGTK 2.50 and later. This keeps compositing
   available for responsive input (#434). It also sets `WEBKIT_FORCE_DMABUF_RENDERER=1`: the
   Ubuntu 22.04 WebKitGTK the AppImage bundles checks for NVIDIA before it enables shared memory
