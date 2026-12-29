@@ -1418,7 +1418,10 @@ impl Voice {
     }
 
     /// Moves the pitch target to `key` (legato / mono / slide).
-    pub fn retarget(&mut self, key: u8, glide_samples: f32) {
+    pub fn retarget(&mut self, key: u8, glide_samples: f32, vel: f32) {
+        if let Some(choir) = &mut self.choir {
+            choir.legato(vel);
+        }
         self.key = key;
         self.st_target = key as f32;
         self.set_glide(glide_samples);
@@ -2029,7 +2032,7 @@ impl Voice {
         let mut n = l.len();
         let velg = (0.2 + 0.8 * self.vel).powi(2);
         // everything but the envelope: amp modulation, fade-in and steal fade
-        let mut a = [velg; CHUNK];
+        let mut a = self.choir.as_ref().and_then(|c| c.velocity_gain()).copied().unwrap_or([velg; CHUNK]);
         if w.on(dst::AMP) {
             a.iter_mut().zip(&w.d[dst::AMP]).for_each(|(a, d)| *a *= (1.0 + d).max(0.0));
         }

@@ -1186,3 +1186,25 @@ fn choir_repeated_syllables_keep_breath_support_across_short_gaps() {
         }
     }
 }
+
+#[test]
+fn choir_slurs_follow_velocity_and_return_to_the_held_note() {
+    for name in ["Choir • Solo", "Choir • Soprano"] {
+        let sing = |velocity| {
+            let patch = presets::by_name(name).unwrap().patch;
+            let mut s = SynthInst::new(54, patch, SR as f32);
+            s.key_down(60, 0.72, Dest::Click);
+            lab::run(&mut s, 0.4, SR as f32);
+            s.key_down(62, velocity, Dest::Click);
+            let (l, r) = lab::run(&mut s, 0.42, SR as f32);
+            assert_eq!(s.active_voices(), 1);
+            s.key_up(62);
+            let (back_l, back_r) = lab::run(&mut s, 0.42, SR as f32);
+            (power(&l, &r, 0.18, 0.4), power(&back_l, &back_r, 0.23, 0.4))
+        };
+        let (soft, back_soft) = sing(0.42);
+        let (loud, back_loud) = sing(0.89);
+        assert!(loud > 2. * soft, "{name}: {loud} vs {soft}");
+        assert!((0.95..1.05).contains(&(back_soft / back_loud)), "{name}: {back_soft} vs {back_loud}");
+    }
+}

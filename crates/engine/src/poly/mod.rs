@@ -632,7 +632,7 @@ impl SynthInst {
             if held && mode == 2 {
                 // legato: no retrigger, slide to the new key
                 v.note = id;
-                v.retarget(key, glide);
+                v.retarget(key, glide, vel);
             } else {
                 // a new note on the mono voice: the old one fades out in a spare slot while
                 // the new one starts (from phase 0) and fades in, its envelopes continuing
@@ -679,9 +679,9 @@ impl SynthInst {
             if v.on && v.note == id {
                 if self.nstack > 0 {
                     // back to the last key still held, without retriggering
-                    let (key, nid, _, _) = self.stack[self.nstack - 1];
+                    let (key, nid, vel, _) = self.stack[self.nstack - 1];
                     v.note = nid;
-                    v.retarget(key, glide);
+                    v.retarget(key, glide, vel);
                     self.last_st = Some(key as f32);
                 } else {
                     v.release();

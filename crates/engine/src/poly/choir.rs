@@ -150,6 +150,19 @@ impl Choir {
         Self { sound }
     }
 
+    pub fn velocity_gain(&self) -> Option<&Col> {
+        match &self.sound {
+            Sound::Solo(s) => Some(&s.velocity_gain),
+            Sound::Ensemble(_) => None,
+        }
+    }
+
+    pub fn legato(&mut self, velocity: f32) {
+        if let Sound::Solo(s) = &mut self.sound {
+            s.target_velocity = Some(velocity);
+        }
+    }
+
     pub fn render(&mut self, p: &Patch, sr: f32, dt: &[f32], velocity: f32, released: bool, out: &mut [Col; 2]) {
         match &mut self.sound {
             Sound::Solo(s) => s.render(p, sr, dt, velocity, released, out),
