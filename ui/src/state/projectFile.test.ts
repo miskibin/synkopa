@@ -168,6 +168,19 @@ describe('opening a project', () => {
     expect(store.S.path).toBe('C:\\Muzyka\\First.wave');
     expect((await import('./ui')).U.readout).toContain('try opening the project again');
   });
+  it('New rejects a newer edit even before its state event arrives', async () => {
+    await A.projectOpen();
+    const path = store.S.path;
+    editDuringConfirm = async () => {
+      await mock.applyOps([{ op: 'setBpm', bpm: 137 }]); // still invisible to the UI
+    };
+    expect(await A.projectNew()).toBe(false);
+    const current = await mock.getState();
+    expect(current.path).toBe(path);
+    expect(current.project.bpm).toBe(137);
+    expect(current.dirty).toBe(true);
+  });
+
   it('keeps an edit made after the revision approved for opening', async () => {
     const current = 'C:\\Muzyka\\First.wave';
     await A.projectOpen(current);

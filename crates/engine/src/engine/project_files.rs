@@ -5,12 +5,22 @@ use super::*;
 
 impl Engine {
     pub fn new_project(&self, project: Project) -> Result<(), EngineError> {
+        self.new_project_at_revision(project, None)
+    }
+
+    /// Discard only the project state approved in the unsaved-changes dialog.
+    pub fn new_project_at_revision(&self, project: Project, if_revision: Option<u64>) -> Result<(), EngineError> {
         self.vet_project(&project);
         let mut c = self.lock_landed();
         // a notes-only take lives outside `c.take`: it would otherwise finish into the new
         // project (old track index, old channel id), after the reset already cleared recovery
         if c.take.is_some() || self.midi_take.lock().rec.is_some() {
             return Err(EngineError::Msg("recording: stop it first".into()));
+        }
+        if let Some(r) = if_revision {
+            if r != c.revision {
+                return Err(EngineError::Msg(format!("{ERR_REVISION_CONFLICT} project is at revision {}, not {r}", c.revision)));
+            }
         }
         send(&mut c, Cmd::Stop);
         c.pat_gen += 1;

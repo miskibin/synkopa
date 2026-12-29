@@ -700,7 +700,8 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
         }
         "project_new" => {
             let demo = arg(a, "demo").cloned().map(serde_json::from_value).transpose().map_err(es)?;
-            e.new_project(demo.and_then(crate::DemoChoice::project).unwrap_or_else(Project::empty)).map_err(es)?;
+            let revision = arg(a, "ifRevision").and_then(Value::as_u64);
+            e.new_project_at_revision(demo.and_then(crate::DemoChoice::project).unwrap_or_else(Project::empty), revision).map_err(es)?;
             serde_json::to_value(e.state()).map_err(es)?
         }
         "engine_ping" => {

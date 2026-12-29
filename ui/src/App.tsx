@@ -357,6 +357,13 @@ function onKey(e: KeyboardEvent, remapped = false) {
   const clipKey = (m && !e.altKey && 'abdcxvg'.includes(k) && k.length === 1) || e.key === 'Delete' || e.key === 'Backspace' || (e.shiftKey && e.key.startsWith('Arrow')) || (e.altKey && !m && (e.code === 'KeyM' || e.code === 'KeyG')) || (e.shiftKey && !m && !e.altKey && e.code === 'KeyG')
     // Ctrl+Up/Down swaps the take of the selected comp clip: a clip edit too
     || (m && !e.shiftKey && !e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown'));
+  // The Browser owns destructive keys after a search, a preview or a filter click.
+  // Text fields and the Project audio list have already handled their own edits.
+  if ((e.key === 'Delete' || e.key === 'Backspace' || (m && k === 'x'))
+    && (e.target as HTMLElement | null)?.closest?.('.browser')) {
+    e.preventDefault();
+    return;
+  }
   if (clipKey && (U.mixView || !U.playlistOpen || clipKeysBlocked())) {
     e.preventDefault(); // also stops Ctrl+D / Ctrl+B reaching the browser (bookmarks)
     if (!U.mixView && U.playlistOpen && (U.sel.length || (m && (k === 'v' || k === 'a')))) say(tl('a.app.clipKeysAway'));
