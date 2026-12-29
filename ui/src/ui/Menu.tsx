@@ -259,6 +259,7 @@ function MenuList(props: { items: MenuItem[]; x: number; y: number; flip?: numbe
                             </span>
                           </Show>
                           <span>{i().label}</span>
+                          <Show when={i().badge}>{badge => <span class="choice-badge">{badge()}</span>}</Show>
                           <Show when={i().glyph && i().checked}><MenuIco g={CHECK_GLYPH} /></Show>
                         </span>
                         <span class="kbd">{i().kbd ?? ''}</span>

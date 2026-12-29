@@ -890,6 +890,28 @@ async fn export_in_place(app: St<'_>, clip_ids: Vec<u64>, range: Option<(f64, f6
     }
 }
 
+#[tauri::command]
+async fn smart_variation(app: St<'_>, args: Value) -> R<Value> {
+    app.export_cancel.store(false, Ordering::Relaxed);
+    let a = app.inner().clone();
+    let result = tauri::async_runtime::spawn_blocking(move || actions::smart_variation(&*a, &args, &a.export_cancel)).await.map_err(es)?;
+    match result {
+        Err(e) if e == wave_engine::errors::ERR_CANCELLED => Ok(json!({"cancelled":true})),
+        other => other,
+    }
+}
+
+#[tauri::command]
+async fn smart_transition(app: St<'_>, args: Value) -> R<Value> {
+    app.export_cancel.store(false, Ordering::Relaxed);
+    let a = app.inner().clone();
+    let result = tauri::async_runtime::spawn_blocking(move || actions::smart_transition(&*a, &args, &a.export_cancel)).await.map_err(es)?;
+    match result {
+        Err(e) if e == wave_engine::errors::ERR_CANCELLED => Ok(json!({"cancelled":true})),
+        other => other,
+    }
+}
+
 /// FL's *Consolidate this track* (freezing): see [`actions::consolidate_track`]. Off the IPC
 /// thread; `export_cancel` stops it, and a cancelled one changes nothing.
 #[tauri::command]
@@ -3092,6 +3114,8 @@ pub fn run(project_arg: Option<&str>) {
             mix_assist,
             flatten_comp,
             export_in_place,
+            smart_transition,
+            smart_variation,
             consolidate_track,
             unfreeze_track,
             comp_audition,

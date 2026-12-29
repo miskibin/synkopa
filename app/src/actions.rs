@@ -189,6 +189,8 @@ pub const ALL_COMMANDS: &[&str] = &[
     "make_unique",
     "sampler_from_clip",
     "export_in_place",
+    "smart_transition",
+    "smart_variation",
     "consolidate_track",
     "unfreeze_track",
     "stems_model",
@@ -1063,6 +1065,29 @@ pub(crate) fn voice_span_notes(
     }
     let first_note_sec = seconds_at(timeline_beat(line[0].step as f64));
     Ok((phrase, first_note_sec, warnings))
+}
+
+pub fn smart_variation(app: &dyn Host, args: &Value, cancel: &std::sync::atomic::AtomicBool) -> R<Value> {
+    use wave_engine::engine::{Variation, VariationMode};
+    let settings: Variation = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+    if matches!(settings.mode, VariationMode::Original | VariationMode::Preview) {
+        app.wait_keys()?;
+    }
+    let result = app.engine().smart_variation(&settings, cancel).map_err(|e| e.to_string())?;
+    Ok(json!(result))
+}
+
+/// Clip-ending previews and edits use the same offline engine in all hosts.
+pub fn smart_transition(app: &dyn Host, args: &Value, cancel: &std::sync::atomic::AtomicBool) -> R<Value> {
+    let ids: Vec<u64> = serde_json::from_value(args["clipIds"].clone()).map_err(|e| e.to_string())?;
+    let settings: wave_engine::engine::Transition = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+    app.wait_keys()?;
+    let result = app.engine().smart_transition(&ids, &settings, cancel).map_err(|e| e.to_string())?;
+    let mut reply = json!(result);
+    if matches!(result, wave_engine::engine::TransitionResult::Applied(_)) {
+        reply["revision"] = json!(app.engine().revision());
+    }
+    Ok(reply)
 }
 
 /// FL's *Export in place*: the selected clips rendered to one audio clip on a new track below
@@ -4176,6 +4201,18 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
                 .filter_map(as_index)
                 .collect();
             make_unique(app, &ids)
+        }
+        "smart_variation" => {
+            let mut args = Value::Object(a.as_object().ok_or("expected variation arguments")?.clone());
+            args["revision"] = json!(if_revision.unwrap_or_else(|| e.revision()));
+            args["mode"] = json!(if a["plan"] == true { "plan" } else { "apply" });
+            smart_variation(app, &args, &std::sync::atomic::AtomicBool::new(false))
+        }
+        "smart_transition" => {
+            let mut args = Value::Object(a.as_object().ok_or("expected transition arguments")?.clone());
+            args["revision"] = json!(if_revision.unwrap_or_else(|| e.revision()));
+            args["mode"] = json!("apply");
+            smart_transition(app, &args, &std::sync::atomic::AtomicBool::new(false))
         }
         "export_in_place" => {
             let range = match (opt_f64(a, "fromBeat"), opt_f64(a, "toBeat")) {

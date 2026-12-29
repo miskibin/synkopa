@@ -3,6 +3,17 @@
 
 use super::*;
 
+struct InPlaceRender {
+    picked: Vec<Clip>,
+    from: f64,
+    len: f64,
+    at_rev: u64,
+    data: Vec<f32>,
+    sample_rate: u32,
+    split: bool,
+    to: f64,
+}
+
 impl Engine {
     /// Beat range the UI and CLI use for a song or loop bounce.
     ///
@@ -1235,6 +1246,100 @@ impl Engine {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(RenderProgress),
     ) -> Result<InPlace, EngineError> {
+        let rendered = self.prepare_in_place(clip_ids, range, freeze, sample_rate, cancel, progress, None)?;
+        self.place_render(rendered, freeze, None)
+    }
+
+    /// Preview or print an ending using the same offline insert chain and edit as Export in place.
+    pub fn smart_transition(&self, ids: &[Id], settings: &Transition, cancel: &AtomicBool) -> Result<TransitionResult, EngineError> {
+        if ids.is_empty() || ![1., 2., 4., 8.].contains(&settings.beats) || !(0.01..=1.).contains(&settings.amount) {
+            return Err(EngineError::Msg("Choose clips, 1, 2, 4 or 8 beats, and an amount from 1 to 100%".into()));
+        }
+        let rendered = self.prepare_in_place(ids, None, None, 48000, cancel, &mut |_| {}, Some(settings))?;
+        if cancel.load(Relaxed) {
+            return Err(EngineError::Cancelled);
+        }
+        if settings.mode == TransitionMode::Apply {
+            return self.place_render(rendered, None, Some(settings.kind.name())).map(TransitionResult::Applied);
+        }
+        if self.revision() != rendered.at_rev {
+            return Err(EngineError::Msg("The project changed. Preview again.".into()));
+        }
+        // Recreate what Apply leaves live: the rest of the arrangement, plus
+        // the printed selection. Include the return without baking it into the file.
+        let p = self.project();
+        let tempo = p.tempo_map();
+        let from = (rendered.to - settings.beats - 2.).max(rendered.from);
+        let selected: HashSet<_> = ids.iter().copied().collect();
+        let end = (rendered.to + 2.).min(TOTAL_BEATS);
+        let mut to = rendered.to;
+        let mut backing = false;
+        for clip in &p.clips {
+            if clip.muted
+                || selected.contains(&clip.id)
+                || clip.kind == ClipKind::Auto
+                || clip.start >= end
+                || clip.start + clip.len <= from
+            {
+                continue;
+            }
+            backing = true;
+            to = to.max((clip.start + clip.len).min(end));
+        }
+        let offset = ((tempo.seconds_at(from) - tempo.seconds_at(rendered.from)) * f64::from(rendered.sample_rate)).round() as usize;
+        let mut data = rendered.data[(offset * 2).min(rendered.data.len())..].to_vec();
+        if backing {
+            let (rest, _) = self.render_scoped(
+                &|mut p| {
+                    for clip in &mut p.clips {
+                        clip.muted |= selected.contains(&clip.id);
+                    }
+                    if let Some(master) = p.inserts.iter_mut().find(|m| m.id == 0) {
+                        master.fx.clear();
+                        master.vol = VOL_UNITY;
+                        master.pan = 0.;
+                        master.width = 1.;
+                        master.muted = false;
+                    }
+                    p
+                },
+                from,
+                to,
+                RenderTail::Seconds(0.),
+                rendered.sample_rate,
+                cancel,
+                &mut |_| {},
+                None,
+                None,
+            )?;
+            data.resize(data.len().max(rest.len()), 0.);
+            for (dst, s) in data.iter_mut().zip(rest) {
+                *dst += s;
+            }
+        }
+        if cancel.load(Relaxed) {
+            return Err(EngineError::Cancelled);
+        }
+        if self.revision() != rendered.at_rev {
+            return Err(EngineError::Msg("Project changed. Reopen Smart Transitions.".into()));
+        }
+        let audio = Audio::from_stereo(data, rendered.sample_rate, 2);
+        let seconds = audio.seconds();
+        self.preview_audio(Arc::new(audio), 0., 1.)?;
+        Ok(TransitionResult::Preview { seconds })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_in_place(
+        &self,
+        clip_ids: &[Id],
+        range: Option<(f64, f64)>,
+        freeze: Option<(Id, bool)>,
+        sample_rate: u32,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(RenderProgress),
+        transition: Option<&Transition>,
+    ) -> Result<InPlaceRender, EngineError> {
         let err = |m: &str| EngineError::Msg(m.into());
         if let Some((a, b)) = range {
             if !a.is_finite() || !b.is_finite() || b - a < 1e-6 || a < 0.0 {
@@ -1247,11 +1352,13 @@ impl Engine {
             let any_solo = p.tracks.iter().any(|t| t.solo);
             let audible = |x: &Clip| !x.muted && p.tracks.get(x.track as usize).is_some_and(|t| p.track_audible_with(t, any_solo));
             let inside = |x: &Clip| range.is_none_or(|(a, b)| x.start < b - 1e-6 && x.start + x.len > a + 1e-6);
+            let requested: HashSet<_> = clip_ids.iter().copied().collect();
             let picked: Vec<Clip> = p
                 .clips
                 .iter()
                 .filter(|x| x.kind != ClipKind::Auto && inside(x))
-                .filter(|x| if clip_ids.is_empty() && range.is_some() { audible(x) } else { clip_ids.contains(&x.id) })
+                .filter(|x| transition.is_none() || audible(x))
+                .filter(|x| if requested.is_empty() && range.is_some() { audible(x) } else { requested.contains(&x.id) })
                 .cloned()
                 .collect();
             if picked.is_empty() {
@@ -1274,12 +1381,65 @@ impl Engine {
             (picked, from, to, p.tempo_map(), c.revision)
         };
         let ids: HashSet<Id> = picked.iter().map(|x| x.id).collect();
+        if let Some(t) = transition {
+            if at_rev != t.revision || picked.len() != clip_ids.len() {
+                return Err(err("Select unmuted clips and reopen Smart Transitions"));
+            }
+            if to - from + 1e-6 < t.beats || tempo.seconds_at(to) - tempo.seconds_at(from) > 120. {
+                return Err(err("Choose an ending within the selection and a selection up to 2 minutes long"));
+            }
+        }
         let tracks: HashSet<u32> = picked.iter().map(|x| x.track).collect();
+        // A roll is a temporary pattern in the offline session. Keep the actual
+        // sampler region, tuning, envelopes and mixer path of its project channel.
+        let mut roll = None;
+        if let Some(t) = transition.filter(|t| matches!(t.kind, TransitionKind::SnareRoll)) {
+            let id = t.roll_channel.ok_or_else(|| err("Choose a project sample for the roll"))?;
+            let p = self.project();
+            let ch = p
+                .channels
+                .iter()
+                .find(|ch| ch.id == id && !ch.mute && !ch.frozen && (!p.channel_solo_active() || ch.solo))
+                .ok_or_else(|| err("Choose an audible project sampler"))?;
+            let source = ch.sample_source().ok_or_else(|| err("Choose a project sampler"))?;
+            if self.core.lock().sources.get(source).is_none() {
+                return Err(err("The roll sample is missing"));
+            }
+            if t.mode != TransitionMode::Original {
+                let track = picked
+                    .iter()
+                    .find(|c| {
+                        c.kind == ClipKind::Pat
+                            && p.patterns.iter().any(|pat| pat.id == c.source && pat.notes.iter().any(|n| n.ch == id && !n.muted))
+                    })
+                    .unwrap_or(&picked[0])
+                    .track;
+                roll = Some((id, track, t.beats, t.amount));
+            }
+        }
         let scope = |mut p: Project| {
             // only the selection sounds (automation keeps moving its targets), and the sidechain
             // keys its effects listen to; what the user muted or soloed elsewhere does not
             // decide what an explicit selection renders
-            keep_keys(&mut p, &ids);
+            if let Some((id, track, beats, amount)) = roll {
+                let hits = [(0., 0.42), (4., 0.55), (8., 0.66), (10., 0.57), (12., 0.82), (13., 0.54), (14., 1.)];
+                let notes = hits
+                    .into_iter()
+                    .map(|(step, velocity)| {
+                        let mut n = Note::trigger(id, step * beats as f32 / 4., None);
+                        n.v = velocity * amount;
+                        n
+                    })
+                    .collect();
+                let (pattern, clip) = super::variation::pattern_layer(&mut p, track, to - beats, beats, "Snare Roll", "#55cbb2", notes);
+                let mut selected = ids.clone();
+                selected.insert(clip.id);
+                p.patterns.push(pattern);
+                p.clips.push(clip);
+                keep_keys(&mut p, &selected);
+            } else {
+                keep_keys(&mut p, &ids);
+            }
             for x in p.clips.iter_mut() {
                 if ids.contains(&x.id) {
                     x.muted = false;
@@ -1312,11 +1472,26 @@ impl Engine {
             }
             p
         };
-        let tail = RenderTail::Decay { max: IN_PLACE_MAX_TAIL_S };
-        let data = self.render_scoped(&scope, from, to, tail, sample_rate, cancel, progress, None, None)?.0;
-        // the render's own tempo turns its length into beats: the span plus the tail, laid
-        // on the map from where the selection plays (not the base tempo)
-        let len = (tempo.beat_at(tempo.seconds_at(from) + (data.len() / 2) as f64 / f64::from(sample_rate)) - from).max(to - from);
+        let tail = if transition.is_some() { RenderTail::Seconds(0.) } else { RenderTail::Decay { max: IN_PLACE_MAX_TAIL_S } };
+        let mut data = self.render_scoped(&scope, from, to, tail, sample_rate, cancel, progress, None, None)?.0;
+        let len = if let Some(t) = transition {
+            let start = (to - t.beats).max(from);
+            let frame = ((tempo.seconds_at(start) - tempo.seconds_at(from)) * f64::from(sample_rate)).round() as usize;
+            if t.mode != TransitionMode::Original {
+                let offset = (frame * 2).min(data.len());
+                t.process(&mut data[offset..], sample_rate, &tempo, start)?;
+            }
+            to - from
+        } else {
+            (tempo.beat_at(tempo.seconds_at(from) + (data.len() / 2) as f64 / f64::from(sample_rate)) - from).max(to - from)
+        };
+        Ok(InPlaceRender { picked, from, to, len, data, sample_rate, at_rev, split: range.is_some() })
+    }
+
+    fn place_render(&self, render: InPlaceRender, freeze: Option<(Id, bool)>, effect: Option<&str>) -> Result<InPlace, EngineError> {
+        let InPlaceRender { picked, from, to, len, data, sample_rate, at_rev, split, .. } = render;
+        let ids: HashSet<Id> = picked.iter().map(|x| x.id).collect();
+        let err = |m: &str| EngineError::Msg(m.into());
         let audio = Audio::from_stereo(data.clone(), sample_rate, 2);
         if audio.peak() < 1e-6 {
             return Err(err("the selection renders silent: nothing to export"));
@@ -1348,9 +1523,10 @@ impl Engine {
         if freeze.is_some() && from_track.as_ref().is_none_or(|t| c.project.tracks.get(low as usize).is_none_or(|u| u.id != t.id)) {
             return Err(err("the track changed while it was rendered; consolidate it again"));
         }
-        let name = match (&from_track, &picked[..]) {
-            (Some(t), _) => format!("{} (consolidated)", t.name),
-            (None, [one]) => format!("{} (in place)", clip_name(&c.project, one)),
+        let name = match (effect, &from_track, &picked[..]) {
+            (Some(name), _, _) => format!("{} · {name}", clip_name(&c.project, first)),
+            (_, Some(t), _) => format!("{} (consolidated)", t.name),
+            (_, None, [one]) => format!("{} (in place)", clip_name(&c.project, one)),
             _ => format!("{} + {} (in place)", clip_name(&c.project, first), picked.len() - 1),
         };
         let color = from_track.as_ref().map_or_else(|| clip_color(&c.project, first), |t| t.color.clone());
@@ -1386,7 +1562,7 @@ impl Engine {
             if ids.contains(&x.id) {
                 // a clip crossing an edge of the time selection is split there: the parts
                 // outside keep playing as they were, the rendered part inside is muted
-                if range.is_some() {
+                if split {
                     let (start, end) = (x.start, x.start + x.len);
                     if start < from - 1e-6 {
                         let mut before = x.clone();
@@ -1446,7 +1622,7 @@ impl Engine {
             c.project.tracks[at as usize].consolidated =
                 Some(crate::model::Consolidated { track: t.id, clips: picked.iter().map(|x| x.id).collect(), channels: frozen.clone() });
         }
-        push_undo(&mut c, before, Some(if freeze.is_some() { "Consolidate track" } else { "Export in place" }.into()));
+        push_undo(&mut c, before, Some(effect.unwrap_or(if freeze.is_some() { "Consolidate track" } else { "Export in place" }).into()));
         c.revision += 1;
         self.sync(&mut c, Dirty { timeline: true, mixer: true, ..Default::default() });
         self.changed(c);

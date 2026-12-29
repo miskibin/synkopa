@@ -16,6 +16,7 @@ import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
 import { delayMs, loopGain } from '../lib/delay';
 import { loopPos, loopSpan, type BeatRange } from '../lib/patLoop';
 import { endNote, heldNotes, patTakeNotes, type PlayedNote } from '../lib/patTake';
+import { transitionNames, variationNames, type TransitionArgs, type VariationArgs, type VariationReply } from './backend';
 import type { Backend, EventMap, OsDropEvent, PluginChan, PluginStrip } from './backend';
 import { encodeFrame, SCOPE_LEN, SPEC_BANDS, type EncFx } from './telemetry';
 import { BUILTIN, demoProject, emptyProject, mockCatalog, sketchProject } from './mockData';
@@ -3292,6 +3293,80 @@ export class MockBackend implements Backend {
       fadeInMs: c.fadeIn * rate * 1000, fadeOutMs: c.fadeOut * rate * 1000 });
     return { sourceId: src.id, sampler, root: c.root ?? SAMPLE_ROOT, name, color: src.color, rendered: false, vol, pan };
   }
+  async smartVariation(a: VariationArgs): Promise<VariationReply> {
+    await delay(20);
+    const p = this.p;
+    const c = p.clips.find(c => c.id === a.clipId && !c.muted);
+    if (!c || a.revision !== this.revision) throw new Error('Reopen Smart Variations');
+    if (c.len < 1 || c.len > 32.000001 || c.len * this.spb() > 120) throw new Error('Choose a clip of 1–32 beats');
+    const seconds = c.len * this.spb() + 0.15;
+    if (a.mode === 'original') return { seconds };
+    const pt = c.kind === 'pat' ? p.patterns.find(x => x.id === c.ref) : null;
+    const channels = p.channels ?? [];
+    const motif: Note[] = [];
+    // The browser mock cannot analyse audio files. Only project notes are available.
+    if (pt && pt.len > 0) {
+      for (let rep = Math.floor(c.offset / pt.len) * pt.len; rep < c.offset + c.len; rep += pt.len) {
+        for (const n of pt.notes) {
+          const ch = channels.find(ch => ch.id === n.ch);
+          if (!ch || ch.mute || n.slide || n.muted || (a.sourceChannel != null && a.sourceChannel !== ch.id)) continue;
+          if (ch.kind === 'sample' && !factoryFile(p.sources.find(s => s.id === ch.source)?.path ?? '')?.pitched) continue;
+          const step = n.step + (rep - c.offset) * 4;
+          if (step >= 0 && step < c.len * 4) motif.push({ ...n, step, p: n.p ?? ch.root });
+        }
+      }
+    }
+    if (!motif.length) throw new Error('No clear pitches. Choose a melodic pattern.');
+    motif.sort((x,y) => x.step - y.step);
+    let next = p.nextId;
+    const channelId = a.target ?? next++, patternId = next++, clipId = next++;
+    const notes: Note[] = [];
+    for (let step = 0; step < c.len * 4 - 0.2; step += 2) {
+      const current = motif.filter(n => n.step <= step && n.step + n.len > step);
+      const past = motif.filter(n => n.step <= step);
+      const prev = past.at(-1);
+      if (!prev) continue;
+      if (a.kind === 'answer' && (current.length || step - prev.step - prev.len > 4)) continue;
+      if (a.kind === 'shadow' && !current.some(n => n.step === step)) continue;
+      const n = a.kind === 'arpeggio' ? motif[(step / 2) % motif.length] : a.kind === 'answer' ? past.at(-2) ?? prev : prev;
+      let pitch = n.p ?? 60;
+      while (pitch < 55) pitch += 12;
+      while (pitch > 78) pitch -= 12;
+      notes.push({ ch: channelId, step, len: Math.min(1.6, c.len * 4 - step), p: pitch + a.octave * 12, v: 0.65 });
+    }
+    if (!notes.length) throw new Error('No space for a reply. Try Shadow or Arpeggio.');
+    if (a.mode === 'plan') return { notes, motif, context: p.clips.some(x => x.id !== c.id && !x.muted && x.start < c.start + c.len && x.start+x.len > c.start && p.patterns.find(pt => x.kind === 'pat' && pt.id === x.ref)?.notes.some(n => n.p != null)) };
+    if (a.mode === 'preview') return { seconds };
+    const color = '#55cbb2', name = variationNames[a.kind], ops: Op[] = [];
+    if (a.target == null) ops.push({ op: 'putChannel', channel: { id: channelId, name: 'Velvet Rhodes', color, kind: 'synth',
+      synth: { preset: 'Velvet Rhodes', params: {} }, vol: 0.67, pan: 0, mute: false, solo: channelSoloActive(channels,p.tracks), insert: null, root: 60 } });
+    const bar = barBeatsAt(compiledSig(p.sigPoints), c.start);
+    const len = Math.ceil(c.len / bar - 1e-6) * bar;
+    ops.push({ op: 'putPattern', pattern: {id: patternId, name, color, notes, bar, len, minLen:len} },
+      { op: 'putTrack', track: { ...newTrack(next++, p.tracks.length), color, name, solo: p.tracks.some(t => t.solo) } },
+      { op: 'putClips', clips: [newClip(clipId, p.tracks.length, c.start, c.len, 'pat', patternId)] });
+    this.p = applyAll(p, ops);
+    this.p.nextId = Math.max(this.p.nextId, next);
+    this.pushUndo(p, 'Smart Variation'); this.changed();
+    return { clipId, patternId, channelId, revision: this.revision };
+  }
+  async smartTransition(a: TransitionArgs) {
+    await delay(30);
+    const cs = this.p.clips.filter(c => a.clipIds.includes(c.id) && c.kind !== 'auto' && !c.muted);
+    if (!cs.length || cs.length !== a.clipIds.length || a.revision !== this.revision) throw new Error('Reopen Smart Transitions');
+    if (a.kind === 'snareRoll' && !this.p.channels?.some(ch => ch.id === a.rollChannel && ch.kind === 'sample' && !ch.frozen && !ch.mute)) {
+      throw new Error('Choose a project sample for the roll');
+    }
+    const span = Math.max(...cs.map(c => c.start + c.len)) - Math.min(...cs.map(c => c.start));
+    if (span < a.beats - 1e-6 || span * this.spb() > 120) throw new Error('Choose a shorter selection or effect');
+    if (a.mode !== 'apply') {
+      const end = Math.max(...cs.map(c => c.start + c.len));
+      const after = this.p.clips.reduce((last, c) =>
+        !c.muted && c.kind !== 'auto' && c.start < end + 2 ? Math.max(last, c.start + c.len - end) : last, 0);
+      return { seconds: (Math.min(span, a.beats + 2) + Math.min(after, 2)) * this.spb() };
+    }
+    return this.bounceInPlace(a.clipIds, undefined, undefined, transitionNames[a.kind]);
+  }
   /** engine.rs `export_in_place`: one audio clip over the selection's span on a new track below it, routed to the master.
    *  The engine's clip also carries the effect tail past the span; the mock renders no effects, so it has none. */
   async exportInPlace(clipIds: Id[], range?: [number, number]) {
@@ -3326,7 +3401,7 @@ export class MockBackend implements Backend {
     this.pushUndo(prev, 'Unfreeze track'); this.changed();
     return { revision: this.revision };
   }
-  private bounceInPlace(clipIds: Id[], range?: [number, number], freeze?: { trackId: Id; fromSongStart: boolean }) {
+  private bounceInPlace(clipIds: Id[], range?: [number, number], freeze?: { trackId: Id; fromSongStart: boolean }, effect?: string) {
     if (range && !(range[1] - range[0] >= 1e-6 && range[0] >= 0)) throw new Error('the time selection is empty');
     const anySolo = this.p.tracks.some(t => t.solo);
     const audible = (c: Clip) => { const t = this.p.tracks[c.track]; return !c.muted && !!t && !t.muted && (!anySolo || t.solo); };
@@ -3342,7 +3417,7 @@ export class MockBackend implements Backend {
     const fromTrack = freeze ? this.p.tracks.find(x => x.id === freeze.trackId) : undefined;
     const srcName = (c: Clip) => (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.name : this.p.sources.find(x => x.id === c.ref)?.name) ?? 'Render';
     const color = fromTrack?.color ?? (first.kind === 'pat' ? this.p.patterns.find(x => x.id === first.ref)?.color : this.p.sources.find(x => x.id === first.ref)?.color) ?? '#47b8a8';
-    const name = fromTrack ? fromTrack.name + ' (consolidated)'
+    const name = effect ? srcName(first) + ' · ' + effect : fromTrack ? fromTrack.name + ' (consolidated)'
       : cs.length === 1 ? srcName(first) + ' (in place)' : srcName(first) + ' + ' + (cs.length - 1) + ' (in place)';
     const prev = structuredClone(this.p), sourceId = this.p.nextId++;
     const src: MockSource = { id: sourceId, name, color, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: (to - from) * this.spb(), sr: 48000, ch: 2, peakDb: -3, seed: hash(name) };
@@ -3378,7 +3453,7 @@ export class MockBackend implements Backend {
       this.p.channels = (this.p.channels ?? []).map(c => (frozen.includes(c.id) ? { ...c, frozen: true } : c));
       this.p.tracks[at] = { ...this.p.tracks[at], consolidated: { track: fromTrack.id, clips: cs.map(c => c.id), channels: frozen } };
     }
-    this.pushUndo(prev, freeze ? 'Consolidate track' : 'Export in place'); this.changed();
+    this.pushUndo(prev, effect ?? (freeze ? 'Consolidate track' : 'Export in place')); this.changed();
     return { sourceId, clipId, track: at, frozen };
   }
   // ---------- stem separation (app/src/stems_actions.rs) ----------

@@ -91,6 +91,8 @@ test('Audio clip menu keeps pitch and analysis handy, with export and vocal acti
   const root = app.locator(contextMenu);
   await expect(root.getByRole('menuitem', { name: 'Edit pitch…' })).toBeVisible();
   await expect(root.getByRole('menuitem', { name: 'Detect tempo, key and chords…' })).toBeVisible();
+  await expect(root.getByRole('menuitem', { name: /Smart Variations…\s*ALPHA/ })).toBeVisible();
+  await expect(root.getByRole('menuitem', { name: 'Smart Transitions…', exact: true })).toBeVisible();
   await expect(root.getByRole('menuitem', { name: /Duplicate|Auto vocal|Export in place|Select all from this source/ })).toHaveCount(0);
   await root.getByRole('menuitem', { name: 'Audio tools' }).hover();
   const sub = app.locator('.ctxmenu.submenu');

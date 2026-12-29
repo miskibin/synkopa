@@ -97,7 +97,26 @@ export interface EventMap {
   'midi-learn': MidiLearnResult;
 }
 
+export const transitionNames = {
+  tapeStop: 'Tape Stop', stutter: 'Stutter', reverseReverb: 'Reverse Reverb', filterSweep: 'Filter Sweep', drumFill: 'Drum Fill', snareRoll: 'Snare Roll',
+} as const;
+export type TransitionKind = keyof typeof transitionNames;
+export interface TransitionArgs {
+  clipIds: Id[]; revision: number; kind: TransitionKind; rollChannel?: Id; beats: number; amount: number; mode: 'original' | 'preview' | 'apply';
+}
+
+export const variationNames = {answer: 'Answer', shadow: 'Shadow', arpeggio: 'Arpeggio'} as const;
+export type VariationKind = keyof typeof variationNames;
+export interface VariationArgs {
+  clipId: Id; revision: number; kind: VariationKind; octave: number; sourceChannel: Id | null; target: Id | null;
+  mode: 'original' | 'preview' | 'plan' | 'apply';
+}
+export interface VariationPlan { notes: import('./types').Note[]; motif: import('./types').Note[]; context: boolean }
+export type VariationReply = VariationPlan | { seconds: number } | { clipId: Id; patternId: Id; channelId: Id; revision: number } | { cancelled: true };
+
 export interface Backend {
+  smartVariation(args: VariationArgs): Promise<VariationReply>;
+  smartTransition(args: TransitionArgs): Promise<{ seconds: number } | { clipId: Id; sourceId: Id; track: number } | { cancelled: true }>;
   readonly isMock: boolean;
   getState(): Promise<StateDto>;
   applyOps(ops: Op[], opts?: { label?: string; transient?: boolean; ifRevision?: number }): Promise<{ revision: number }>;

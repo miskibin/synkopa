@@ -551,3 +551,24 @@ fn a_video_render_sends_its_scene_and_colours() {
     assert_eq!(v["colors"], json!("accent"));
     assert_eq!(v["accent"], json!("amber"));
 }
+
+#[test]
+fn smart_transition_dispatches_the_whole_selection() {
+    let (cmd, a) = sent_for(&["transition", "--clip", "8,9", "--kind", "reverseReverb", "--amount", "0.7", "--beats", "4"]);
+    assert_eq!(cmd, "smart_transition");
+    assert_eq!(a, json!({"clipIds":[8,9],"kind":"reverseReverb","amount":0.7,"beats":4.0}));
+}
+
+#[test]
+fn smart_variation_sends_the_source_and_destination_independently() {
+    let (cmd, a) = sent_for(&["variation", "--clip", "4", "--source-channel", "7", "--target", "8", "--kind", "shadow", "--plan"]);
+    assert_eq!(cmd, "smart_variation");
+    assert_eq!(a, json!({"clipId":4,"kind":"shadow","octave":-1,"sourceChannel":7,"target":8,"plan":true}));
+}
+
+#[test]
+fn smart_transition_roll_forwards_the_sampler_id() {
+    let (cmd, a) = sent_for(&["transition", "--clip", "9", "--kind", "snareRoll", "--roll-channel", "101"]);
+    assert_eq!(cmd, "smart_transition");
+    assert_eq!(a["rollChannel"], 101);
+}
