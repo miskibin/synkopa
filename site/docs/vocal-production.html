@@ -177,7 +177,7 @@
           </figure>
 
           <h3>Let Synkopa pull a note into tune</h3>
-          <p>The editor starts in Natural. With a scale selected and Speed at 50 ms or slower, it favors a nearby chord tone when a note lies within 15 cents of the midpoint between two scale notes. It uses audible MIDI chords and leaves short notes under 120 ms out of this decision. Click the block, pick the <strong>Natural</strong> style in the toolbar (beside <strong>STRENGTH</strong>), then click <strong>Correct 1 selected</strong>. With nothing selected, the button reads <strong>Correct all</strong>.</p>
+          <p>The editor starts in Natural. Click the block, pick the <strong>Natural</strong> style in the toolbar (beside <strong>STRENGTH</strong>), then click <strong>Correct 1 selected</strong>. With nothing selected, the button reads <strong>Correct all</strong>.</p>
           <dl class="terms">
             <dt>STRENGTH</dt>
             <dd>How far each note moves toward the target: 100% lands exactly on it.</dd>
@@ -261,7 +261,7 @@
                 <source src="audio/pitch-example-tuned.mp3" type="audio/mpeg">
               </audio>
             </p>
-            <p>The example uses three synthesized vowel-like notes, tuned with the built-in detector. The tuned notes measured within 1 cent of the targets.</p>
+            <p>The example uses three synthesized vowel-like notes.</p>
             <p>To reproduce it from the command line, download the <a href="audio/pitch-example-take.mp3" download>original take</a> and the <a href="audio/pitch-example-reference.mp3" download>guide melody</a> and run this command in that folder.</p>
             <pre style="overflow-x: auto;"><code>synkopa tune-file --yin --take pitch-example-take.mp3 --reference pitch-example-reference.mp3 --out pitch-example-tuned.wav</code></pre>
           </details>
@@ -283,7 +283,7 @@
             <li>Right-click the vocal clip's name, open <strong>Audio tools</strong> (or <strong>Auto vocal</strong> on a comp) and choose <strong>Auto vocal — singing</strong>, or <strong>Auto vocal — rap</strong> for faster leveling and harder tuning.<span class="result">Synkopa analyzes the take, may even out its volume in the recording itself, and adds effects to the insert: leveling, compression, a de-esser, pitch correction in the song's key, a little reverb and a limiter.</span></li>
             <li>Play the vocal in the full mix and adjust or bypass effects you do not need.</li>
           </ol>
-          <p>The track must play through its own insert, not the Master. On a comp, Auto vocal flattens it first. When it bakes the volume-evening — normally the first time on a clip — it adds <strong>two undo steps</strong>: the bake, and the inserted effect chain, so <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes the chain first and a second press removes the bake. When the audio was already baked, only the chain changes and a single <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes it.</p>
+          <p>The track must play through its own insert, not the Master. On a comp, Auto vocal flattens it first. If it also evens the volume in the recording (normally the first time on a clip), that is <strong>two undo steps</strong>: <kbd>Ctrl</kbd> + <kbd>Z</kbd> removes the chain first, a second press the volume change.</p>
           <dl class="terms">
             <dt>Compression</dt>
             <dd>Turns down the loudest moments so the quiet and loud words sit closer together.</dd>

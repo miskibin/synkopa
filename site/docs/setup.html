@@ -86,7 +86,7 @@
       <article class="prose">
         <section>
           <h2 id="install">1. Install Synkopa</h2>
-          <p>Synkopa is free. Open the <a href="../#download">Synkopa downloads</a> and click <strong>Windows</strong> or <strong>macOS</strong> to download the installer. If GitHub opens, choose the installer under <strong>Assets</strong> (files starting with <code>updater-</code> are for the app's own updates; you do not need them). On Linux, click <strong>Linux</strong> and choose your package there.</p>
+          <p>Synkopa is free. Open the <a href="../#download">Synkopa downloads</a> and click <strong>Windows</strong> or <strong>macOS</strong> to download the installer. If GitHub opens, choose the installer under <strong>Assets</strong> (not the files starting with <code>updater-</code>). On Linux, click <strong>Linux</strong> and choose your package there.</p>
           <table class="windows">
             <thead><tr><th>Your computer</th><th>Download</th><th>What works</th></tr></thead>
             <tbody>
@@ -101,7 +101,7 @@
             <li>Double-click the downloaded <code>-setup.exe</code> file.</li>
             <li>Follow the installer.<span class="result">Synkopa is installed, and <code>.synkopa</code> project files open in it from Explorer.</span></li>
           </ol>
-          <p>The Windows installer is code-signed (SignPath), so Windows can verify who published it. The first days, while the installer is still new, Windows may still show <strong>Windows protected your PC</strong>: click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+          <p>While a new release is still fresh, Windows may show <strong>Windows protected your PC</strong>: click <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
 
           <h3>macOS</h3>
           <p>Synkopa is not notarized by Apple yet, so macOS blocks it the first time you start it. You allow it once and it opens normally from then on.</p>
@@ -124,7 +124,7 @@
 
         <section>
           <h2 id="welcome">2. Start Synkopa and play the demo</h2>
-          <p>The first time you start Synkopa, it opens <strong>Make your first beat</strong>, the <a href="first-song.html#guided">guided start</a>. To check your sound first with a finished song, use the play icon beside <strong>Open demo project</strong> to open Night Tram and start playback immediately. To open it paused, follow these steps.</p>
+          <p>The first time you start Synkopa, it opens <strong>Make your first beat</strong>, the <a href="first-song.html#guided">guided start</a>. To check your sound with a finished song, click the play icon beside <strong>Open demo project</strong> to open and play Night Tram. To open it paused:</p>
           <ol>
             <li>Click <strong>Open demo project</strong>.<span class="result">Night Tram, a 24-bar song with guitar and rock drums, opens.</span></li>
             <li>Press <kbd>Space</kbd>.<span class="result">You hear the song and a line (the playhead) moves across the Playlist, the big timeline in the middle.</span></li>
@@ -132,17 +132,16 @@
           </ol>
           <p>Already past that screen? Choose <strong>File → Open recent → Night Tram</strong>. For the original trap demo choose <strong>OBSIDIAN 2093</strong> in the same menu. <strong>Help → Guided start…</strong> brings the guided start back.</p>
           <figure><img src="images/demo-projects.webp" width="450" height="412" alt="File → Open recent with Night Tram and OBSIDIAN 2093 under Demo projects." loading="lazy"></figure>
-          <div class="note"><p>Would you rather make something of your own right away? Choose <strong>File → New from template…</strong>, pick a genre under <strong>Factory templates</strong>, and Synkopa writes a short playable arrangement — drums, bass, chords and a melody as regular, editable patterns. <a href="first-song.html#sketch">Start from a sketch</a> walks through it.</p></div>
+          <div class="note"><p>Would you rather make something of your own? <a href="first-song.html#sketch">Start from a sketch</a>.</p></div>
           <div class="note"><p>Heard the song? Your setup is done. Go to <a href="basics.html">How Synkopa works</a>, or straight to <a href="first-song.html">Make your first song</a>. If the playhead moved but you heard nothing, continue with the next step.</p></div>
         </section>
 
         <section>
           <h2 id="audio">3. Choose where the sound plays</h2>
-          <p>Synkopa plays through the device your computer uses by default. If that is not where your headphones or speakers are, or if you have an <dfn>audio interface</dfn> (an external sound card for microphones and studio speakers), choose it here.</p>
-          <p>The settings, in plain words:</p>
+          <p>Synkopa plays through your computer's default device. Choose another here, for example an <dfn>audio interface</dfn> (an external sound card for microphones and studio speakers).</p>
           <dl class="terms">
             <dt>Driver</dt>
-            <dd>How Synkopa talks to your sound hardware. On Windows, <strong>WASAPI</strong> works with every sound card; choose <strong>ASIO</strong> only if your audio interface came with an ASIO driver, which gives less delay. On a Mac there is only <strong>CoreAudio</strong>, as the Driver list spells it. On Linux, choose <strong>ALSA</strong>, or <strong>JACK</strong> if you run JACK or PipeWire. Each driver keeps its own devices, buffer and recording offset, so switching back brings them back.</dd>
+            <dd>How Synkopa talks to your sound hardware. On Windows, <strong>WASAPI</strong> works with every sound card; choose <strong>ASIO</strong> only if your audio interface came with an ASIO driver, which gives less delay. On a Mac there is only <strong>CoreAudio</strong>, as the Driver list spells it. On Linux, choose <strong>ALSA</strong>, or <strong>JACK</strong> if you run JACK or PipeWire.</dd>
             <dt>Output</dt>
             <dd>The device you listen on. <strong>Default</strong> follows your system's sound settings. With <strong>ASIO</strong>, the list holds every ASIO driver installed on the computer: choose the one for your interface. <strong>Default</strong> there takes the first driver that starts.</dd>
             <dt>Input</dt>
@@ -184,35 +183,32 @@
           </ul>
           <h3>When a device is unplugged</h3>
           <ul>
-            <li><strong>The output disappears</strong> (you unplug the interface or headphones, or Windows switches its default device): Synkopa waits about a second for Windows to finish the change, then reopens the output once. A message says the audio device was reopened. If the device keeps failing, Synkopa waits longer between tries and stops after eight tries, stopping playback and recording. Synkopa then checks every few seconds whether the device is connected again and reopens it once it is back; you can also choose another device in <strong>Settings → Audio</strong>.</li>
-            <li><strong>The recording input disappears</strong> (you unplug the microphone or USB interface you record from): playback keeps going, but recording and monitoring stop (the part already recorded is kept). Synkopa closes the input and shows “Recording input lost” in a message and under <strong>Status</strong>. Plug it back in and arm recording again, or choose another <strong>Input</strong>.</li>
-            <li><strong>Changing only the Input or Input channel</strong> (WASAPI and the other non-ASIO drivers) switches the recording input without restarting the output, so the song keeps playing. Changing the Output, Driver, sample rate or buffer restarts the audio for a moment.</li>
+            <li><strong>Output:</strong> Synkopa reopens it by itself. If it keeps failing, playback and recording stop; reconnect the device or choose another in <strong>Settings → Audio</strong>.</li>
+            <li><strong>Recording input:</strong> playback goes on, recording and monitoring stop (what was already recorded is kept). Plug it back in and arm recording again, or choose another <strong>Input</strong>.</li>
+            <li>Changing the Output, Driver, sample rate or buffer restarts the audio for a moment. Changing only the Input or Input channel does not (except with ASIO).</li>
           </ul>
           <p>Sound works but one project is silent? See <a href="reference.html#playback">The project plays in silence</a>. Ready to record? <a href="record.html#input">Set up a microphone</a> or <a href="midi.html">connect a MIDI keyboard</a>.</p>
         </section>
 
         <section>
           <h2 id="browser">Try Synkopa in the browser</h2>
-          <p>To try Synkopa without installing it, open <a href="https://synkopa.vps3.simafri.cloud">synkopa.vps3.simafri.cloud</a>. It is the full Synkopa window, and every edit, play and export runs on a real Synkopa engine on our server. Each visitor gets an engine of their own. Sound starts after your first click or key press, about a tenth of a second behind the playhead plus your network delay. A note in the lower-left corner on your first visit says so; click <strong>Got it</strong> to hide it. The first visit on a computer also opens <strong>Make your first beat</strong>: pick a genre to learn step by step, <strong>Open demo project</strong> to hear a finished song, or <strong>Full studio</strong> to start from an empty project. Your browser remembers that choice and does not ask again.</p>
-          <p>Your browser also keeps your project: a few seconds after each change (and at once when you leave or hide the page) Synkopa stores a copy in this browser, and the next visit, or a reload, opens it again where you left off. Nothing is kept on the server, and another browser or device starts fresh. A project with more than 24 MB of your own imported audio is not kept: save it with <strong>File → Save</strong>. Clearing the site's data in your browser forgets the project.</p>
-          <p>On a phone, the demo opens straight into its phone view, with no note or guided start first. On a computer, it needs a window at least 960 pixels wide. In a narrower window it shows a note instead of the studio: <strong>Send the link to my computer</strong> shares or copies the address, <strong>Show mobile version</strong> opens the phone view, and <strong>Open anyway</strong> starts the full window regardless. Widening the window (or turning a tablet sideways) opens the full demo by itself.</p>
-          <p>The phone view works with the phone upright or sideways, and goes full screen at your first tap where the browser allows (Android does, iPhone Safari does not). Upright, the <strong>PAT</strong> / <strong>SONG</strong> / <strong>MIX</strong> switch takes a row of its own and the Mixer shows its channels above the selected channel's effects. The page does not zoom or scroll under your fingers. The bar on top has the <strong>PAT</strong> / <strong>SONG</strong> / <strong>MIX</strong> switch, <strong>Play</strong>, <strong>Stop</strong> and tempo <strong>−</strong> / <strong>+</strong>. <strong>PAT</strong> shows the Channel rack and plays the pattern; <strong>SONG</strong> shows the Playlist and plays the song. <strong>MIX</strong> shows the Mixer and keeps playing whichever of the two was on; tap <strong>PAT</strong> or <strong>SONG</strong> to go back. It has each channel’s fader, meter and on/off light, and the effects of the selected channel: tap an effect to open it over the whole screen, or <strong>Add effect</strong> to add one. One window is open at a time; what does not fit the height scrolls. Only what a beat needs is there. In the Channel rack (the pattern picker, its length, each channel’s on/off light and name), tap a step to light it or put it out, tap a name to open the channel’s instrument or sampler over the whole screen (<strong>×</strong> closes it), and swipe the steps (or the names) to scroll to more bars and channels; the wide scrollbars beside and under the steps travel further in one drag. A swipe never lights steps: tap each one. In the Playlist, <strong>Draw</strong> places (tap an empty spot) and moves clips and <strong>Delete</strong> removes them; swipe an empty part of the lanes to scroll, or drag the bar at the top or the one on the right; on a phone they only scroll, and the four-corners button at its right end fits the whole song on screen. There is no Piano roll, Browser, menu, channel knobs, swing or routing in it: for those, or to open projects, use the demo on a computer. You can also open it on any screen with <code>?mobile</code> after the address.</p>
+          <p>To try Synkopa without installing it, open <a href="https://synkopa.vps3.simafri.cloud">synkopa.vps3.simafri.cloud</a>. It is the full Synkopa window, running on our server. Sound starts after your first click or key press, about a tenth of a second behind the playhead plus your network delay.</p>
+          <p>Your browser keeps a copy of your project and reopens it on your next visit. It is not kept on the server or shared with other browsers, a project with more than 24 MB of your own imported audio is not kept, and clearing the site's data forgets it. To keep it for sure or move it to another computer, use <strong>File → Save</strong>.</p>
+          <p>On a phone, the demo opens in a phone view with <strong>PAT</strong> / <strong>SONG</strong> / <strong>MIX</strong>, <strong>Play</strong>, <strong>Stop</strong> and tempo. It has only what a beat needs: tap steps one by one and swipe to scroll in the Channel rack; <strong>Draw</strong> and <strong>Delete</strong> clips in the Playlist; faders, lights and effects in the Mixer. There is no Piano roll, Browser, menu, channel knobs, swing or routing, and you cannot open projects: use a computer for those. A computer window narrower than 960 pixels offers the same view (<strong>Show mobile version</strong>) or <strong>Open anyway</strong>; adding <code>?mobile</code> to the address opens it on any screen.</p>
           <ul>
             <li><strong>File → Save</strong> downloads the <code>.synkopa</code> file. <strong>File → Open</strong> uploads one, so you can keep working in the desktop app.</li>
-            <li><strong>File → Export → Audio</strong> renders WAV, MP3 or FLAC on the server and downloads the file, cover art included. <strong>Stems</strong> downloads one ZIP with a file per track (512 MB of audio at most), and the project ZIP carries your song with its audio.</li>
+            <li><strong>File → Export → Audio</strong> renders WAV, MP3 or FLAC on the server and downloads the file, cover art included. <strong>Stems</strong> downloads one ZIP (512 MB of audio at most); the project ZIP works too.</li>
             <li>MIDI and MusicXML files open from your computer and download when you export them.</li>
-            <li>FX chains and templates you save stay in this browser and are there on your next visit. Clearing the site's data removes them.</li>
             <li>Import audio from your computer, or drag files onto the window. They are uploaded (32 MB at most). The Library has the Synkopa sample kits.</li>
-            <li><strong>Make your first beat</strong> works as in the app: pick <strong>Trap</strong> or <strong>Lo-Fi</strong> and build it step by step.</li>
-            <li><strong>File → Settings…</strong> shows only <strong>General</strong> and <strong>Look</strong>. Audio and MIDI devices, plugins and updates are set up in the desktop app.</li>
+            <li><strong>File → Settings…</strong> shows only <strong>General</strong> and <strong>Look</strong>.</li>
             <li>Not in the browser: the microphone and recording audio, plugins (VST3, CLAP, LV2), MIDI devices, your own Library folders, video export, and the tools that need a downloaded AI model (splitting a song into stems, vocal cleanup, chord and song-structure detection, singing voices). <a href="../#download">Download Synkopa</a> for those.</li>
-            <li>The demo serves a few visitors at a time. A tab left idle for 30 minutes is disconnected; reload the page to continue with the copy your browser kept. To move a project to another computer or keep it for sure, save it as a file.</li>
-            <li>The demo counts which features visitors use, anonymously and without cookies, so we can see what people find and what they miss. It never sends what you make. The <strong>Privacy</strong> link in the first-visit note and in <strong>File → Settings…</strong> explains what is counted and turns it off for your browser. The desktop app sends no usage data.</li>
+            <li>The demo serves a few visitors at a time. A tab left idle for 30 minutes is disconnected; reload the page to continue with the copy your browser kept.</li>
+            <li>The demo counts which features visitors use, anonymously and without cookies, never what you make. The <strong>Privacy</strong> link in <strong>File → Settings…</strong> explains it and turns it off. The desktop app sends no demo analytics.</li>
           </ul>
         </section>
         <section>
           <h2 id="buffer">Fix crackles and recording delay</h2>
-          <p>Synkopa computes sound in small chunks, the <dfn>buffer</dfn>. A larger buffer gives the computer more time per chunk, so it crackles less, but everything you play or sing comes back a little later. That delay is called <dfn>latency</dfn>. Pick the smallest buffer that plays without crackles.</p>
+          <p>Synkopa computes sound in small chunks, the <dfn>buffer</dfn>. A larger buffer crackles less, but what you play or sing comes back later (<dfn>latency</dfn>). Pick the smallest buffer that plays without crackles.</p>
 
           <h3>Playback crackles or drops out</h3>
           <p>A crackle happens when a chunk is not ready in time. Synkopa counts each one as an <dfn>underrun</dfn>. The CPU meter in the toolbar flashes red when one happens.</p>
@@ -223,35 +219,19 @@
           </ol>
           <p>Still crackling? Close other heavy programs. Many instances of heavy plugins cost the most.</p>
 
-          <h3>You hear yourself late while recording</h3>
-          <p>When you play a MIDI keyboard or sing through Synkopa, a large buffer makes the sound reach your headphones late. Choose a smaller <strong>Buffer</strong> while you record, then raise it again for mixing.</p>
-
-          <h3>Recordings land behind the beat</h3>
-          <p>Your interface takes a few milliseconds to send sound out and bring it back. Synkopa can measure that delay once and shift every new recording back into time.</p>
-          <ol>
-            <li>In a quiet room, hold the microphone near a speaker or one headphone cup.</li>
-            <li>In <strong>File → Settings… → Audio</strong>, click <strong>Measure latency</strong>.<span class="result">Synkopa plays a few clicks for about five seconds, then fills in <strong>Recording offset</strong>.</span></li>
-            <li>Record a short test against the metronome (<kbd>Ctrl</kbd> + <kbd>M</kbd>) and check that the waveform lines up with the beat.</li>
-          </ol>
-          <p>If Synkopa reports an uncertain measurement, move the microphone closer, turn the volume up and try again. A positive offset moves recordings earlier.</p>
+          <h3>You hear yourself late, or recordings land behind the beat</h3>
+          <p>Choose a smaller <strong>Buffer</strong> while you record. To shift takes back into time, click <strong>Measure latency</strong>: see <a href="record.html#latency">Hear yourself on time</a>. Then record a test against the metronome (<kbd>Ctrl</kbd> + <kbd>M</kbd>) to check it.</p>
           <div class="note"><p>With the JACK driver on Linux, JACK or PipeWire sets the sample rate and buffer size. Change them there.</p></div>
         </section>
 
         <section>
           <h2 id="workspace">Arrange the windows</h2>
-          <p>The Channel Rack, the Piano roll and the Mixer can float over the Playlist or dock to an edge of the screen. Arrange them so the windows you use most stay in view.</p>
-          <ol>
-            <li>Open a window with its key: Channel Rack <kbd>F6</kbd>, Piano roll <kbd>F7</kbd>, Mixer <kbd>F9</kbd>.</li>
-            <li>To dock it, drag its title bar to the left, right or bottom edge (anywhere along it, or onto the arrow there), or choose a position in <strong>View → Window layout</strong>.</li>
-            <li>To give the Mixer the whole screen, double-click its title bar.</li>
-          </ol>
-          <p>On the right, the toolbar has a large named button for each main window: <strong>Browser</strong>, <strong>Playlist</strong>, <strong>Piano roll</strong>, <strong>Channel rack</strong> and <strong>Mixer</strong>. A lit button means the window is open. When the Synkopa window is too narrow for the names, only the icons stay; hover over one to see what it opens.</p>
-          <p>Show or hide the Playlist with the <strong>Playlist</strong> button in the toolbar or <strong>View → Playlist</strong> (useful when working in a floating Piano roll and Channel Rack); playback and your arrangement keep running unchanged. <kbd>F5</kbd> restores a hidden Playlist, or brings it to the front and hides floating windows (press it again to show them); a floating Playlist comes to the front, or hides when it already is in front. The Playlist can also float or dock like the other windows (see <a href="basics.html">Basics</a>). Drag a floating Channel Rack's corner to make it more compact horizontally or vertically without shrinking its controls. <kbd>F11</kbd> switches full screen. If you lose track of a window, <strong>View → Window layout → Reset window layout</strong> docks the Mixer at the bottom, floats the Channel Rack and Piano roll, and shows the Browser and the maximized Playlist.</p>
+          <p>The windows can float over the Playlist, dock to an edge or be hidden: see <a href="basics.html#windows">The five windows</a>. <strong>View → Window layout → Reset window layout</strong> docks the Mixer at the bottom, floats the Channel Rack and Piano roll, and shows the Browser and the maximized Playlist.</p>
           <h3 id="side-panels">Browser and Patterns on either side</h3>
-          <p>Drag the Browser's tab bar to the left or right edge to move it there. Drag the <strong>Patterns</strong> heading (on the <strong>Project</strong> tab) out of the Browser to keep your patterns open beside samples or plugins. Right-click either one for the same docking choices; <strong>×</strong> on the separate Patterns panel, or <strong>Move back to Browser</strong>, returns it.</p>
-          <p>To change how Synkopa looks, open <strong>File → Settings… → Look</strong>: <strong>Theme</strong>, interface <strong>Scale</strong>, <strong>Channel Rack step spacing</strong>, <strong>Plugin icons</strong> (a symbol for the kind of plugin, or its initials), <strong>Tempo lane on the Playlist</strong>, <strong>Highlight the key in the Piano roll</strong> and <strong>Workspace background</strong> (see below). Language (English, Polish, German, Russian, Spanish or French), note preview and hints are in <strong>General</strong>. In <strong>General → Project → Transport clock</strong>, choose <strong>Bars and beats</strong> or <strong>Elapsed time</strong>. Clicking the toolbar clock switches the same setting.</p>
+          <p>The Browser and the <strong>Patterns</strong> list can each sit on either edge: see <a href="basics.html#browser">Search the Browser</a>.</p>
+          <p>To change how Synkopa looks, open <strong>File → Settings… → Look</strong>: <strong>Theme</strong>, interface <strong>Scale</strong>, <strong>Channel Rack step spacing</strong>, <strong>Plugin icons</strong> (a symbol for the kind of plugin, or its initials), <strong>Tempo lane on the Playlist</strong>, <strong>Highlight the key in the Piano roll</strong> and <strong>Workspace background</strong> (see below). Language (English, Polish, German, Russian, Spanish or French), note preview, hints and the <strong>Transport clock</strong> (<strong>Bars and beats</strong> or <strong>Elapsed time</strong>) are in <strong>General</strong>.</p>
           <p id="plugin-delay">Some effects delay the sound, and Synkopa lines the whole mix up to match. To see by how much, turn on <strong>Show plugin delay (PDC)</strong> in <strong>Settings → General</strong>: the Mixer's title bar and the effect's window then show the delay. Hiding it keeps the compensation active.</p>
-          <p>Under <strong>Look → Theme</strong>, choose <strong>Import FL Studio palette…</strong> and select an extracted <code>.flstheme</code> text file (also accepted as <code>.fltheme</code>, up to 128 KB). Synkopa follows the theme’s <strong>Hue</strong>, <strong>Saturation</strong> and <strong>Lightness</strong>, so a light FL Studio theme stays light and a dark one stays dark, and gives the Playlist the theme’s own grid colour when it has one. Colours that would be hard to read are replaced. If you imported a palette in version 0.9.68, import the file again to get its lightness. Background images, HTML and layouts are ignored. Palettes stay on this device. Importing the same name replaces its colours. Use × on a palette to remove it.</p>
+          <p>Under <strong>Look → Theme</strong>, <strong>Import FL Studio palette…</strong> takes an extracted <code>.flstheme</code> or <code>.fltheme</code> file (up to 128 KB). Its colours are applied, with hard-to-read ones replaced; background images and layouts are ignored. Palettes stay on this device; × removes one.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/settings-look.webp"><img src="images/settings-look.webp" width="1020" height="710" alt="Look settings showing Synkopa’s dark and light theme choices." loading="lazy"></a>
@@ -266,26 +246,27 @@
           <h3 id="workspace-background">Workspace background</h3>
           <p>When the Playlist is hidden, the space behind the floating windows shows a background. The styles under <strong>From your project</strong> are drawn from the open song and follow playback:</p>
           <ul>
-            <li><strong>Song map</strong>: the whole arrangement in miniature, with the markers as section names, the current bar (counted on the song’s time signatures) and the playhead. Muted clips and tracks, and tracks silenced by another track’s Solo, are left out.</li>
-            <li><strong>Key &amp; notes</strong>: the song falling onto a keyboard, like a piano roll turned on its side. Every note comes down at its real length and reaches the keys as it starts, so you see what is coming; the keyboard spans the octaves your song uses, with its key marked. Each drum channel gets a pad beside the keys, named under it, and its hits fall into it. While a pattern loops on its own, that pattern falls; your MIDI keyboard and the typing keyboard light the keys as you play, and the chord that sounds is named. Muted notes and channels are left out.</li>
-            <li><strong>Mix stage</strong>: each mixer insert as a light on a stage, in its pan order from left to right. The louder it has been playing, the closer to the front; the ring around it shows its stereo width.</li>
-            <li><strong>Signal grid</strong>: a field of glyphs that light up with the notes and the tracks playing now, with the bar and beat.</li>
-            <li><strong>Night train</strong>. The train follows playback and its lights pulse with the bass. Turn on Calm motion for a slower ride.</li>
-            <li><strong>Lighthouse</strong>: a lighthouse at night. The lamp turns with the bars and flashes at you on every downbeat, the bass raises the waves, the high end lights up the stars, and the ship sails to the harbour as the song plays, so you see how far in you are. Calm motion halves the turning speed.</li>
-            <li><strong>Schematic</strong>: a technical drawing of the transport: dials for the bar, the beat, the pattern and the song position, the master level and spectrum, and the six loudest inserts.</li>
-            <li><strong>Horizon</strong>: one quiet line with the mix breathing out from its centre over the last few seconds: the low end as a soft shape, the master level as a fine outline. It shows the tempo, the key and the song position under the line, and settles to a still line when the music stops. With <strong>Project</strong> colours it takes the colour of the insert leading the mix.</li>
+            <li><strong>Song map</strong>: the arrangement in miniature, with section names from the markers and the playhead.</li>
+            <li><strong>Key &amp; notes</strong>: notes fall onto a keyboard and drum hits into pads, with the current chord named.</li>
+            <li><strong>Mix stage</strong>: each mixer insert as a light, placed by pan, nearer the front the louder it plays; the ring shows stereo width.</li>
+            <li><strong>Signal grid</strong>: glyphs that light up with the notes and tracks playing now.</li>
+            <li><strong>Night train</strong>: a train whose lights pulse with the bass.</li>
+            <li><strong>Lighthouse</strong>: the lamp flashes on every downbeat and a ship reaches the harbour as the song ends.</li>
+            <li><strong>Schematic</strong>: dials for song position, master level and spectrum, and the six loudest inserts.</li>
+            <li><strong>Horizon</strong>: one line that moves with the mix, with tempo, key and song position.</li>
             <li><strong>Harmonic mesh</strong> and <strong>Note halo</strong>: abstract shapes that move with the notes and the mix.</li>
           </ul>
+          <p>Muted and soloed-out material is left out.</p>
           <p><strong>Presets</strong> are still backgrounds: <strong>Soft glow</strong>, <strong>Studio grid</strong>, <strong>Minimal</strong> or your own photo (<strong>Choose photo…</strong>). A photo is dimmed evenly, so a plain one-colour picture stays plain.</p>
-          <p>To change it, hover over the background and click the settings button in its top-right corner, or right-click the background and choose <strong>Customize background…</strong>. The same choices are in <strong>File → Settings… → Look → Workspace background</strong>. Each tile is a preview drawn from your project. Under the tiles:</p>
+          <p>To change it, hover over the background and click the settings button in its top-right corner, right-click it and choose <strong>Customize background…</strong>, or use <strong>File → Settings… → Look → Workspace background</strong>. Under the tiles:</p>
           <ul>
             <li><strong>Colours</strong>: <strong>Project</strong> uses your track and insert colours; <strong>Theme</strong> uses the theme’s accent colours (bass, mids and highs).</li>
-            <li><strong>Intensity</strong>: how bright and strong the background is, from 10% to 160%. Below 100% it also dims the whole background, labels included, so a low setting keeps it quiet behind the Piano roll and the Channel Rack. It dims or brightens a photo and the presets too.</li>
+            <li><strong>Intensity</strong>: brightness, 10% to 160%. Below 100% it dims the whole background, photos and presets included.</li>
             <li><strong>Song info</strong>: show or hide the section names, bar, key, tempo, time and insert names.</li>
-            <li><strong>Calm motion</strong>: slower, softer movement for the background you have chosen: meters rise gently and fall slowly, notes fall slower, glows and shapes swing less, Soft glow drifts at half speed. Each background remembers its own setting, so Key &amp; notes can stay calm while Horizon moves fully. Studio grid and Minimal never move, so the switch is off for them.</li>
-            <li><strong>React to music</strong>: when off, the background stays still while you play (it still follows where you move the playhead while stopped). With reduced motion turned on in your system, it stays still too.</li>
+            <li><strong>Calm motion</strong>: slower, softer movement, remembered per background.</li>
+            <li><strong>React to music</strong>: when off, the background stays still during playback.</li>
           </ul>
-          <p>Colours and Song info apply only to the styles from your project. When the transport is stopped and nothing sounds, the background stops redrawing, and with reduced motion turned on in your system it does not animate.</p>
+          <p>Colours and Song info apply only to the styles from your project. With reduced motion turned on in your system, backgrounds do not animate.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/workspace-background.webp"><img src="images/workspace-background.webp" width="1020" height="399" alt="The Song map background behind the Customize background panel, with style previews, Colours, Intensity, Song info and React to music." loading="lazy"></a>
@@ -308,22 +289,14 @@
             <li>When an update is ready, click <strong>Restart to update</strong> in the toolbar.</li>
             <li>Save your project if Synkopa asks about unsaved changes.<span class="result">Synkopa restarts in the new version and shows what changed.</span></li>
           </ol>
-          <p><strong>Optional usage statistics.</strong> On the desktop start screen or in What’s new after an update, expand <strong>What gets sent?</strong> to see the exact message. Synkopa reports a launch, the OS family and the Synkopa version, at most once per day (UTC). Only <strong>Enable sharing</strong> starts reporting. Skipping the offer leaves sharing off. You can also switch sharing on or off under <strong>File → Settings… → Updates</strong>. Turning it off stops future reports. Your projects and recordings stay private.</p>
+          <p><strong>Optional usage statistics.</strong> On the desktop start screen or in What’s new after an update, expand <strong>What gets sent?</strong> to see the exact message. Synkopa reports a launch, the OS family and the Synkopa version, at most once per day (UTC). Only <strong>Enable sharing</strong> starts reporting. Skipping the offer leaves sharing off. You can also switch sharing on or off under <strong>File → Settings… → Updates</strong>. Your projects and recordings stay private.</p>
           <p>To check right now, choose <strong>Help → Check for updates</strong>. If a new version is available, click <strong>Download update</strong>, then <strong>Restart and install</strong> when it is ready. To stop automatic updates, turn off <strong>Update automatically</strong> in <strong>File → Settings… → Updates</strong>; the same page shows your version, as does <strong>Help → About Synkopa</strong>.</p>
-          <p>If the connection drops during the download, Synkopa waits a moment and continues where it stopped. If it still cannot finish, <strong>Try again</strong> also continues from there instead of starting over. If an update fails, the version you have keeps working. You can install the newest version from the <a href="../#download">Synkopa downloads</a>.</p>
+          <p>A failed download continues where it stopped when you click <strong>Try again</strong>. If an update fails, your version keeps working; you can also install the newest one from the <a href="../#download">Synkopa downloads</a>.</p>
         </section>
 
         <section>
           <h2 id="voices">Install a voicebank (singing voices)</h2>
-          <p><a href="voice.html">Bake sung lyrics</a> sings a pattern's lyrics through a <dfn>DiffSinger voicebank</dfn>. Banks are never bundled — each carries its own licence, and several are free to use with attribution. In the Browser, open <strong>Library</strong>, click the sliders beside search and enable <strong>Voicebanks (singing voices)</strong>. Scroll to that section and press <strong>Install</strong> — the bank's licence shows before the download starts, and the credit to carry is written beside it. (A bank you already have as a zip installs by dropping its folder — the one with <code>dsconfig.yaml</code> — into the same folder next to the rest of Synkopa's data:)</p>
-          <div class="table"><table>
-            <tbody>
-              <tr><th>Linux</th><td><code>$XDG_DATA_HOME/WAVE/Voicebanks/<em>BankName</em></code> (or <code>~/.local/share/…</code> when unset)</td></tr>
-              <tr><th>Windows</th><td><code>%LOCALAPPDATA%\WAVE\Voicebanks\<em>BankName</em></code></td></tr>
-              <tr><th>macOS</th><td><code>~/Library/Application Support/WAVE/Voicebanks/<em>BankName</em></code></td></tr>
-            </tbody>
-          </table></div>
-          <p>English lyrics also need OpenUtau's <strong>g2p-arpabet-plus</strong> pack unpacked to <code>…/WAVE/G2P/g2p-arpabet-plus</code>. If a piece is missing, <strong>Bake voice</strong> names the exact path it looked for. The downloads page of a bank (CHiAKI, for example) carries its licence — read it before installing.</p>
+          <p><a href="voice.html">Bake sung lyrics</a> needs a voicebank: see <a href="voice.html#bank">Install a voicebank</a>.</p>
         </section>
       </article>
     </main>

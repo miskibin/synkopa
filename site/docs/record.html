@@ -96,7 +96,7 @@
             <li>Back in <strong>Settings → Audio</strong>, set <strong>Input channel</strong> to the socket your microphone uses: <strong>Input 1</strong> for the first one. The list fills only while Record or monitoring is on.</li>
             <li>Sing the loudest line of the song.<span class="result">The <strong>IN</strong> meter moves. If it reaches the top, turn down the gain knob on your interface.</span></li>
           </ol>
-          <p>Both <strong>Audio</strong> and <strong>Notes</strong> can be selected, but when Synkopa captures MIDI notes in a take it keeps the notes in place of the audio. Record the audio and the MIDI performance in separate passes to keep both.</p>
+          <p>You can tick both <strong>Audio</strong> and <strong>Notes</strong>, but when a take captures MIDI notes, it keeps them in place of the audio. Record them in separate passes to keep both.</p>
           <p>Without <strong>Record into this track</strong>, a recording goes to the first track that is empty from the playhead on, or to a new track below the others.</p>
           <p>On macOS, allow microphone access when prompted, including for virtual inputs such as BlackHole. If you declined, enable Synkopa in <strong>System Settings → Privacy &amp; Security → Microphone</strong> and try again. Without access, Record still captures notes and automation if either is ticked in its right-click menu, and Synkopa tells you that Audio is off. After allowing access, tick <strong>Audio</strong> there again.</p>
           <div class="note"><p>The <strong>IN</strong> meter stays empty? Check the signal light on the interface, the socket you chose and that your operating system allows Synkopa to use the microphone. After changing the input, turn <strong>Record</strong> off and on again.</p></div>
@@ -114,14 +114,14 @@
             <dd>The computer handles audio in small chunks. The buffer is the size of one chunk, in samples. A smaller buffer means less delay but more work for the computer; too small and playback crackles.</dd>
           </dl>
 
-          <p id="drivers">Each audio driver keeps its own devices, buffer size and measured recording offset, so switching between drivers in <strong>Settings → Audio</strong> brings each setup back. On Windows with several ASIO drivers installed, Synkopa starts only the one you choose; with <strong>Default</strong>, it tries the next driver when the first does not start.</p>
+          <p id="drivers">Each audio driver keeps its own devices, buffer size and measured recording offset. On Windows with several ASIO drivers installed, Synkopa starts only the one you choose; with <strong>Default</strong>, it tries the next driver when the first does not start.</p>
           <h3>Choose one way to hear yourself</h3>
           <ul>
             <li><strong>Through your interface.</strong> Many interfaces have a direct-monitor knob or switch. You hear yourself with no delay, but without Synkopa's effects. Leave Synkopa's monitoring off, or you hear a second, late copy of your voice.</li>
             <li><strong>Through Synkopa.</strong> Click the headphones button in the toolbar, or choose <strong>View → Monitor input</strong>. Your voice plays through the track you record on, with the effects on its mixer insert. Effects that add delay (Vocal Leveler, Pitch Correct, Denoiser, Limiter, De-esser) are skipped while you monitor. The recording itself is always your clean input.</li>
           </ul>
           <p>If your voice sounds late when monitoring through Synkopa, choose a smaller <strong>Buffer</strong> in <strong>Settings → Audio</strong>: 128 or 256 samples works for most recording. If you then hear clicks, or the <strong>Underruns</strong> or <strong>Input dropouts</strong> count rises, go one size up. Switch back to a larger buffer for mixing.</p>
-          <p>On Windows with WASAPI, Synkopa buffers enough input for a full output block plus a reserve for late packets. This can add monitoring delay. The <strong>Input dropouts</strong> count also includes gaps reported by the capture driver. When the driver provides usable timing, Synkopa keeps the gap in the take so the rest stays in time, and fades its edges to soften clicks. If you hear a missing part when you play the take back, record that part again.</p>
+          <p>On Windows with WASAPI, monitoring delay can be a little longer. <strong>Input dropouts</strong> also counts gaps reported by the capture driver; if you hear a missing part when you play the take back, record that part again.</p>
 
           <h3>Make takes land on the beat</h3>
           <p>Your audio driver does not always report its full delay, so takes can land a few milliseconds late. Measure it once and Synkopa remembers it.</p>
@@ -130,7 +130,7 @@
             <li>Hold the microphone close to a speaker or one headphone cup for about five seconds, in a quiet room.<span class="result">Synkopa plays a few clicks, records them and fills in <strong>Recording offset</strong>.</span></li>
             <li>If it reports an uncertain measurement, try again louder and closer.</li>
           </ol>
-          <p><strong>Recording offset</strong> is how far each new take is moved; a positive value moves it earlier. It is remembered for each driver, input, output, sample rate and buffer size, so you can switch between WASAPI and ASIO and each gets its own value back. Under the value, Settings says when it needs attention:</p>
+          <p><strong>Recording offset</strong> is how far each new take is moved; a positive value moves it earlier. It is remembered for each driver, input, output, sample rate and buffer size. Under the value, Settings says when it needs attention:</p>
           <ul>
             <li><strong>Not measured for this driver, device and buffer yet</strong>: click <strong>Measure latency</strong>.</li>
             <li><strong>Set at another buffer or sample rate</strong>: you measured this device with other settings. The value is usually close; measure again if takes land off the beat.</li>
@@ -200,7 +200,7 @@
             <li>After a full pass, press <kbd>Space</kbd> to stop, then <kbd>R</kbd> to turn Record off.<span class="result">One comp clip holds the recorded takes. Its lanes open automatically for multiple takes.</span></li>
           </ol>
           <p>When reusing a loop, make sure the playhead is at the left edge before you start. If you start partway through, the first pass begins there. Synkopa drops the final partial pass if it lasts less than a quarter note.</p>
-          <p>A loop recording is one continuous performance. Each take plays its own pass, but Synkopa also keeps up to one second of available audio before and after each pass. A note held over the end of the loop is still there, and joins between takes blend real audio instead of silence.</p>
+          <p>Synkopa keeps up to one second of audio before and after each pass, so a note held over the end of the loop is still there and joins between takes blend real audio.</p>
 
           <h3>Copy a take to its own track</h3>
           <p>After recording, drag the take name up or down. Release at the blue line to insert a new track with the full take at its original time. The comp stays intact. Both tracks now play, so mute one to compare them. Undo removes the copy and its track together.</p>
@@ -228,7 +228,7 @@
           </figure>
           <ul>
             <li><strong>A join clicks or sounds abrupt:</strong> right-click the boundary and pick a longer <strong>Crossfade</strong> (a short blend between the two takes). <strong>Crossfade</strong> in the comp clip's menu sets it for every join.</li>
-            <li><strong>A take comes in late or early, or its last word is cut at the loop end:</strong> hold <kbd>Shift</kbd> and drag the take in its lane (or drag it with the <strong>Slip</strong> tool, <kbd>S</kbd>). Drag left to move the audio earlier, right to move it later; the status bar shows the shift in milliseconds. Add <kbd>Ctrl</kbd> (<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + drag) to move every take of the comp together, which fixes a whole session recorded with a wrong <a href="#latency">Recording offset</a>. Dragging left is limited by the recorded audio after the take. Dragging right can add a short silence at the start if there is no recorded lead-in, as on the first pass. If every take is off by the same amount, measure the latency again so new takes land on time.</li>
+            <li><strong>A take comes in late or early, or its last word is cut at the loop end:</strong> hold <kbd>Shift</kbd> and drag the take in its lane (or use the <strong>Slip</strong> tool, <kbd>S</kbd>). Drag left to move the audio earlier, right to move it later. <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + drag moves every take of the comp together, which fixes a session recorded with a wrong <a href="#latency">Recording offset</a>; then measure the latency again. Dragging left is limited by the recorded audio after the take; dragging right can add a short silence at the start.</li>
             <li><strong>Try another take for one section:</strong> point at it in the comp and press <kbd>Ctrl</kbd> + <kbd>↑</kbd> or <kbd>Ctrl</kbd> + <kbd>↓</kbd> to step through the takes.</li>
             <li><strong>Tidy up:</strong> <strong>Delete unused takes</strong> in the comp clip's menu removes takes the comp does not play.</li>
           </ul>

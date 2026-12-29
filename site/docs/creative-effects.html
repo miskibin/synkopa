@@ -159,11 +159,11 @@
           <h3>Quick start: size the room</h3>
           <ol>
             <li>Add <strong>Reverb</strong> to a dry sound and play it. The window shows the room the sound is in, with its size in metres.</li>
-            <li>Drag the room outwards.<span class="result">It grows and rings longer, as a real room with the same walls would. The name, the metres and the walls follow: from a closet through a concert hall to a cathedral.</span></li>
+            <li>Drag the room outwards.<span class="result">It grows and rings longer: from a closet through a concert hall to a cathedral.</span></li>
             <li>Drag it back in, or roll the mouse wheel over it for small steps.<span class="result">The room gets smaller and its tail shorter.</span></li>
             <li>Set how much of it you hear with <strong>Mix</strong>.</li>
           </ol>
-          <p>The presets are places: a room, a studio's ambience, a tiled bathroom, a concert hall, a cathedral, a plate, and an endless space. Pick the closest one, then drag the room to fit your song. <strong>Hall Send (100 % wet)</strong> is for an insert that other sounds are sent to.</p>
+          <p>The presets are places (room, studio ambience, bathroom, hall, cathedral, plate, endless space). Pick the closest one, then drag the room to fit your song. <strong>Hall Send (100 % wet)</strong> is for an insert that other sounds are sent to.</p>
           <h3>A vocal plate</h3>
           <ol>
             <li>Choose the <strong>Vocal Plate</strong> preset on a dry lead vocal.</li>
@@ -175,9 +175,9 @@
             <dt>Plate, Room, Hall, Ambience</dt>
             <dd>The kind of space, in the row above the picture. <strong>Plate</strong> is smooth and bright, <strong>Room</strong> has audible reflections, <strong>Hall</strong> is large and diffuse, <strong>Ambience</strong> is short and subtle.</dd>
             <dt>Size</dt>
-            <dd>How big the space is, from a quarter to four times its usual size (100%). The knob leaves <strong>Decay</strong> where it is, so you can have a big room with soft walls or a small tiled one; dragging the picture moves both. Double-click the room for 100%.</dd>
+            <dd>How big the space is, from a quarter to four times its usual size (100%). The knob leaves <strong>Decay</strong> alone; dragging the picture moves both. Double-click the room for 100%.</dd>
             <dt>Decay</dt>
-            <dd>How long the tail rings. You can also drag the end of the tail under the picture. With the same size, a longer decay means harder walls, and the picture shows them: carpet and curtains, wood, plaster, stone.</dd>
+            <dd>How long the tail rings. You can also drag the end of the tail under the picture.</dd>
             <dt>Pre-delay</dt>
             <dd>A short gap between the dry sound and the start of the reverb.</dd>
             <dt>Tone</dt>
@@ -245,7 +245,7 @@
 
         <section>
           <h2 id="warp" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#warp"></use></svg>Warp</h2>
-          <p><strong>Use it when</strong> you want stutters, rolls, tape stops, reverses or rhythmic gating, drawn bar by bar (similar to Gross Beat). Warp has two maps per bar. The <strong>Time</strong> map decides which moment of the recent audio plays: the top of the graph is now, the bottom is eight beats back, and the slope sets the speed. The <strong>Volume</strong> map turns the level up and down for gates and swells.</p>
+          <p><strong>Use it when</strong> you want stutters, rolls, tape stops, reverses or rhythmic gating, drawn bar by bar (similar to Gross Beat). Warp has two maps: <strong>Time</strong> decides which moment of the recent audio plays (the top of the graph is now, the bottom eight beats back, the slope sets the speed), and <strong>Volume</strong> turns the level up and down.</p>
           <h3>Quick start: a stutter</h3>
           <ol>
             <li>Add <strong>Warp</strong> to a drum loop and play from a downbeat.</li>
@@ -257,7 +257,7 @@
           <h3>Controls</h3>
           <dl class="terms">
             <dt>Slots</dt>
-            <dd>Sixteen maps for each of Time and Volume, drawn as their shapes in the strip (a flat line is a slot that changes nothing). Tinted: playing; white frame: the one you edit; dashed: waiting for <strong>Switch at</strong>. Hover one for its name, click to play and edit it, right-click for the <strong>Library</strong> of ready-made maps, copy and paste, clear, restore, and automating slot changes over the song.</dd>
+            <dd>Sixteen maps for each of Time and Volume, shown as shapes in the strip. Tinted: playing; white frame: the one you edit; dashed: waiting for <strong>Switch at</strong>. Click to play and edit one; right-click for the <strong>Library</strong> of ready-made maps, copy and paste, clear, restore, and automating slot changes.</dd>
             <dt>Time, Volume</dt>
             <dd>Which map you edit. The other one's playing map shows faintly behind it.</dd>
             <dt>Point</dt>
@@ -267,9 +267,9 @@
             <dt>Erase</dt>
             <dd>Drag to set cells back to no change.</dd>
             <dt>Grid</dt>
-            <dd>The cell Draw and Erase fill and points snap to: 1/4 to 1/32, or triplets (1/8T, 1/16T). A map holds up to 256 points; a very fine grid over a busy map says so instead of drawing.</dd>
+            <dd>The cell Draw and Erase fill and points snap to: 1/4 to 1/32, or triplets (1/8T, 1/16T). A map holds up to 256 points.</dd>
             <dt>Length</dt>
-            <dd>How long one pass of the maps lasts: <strong>1/4</strong> (a beat), <strong>1/2</strong>, <strong>1 bar</strong>, <strong>2 bars</strong> or <strong>4 bars</strong>. The map always fills the editor and stretches with the Length: a 1/8 stutter at 1 bar becomes a 1/4 stutter at 2 bars, and every map keeps the speeds it was drawn with (half-time stays half-time). The beat numbers, the grid and the depth labels follow the Length. At 2 or 4 bars and a slow tempo, the deepest part of a Time map can reach further back than Warp remembers (16 seconds); that part is shaded and silent.</dd>
+            <dd>How long one pass of the maps lasts: <strong>1/4</strong> (a beat) to <strong>4 bars</strong>. Maps stretch with the Length and keep their speeds. At 2 or 4 bars and a slow tempo, Warp cannot reach further back than 16 seconds; that part of the Time map is shaded and silent.</dd>
             <dt>Switch at</dt>
             <dd>When a clicked or automated slot takes over: <strong>Now</strong>, or at the next 1/16 … bar, so changes land in time.</dd>
             <dt>Hold</dt>
@@ -277,7 +277,6 @@
             <dt>Mix</dt>
             <dd>How much of the warped sound you hear, for both maps together. Under <strong>Advanced</strong>: Time mix and Volume mix apart, <strong>Position</strong> (<strong>Song</strong> follows the bar, <strong>Trigger</strong> starts the map when the slot switches), <strong>One-shot</strong> (back to slot 1 after one pass of the Length), the volume smoothing and the click clean-up.</dd>
           </dl>
-          <p>The strip, the drawing tools and the Mix sit around the map; <strong>Length</strong>, <strong>Switch at</strong> and <strong>Hold</strong> are the dropdowns under it. Behind the map, the input's level over the bar fills in as the song plays, so you can see where the hits are before you draw over them.</p>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/plugin-warp.webp"><img src="images/plugin-warp.webp" width="820" height="579" alt="Warp: the toolbar, the strip of slot shapes, the Time map with a drawn roll, and the Length, Switch at, Hold and Mix controls." loading="lazy"></a>
@@ -305,13 +304,13 @@
             <li>Lower the window's <strong>Mix</strong> to hear some of the original chords under the effect.</li>
           </ol>
           <h3>The picture</h3>
-          <p>On the left, the grain cloud: time runs from 4 seconds ago (left) to now (right), pitch from low to high. Dots are grains playing; purple ones play backwards. Drag the bright vertical line to set how far back grains may start (<strong>Spray</strong>) and the horizontal line to set their pitch. On the right, the strings Resonate is tuned to, over a keyboard, each lit by how hard it rings, and below them the Shimmer's echoes: spaced by its time, fading by its feedback, climbing by its interval.</p>
+          <p>On the left, the grain cloud: time runs from 4 seconds ago (left) to now (right), pitch from low to high; purple grains play backwards. Drag the vertical line to set how far back grains may start (<strong>Spray</strong>) and the horizontal line to set their pitch. On the right are the strings Resonate is tuned to and the Shimmer’s echoes.</p>
           <h3>Controls</h3>
           <dl class="terms">
             <dt>Macros</dt>
-            <dd>The pad moves <strong>Motion</strong> (sideways: how much grains wander, reverse and pan) and <strong>Density</strong> (up and down: more grains, longer ringing, more feedback). The two ribbons beside it are <strong>Pitch</strong> (more harmonies and brightness) and <strong>Space</strong> (more, longer and wider shimmer). The centre is the preset as it was designed. With the pad focused, the arrow keys step Motion (left and right) and Density (up and down); right-click it to automate either. With automation recording on, a pad drag records both.</dd>
+            <dd>The pad moves <strong>Motion</strong> (sideways: how much grains wander, reverse and pan) and <strong>Density</strong> (up and down: more grains, longer ringing, more feedback). The two ribbons beside it are <strong>Pitch</strong> (more harmonies and brightness) and <strong>Space</strong> (more, longer and wider shimmer). The centre is the preset as designed. Right-click the pad to automate either axis.</dd>
             <dt>Stages</dt>
-            <dd>Click a stage's name to switch it off or back on; the bar beside it sets how much of it you hear. The knob is the stage's main control (Size, Decay, Feedback). The other values are fields: drag up or down (hold <strong>Shift</strong> for fine steps), use the wheel or the arrow keys, double-click for the default, right-click to automate. Chips pick modes from a list.</dd>
+            <dd>Click a stage’s name to switch it off or on; the bar beside it sets how much of it you hear. The knob is the stage’s main control. Drag other values up or down (<strong>Shift</strong> for fine steps), double-click for the default, right-click to automate.</dd>
             <dt>Grains</dt>
             <dd><strong>Size</strong> of each grain, <strong>Rate</strong> per second or a <strong>Sync</strong> note value, <strong>Spray</strong> (how far back they start), <strong>Jumps</strong> (how often a grain jumps in pitch, by octaves, octaves and fifths, a small detune, freely or by steps of the scale), <strong>Reverse</strong>, <strong>Feedback</strong>, <strong>Pan spread</strong> (how far left and right grains are placed). <strong>Hold</strong> stops recording, so the grains keep playing the last 4 seconds while you play something else.</dd>
             <dt>Resonate</dt>
@@ -323,7 +322,7 @@
             <dt>Colour and Output</dt>
             <dd>A resonant <strong>Filter</strong> and <strong>Drive</strong> on the effect, <strong>Low cut</strong> and <strong>High cut</strong>, and <strong>Duck</strong>, which turns the effect down while you play and lets it bloom in the gaps. The last chip sets the order of Grains and Resonate.</dd>
           </dl>
-          <p>Bloom keeps its own output close to the level of what goes in, so switching presets does not jump in loudness. Limits: Resonate follows the song's key, not the chord at each moment; in a song with no key it is tuned to C (the Scale voicing then rings all 12 notes). Bloom adds no latency.</p>
+          <p>Bloom keeps its output close to the input level. Limits: Resonate follows the song’s key, not the chord at each moment; in a song with no key it is tuned to C (the Scale voicing then rings all 12 notes). Bloom adds no latency.</p>
           <figure class="plugin-shot">
             <a class="shot" href="images/plugin-bloom.webp"><img src="images/plugin-bloom.webp" width="1120" height="612" alt="Bloom: the grain cloud, the Resonate strings and the Shimmer echoes above the macro pad, the three stage columns and the Pulse, Colour and Output strip." loading="lazy"></a>
           </figure>
@@ -402,7 +401,7 @@
 
         <section>
           <h2 id="patina" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#patina"></use></svg>Patina</h2>
-          <p><strong>Use it when</strong> a sound or a bus needs worn, analog character: vinyl dust and crackle, tape wobble and flutter, saturation, lo-fi digital grit or tape wear — five modules in one strip, each with its own drawing of what it is doing. Everything scales from one <strong>Magnitude</strong> knob, so you can dial the whole treatment in and out.</p>
+          <p><strong>Use it when</strong> a sound or a bus needs worn, analog character: vinyl crackle, tape wobble, saturation, lo-fi grit or tape wear. Five modules in one strip, all scaled by one <strong>Magnitude</strong> knob.</p>
           <h3>Quick start</h3>
           <ol>
             <li>Add <strong>Patina</strong> to a drum bus or a pad.</li>
@@ -413,21 +412,21 @@
           <h3>Controls</h3>
           <dl class="terms">
             <dt>Magnitude</dt>
-            <dd>The master amount: it scales every module under it. <strong>Wander</strong>, beside it, rocks each module's amount with slow random drift, so the noise, drive, digital grit and wear all breathe instead of sitting still.</dd>
+            <dd>The master amount: it scales every module. <strong>Wander</strong>, beside it, adds slow random drift to each module’s amount.</dd>
             <dt>Noise</dt>
-            <dd>For fine crackle, select <strong>Sizzle</strong> in Noise. Switch back to <strong>Media</strong> to restore your previous source. Set <strong>Noise</strong> for volume, <strong>Crackle</strong> for density and <strong>Noise tone</strong> for brightness. Use <strong>Hiss</strong> for a continuous filtered background, or set it to zero for silent gaps. Try <strong>Soft Sizzle</strong> at 22% Hiss first, then <strong>Ember</strong> for sparse pops or <strong>Hot Groove</strong> for a denser texture. For Vinyl, Dust or 78, turn <strong>Crackle</strong> left to fade the ticks down to the surface noise alone. Centre keeps the original texture. Turn right for softer edges and fuller pops. <strong>Type</strong> picks the flavour (Vinyl, Vinyl — dust, Shellac 78, Cassette, Reel tape, Hum), <strong>Noise tone</strong> darkens or brightens it, <strong>Pre/Post</strong> routes it before or after the other modules, and <strong>Follow</strong> is bipolar: left, the noise ducks out of the way on loud passages; right, it rides the input.</dd>
+            <dd><strong>Type</strong> picks the flavour (Vinyl, Vinyl — dust, Shellac 78, Cassette, Reel tape, Hum, Sizzle); switch back to <strong>Media</strong> to restore your previous source. <strong>Noise</strong> sets volume, <strong>Crackle</strong> density (for Vinyl, Dust or 78, left of center fades the ticks to surface noise; right gives softer edges and fuller pops), <strong>Noise tone</strong> brightness, and <strong>Hiss</strong> a continuous background (zero leaves silent gaps). <strong>Pre/Post</strong> puts the noise before or after the other modules. <strong>Follow</strong>: left ducks it on loud passages, right rides the input.</dd>
             <dt>Wobble</dt>
-            <dd>Pitch drift like a stretched tape: <strong>Wow rate</strong> sets the speed, <strong>Flutter</strong> adds fast instability, <strong>Wobble stereo</strong> splits the drift between the channels. Turn up <strong>Slip</strong> with Wobble for brief slowdowns that catch up again. Try <strong>Melted Tape</strong> on keys or <strong>VHS Dream</strong> on a wide pad.</dd>
+            <dd>Pitch drift like a stretched tape: <strong>Wow rate</strong> sets the speed, <strong>Flutter</strong> adds fast instability, <strong>Wobble stereo</strong> splits the drift between channels, <strong>Slip</strong> adds brief slowdowns.</dd>
             <dt>Drive</dt>
             <dd>Warm saturation with a <strong>Drive style</strong> (Tape, Console, Transformer, Triode, Pentode) and a <strong>Band</strong> (low/high) that keeps it to one frequency range.</dd>
             <dt>Digital</dt>
-            <dd>Lo-fi sample-rate and bit crunch: <strong>Rate</strong> and <strong>Bits</strong> set how far the sound falls apart, <strong>Smooth</strong> softens the edges. Set Rate below the project sample rate and raise <strong>Jitter</strong> for an uneven sampling clock. Try <strong>Pocket Sampler</strong> on drums, <strong>Lost Signal</strong> for a broken transmission, <strong>Attic 78</strong> for a narrow record or <strong>Dust After Dark</strong> for darker beats.</dd>
+            <dd>Lo-fi sample-rate and bit crunch: <strong>Rate</strong> and <strong>Bits</strong> set how far the sound falls apart, <strong>Smooth</strong> softens the edges. Set Rate below the project sample rate and raise <strong>Jitter</strong> for an uneven sampling clock.</dd>
             <dt>Wear</dt>
             <dd>Turn up Wear, then raise <strong>Glue</strong> to compress peaks and soften bright attacks. Set Glue to zero for the original tape response. <strong>Tape</strong> picks the speed (Cassette, Tape 7.5 ips, Tape 15 ips) and <strong>Dropouts</strong> lose level in short bursts (mono or stereo).</dd>
             <dt>Output</dt>
             <dd><strong>Low cut</strong> and <strong>High cut</strong> frame the effect, <strong>Tone</strong> tilts the balance, <strong>Width</strong> narrows or widens the stereo image, <strong>Output</strong> sets the level.</dd>
           </dl>
-          <p>Try <strong>Warm Vinyl</strong> on keys or <strong>Dusty Vinyl</strong> on guitar. For a narrow intro, choose <strong>Old Radio</strong> and turn <strong>Radio</strong> in Output down as the beat comes in. It blends in a small speaker with a rounded top and a broad lift around 1.2 kHz. Low cut, High cut and Width remain independent. Choose <strong>Midnight Lo-Fi</strong> for more pitch movement and a softer digital edge.</p>
+          <p>Try <strong>Warm Vinyl</strong> on keys or <strong>Dusty Vinyl</strong> on guitar. For a narrow intro, choose <strong>Old Radio</strong> and turn <strong>Radio</strong> in Output down as the beat comes in.</p>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/plugin-patina.webp"><img src="images/plugin-patina.webp" width="900" height="671" alt="Soft Sizzle with Hiss set to 22 percent." loading="lazy"></a>
@@ -446,7 +445,7 @@
           <p><strong>Use it when</strong> a sound is too clean, thin or gets lost on small speakers, and needs warmth, harmonics or grit. Saturation is gentle distortion: driving the sound harder adds overtones and rounds off its peaks.</p>
           <h3>Read the picture</h3>
           <ul>
-            <li><strong>Curve</strong>: input level across, output level up. The dashed line is an untouched sound; the more the curve bends away from it, the stronger the saturation. The bright part is what your sound reaches at its present level, so a quiet sound uses only the straight middle and needs more Drive.</li>
+            <li><strong>Curve</strong>: input level across, output level up. The more it bends from the dashed line, the stronger the saturation. The bright part is what your sound reaches, so a quiet sound needs more Drive.</li>
             <li><strong>Wave</strong>: a sine wave as loud as your sound, before (dashed) and after. Rounded or flattened tops are the saturation.</li>
             <li><strong>Spectrum</strong>: your sound in gray, with the overtones the effect added in color. <strong>Added harmonics</strong> is their share of the output.</li>
           </ul>
@@ -571,7 +570,7 @@
           <h3>Controls</h3>
           <dl class="terms">
             <dt>Retune</dt>
-            <dd>How fast notes are pulled to pitch. 0 ms is the robot effect; 15–25 ms tunes reliably and still sounds natural; 40 ms and slower leaves noticeably more of the original pitch, so out-of-tune notes can stay audibly off. Below 5 ms the effect also tunes slides and rough, raspy sounds hard; above it, it leaves slides, vocal fry and breathy edges mostly alone.</dd>
+            <dd>How fast notes are pulled to pitch. 0 ms is the robot effect; 15–25 ms tunes reliably and still sounds natural; 40 ms and slower can leave out-of-tune notes audibly off. Below 5 ms slides and raspy sounds are tuned hard too.</dd>
             <dt>Humanize</dt>
             <dd>Eases the correction on held notes.</dd>
             <dt>Flex</dt>
@@ -583,7 +582,7 @@
             <dt>Voice</dt>
             <dd>Narrows the pitch range it listens for (male, female, soprano…), which helps with hard-to-track voices.</dd>
           </dl>
-          <p>Choose <strong>More scales → Custom</strong> to recall this effect’s custom notes. To start from a named scale, pick it and click a note in the display’s bottom ribbon to drop it out of the scale (click again to bring it back). The readout switches to <em>custom</em>, the tuning snaps only to the lit notes, and the choice is saved with the project and undone in one step. The last enabled note never goes off, and picking one of the named scales returns to it. Right-click the badge’s little keyboard for key automation or its name for scale automation. A custom mask can also be set from the command line — Custom first, then the mask (bit 0 = the key's root, bit 11 = the note a semitone below the octave): <code>synkopa set-param --fx N --param scale --value 12</code> then <code>synkopa set-param --fx N --param customScale --value 2741</code>.</p>
+          <p>To tune to your own notes, pick a named scale and click a note in the display’s bottom ribbon to drop it (click again to bring it back), or choose <strong>More scales → Custom</strong> to recall them. Right-click the badge’s little keyboard for key automation or its name for scale automation. From the command line, <code>synkopa set-param --fx N --param scale --value 12</code> selects Custom and <code>synkopa set-param --fx N --param customScale --value 2741</code> sets the mask (bit 0 = the key’s root, bit 11 = the note a semitone below the octave).</p>
           <p>Backing vocals or chords: put each voice on its own track and correct it separately. Pitch Correct follows one voice at a time.</p>
           <figure class="plugin-shot annotated-shot">
             <div class="shot-frame">
@@ -648,15 +647,15 @@
             <dt>Carrier &amp; Sidechain</dt>
             <dd><strong>Internal</strong> uses the built-in Saw, Pulse, Glottal, Chord (triad in the song's key) or Noise synth. <strong>Sidechain</strong> takes the carrier from another insert. <strong>On Carrier</strong> keeps the insert's stereo synth as carrier and takes the modulator from the sidechain. <strong>Self</strong> uses the same track as both modulator and carrier for metallic percussion and formant effects.</dd>
             <dt>Engine, Bands, Scale, Slope</dt>
-            <dd><strong>Filterbank</strong> (zero latency) offers 8–32 bands on an <strong>ERB</strong>, <strong>Log</strong> or <strong>Retro</strong> curve at 12, 18 or 24 dB/oct. <strong>LPC</strong> replaces discrete bands with a smooth all-pole vocal-tract talkbox (adds one analysis hop of latency, automatically compensated; <strong>Engine</strong> cannot be automated).</dd>
+            <dd><strong>Filterbank</strong> (zero latency) offers 8–32 bands on an <strong>ERB</strong>, <strong>Log</strong> or <strong>Retro</strong> curve at 12, 18 or 24 dB/oct. <strong>LPC</strong> is a smooth talkbox (adds a little latency, compensated; <strong>Engine</strong> cannot be automated).</dd>
             <dt>Formant, Depth, Bandwidth, Tilt</dt>
             <dd><strong>Formant</strong> shifts vowel size (±12 st). <strong>Depth</strong> above 100 % sharpens formant contrast for crisper speech. <strong>Bandwidth</strong> narrows or widens band resonance. <strong>Tilt</strong> balances dark body against bright presence.</dd>
             <dt>Unvoiced, HF through, Traces, Freeze, Width</dt>
-            <dd><strong>Unvoiced</strong> synthesizes noise during /s/, /f/, /sh/, /t/ consonants via the V/UV detector, while <strong>HF through</strong> blends high-passed consonants and plosive transients directly. <strong>Traces</strong> adds envelope reverb trails; <strong>Freeze</strong> holds the current vowel indefinitely; <strong>Width</strong> spreads odd and even bands left/right while staying flat in mono.</dd>
+            <dd><strong>Unvoiced</strong> adds noise on /s/, /f/, /sh/, /t/ consonants, while <strong>HF through</strong> blends in the original ones. <strong>Traces</strong> adds reverb-like trails; <strong>Freeze</strong> holds the current vowel; <strong>Width</strong> spreads the bands left and right while staying flat in mono.</dd>
             <dt>Advanced</dt>
             <dd>In Filterbank mode, reveals envelope <strong>Attack</strong>, <strong>Release</strong>, <strong>Min hold</strong> and <strong>Peak/RMS</strong> detection. Both engines offer carrier <strong>Enhance</strong> and <strong>Drive</strong>, modulator <strong>Leveler</strong>, keyed output <strong>Punch</strong> (unavailable while Freeze holds the vowel), V/UV sensitivity/speed and <strong>Band gate</strong>.</dd>
             <dt>Mix</dt>
-            <dd>At 0%, the original audio is unchanged. LPC preserves its one-hop delay so the dry and processed paths stay aligned.</dd>
+            <dd>At 0%, the original audio is unchanged.</dd>
           </dl>
         </section>
 

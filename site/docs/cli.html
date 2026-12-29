@@ -73,7 +73,7 @@
       <header class="intro">
         <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Docs</a><span aria-hidden="true">›</span><span>Reference</span></nav>
         <h1>CLI and coding agents</h1>
-        <p class="lede"><code>synkopa</code> is a command you type in a terminal to read, edit and render a Synkopa project. Use it to script repetitive edits, render variations without opening the app, or let a coding agent work on your song. You never need it to make music: everything it does is also in the app.</p>
+        <p class="lede"><code>synkopa</code> is a command you type in a terminal to read, edit and render a Synkopa project. Use it to script repetitive edits, render variations without opening the app, or let a coding agent work on your song.</p>
       </header>
       <nav class="contents" aria-label="On this page">
         <a href="#connect">Talk to the running app</a>
@@ -120,7 +120,7 @@ synkopa -p walkthrough.synkopa bpm 96 --save-as faster.synkopa
 synkopa -p faster.synkopa render --out faster.wav</code></pre>
           <div class="note"><p>An edit with <code>-p</code> saves the file right away; there is no undo. Add <code>--save-as</code> to write a copy, or <code>--dry-run</code> to save nothing. Synkopa refuses to edit a file the app has open, because the app would overwrite the change on its next save.</p></div>
           <p>If the render reports missing audio, <a href="projects.html#relink">relink it in the app</a> or work from a <a href="projects.html#portable">project ZIP</a>.</p>
-          <p><code>render --video</code> renders a <a href="export.html#video">visualizer video</a> instead of audio: <code>synkopa -p walkthrough.synkopa render --video --out walkthrough.webm</code>. The output extension picks WebM or MP4 (<code>--container mp4</code> works too); <code>--portrait</code> for 9:16, <code>--cover art.jpg</code> for the background image. The video's soundtrack is the mixdown, so the same level stats are reported, and the file carries the project's song info (<strong>File → Project info…</strong>) as its title, creator and license tags.</p>
+          <p><code>render --video</code> renders a <a href="export.html#video">visualizer video</a> instead of audio: <code>synkopa -p walkthrough.synkopa render --video --out walkthrough.webm</code>. The output extension picks WebM or MP4 (<code>--container mp4</code> works too). Options: <code>--portrait</code> for 9:16, <code>--style songmap</code> (or <code>keys</code>, <code>stage</code>, <code>glyphs</code>, <code>schematic</code>, <code>train</code>, <code>lighthouse</code>; <code>horizon</code> is the default), <code>--colors accent</code> with <code>--accent amber</code>, and <code>--cover art.jpg</code>.</p>
         </section>
 
         <section>
@@ -136,7 +136,7 @@ synkopa -p faster.synkopa render --out faster.wav</code></pre>
           <p>Before sending music, the agent should listen to the entire final export and judge the mix, transitions and musical feel against your request. After any fixes it should export and listen again. If it cannot listen, it should say so and report only what it measured.</p>
           <p>Tips for the agent: <code>synkopa catalog</code> lists every effect with its parameters and ranges, and <code>synkopa schema</code> lists the edits <code>apply --file</code> accepts as one all-or-nothing step. Every edit raises the project's <dfn>revision</dfn> number; with <code>--if-revision</code> an edit is refused with <code>REVISION_CONFLICT</code> if you changed the song in the meantime, and the agent should read it again.</p>
           <h3>Connect it as tools</h3>
-          <p>Most agent apps can also call Synkopa directly, through <dfn>MCP</dfn> (Model Context Protocol, the common way to give an agent tools). The agent then sees four tools: read the project, run a command, apply several edits as one undo step, and run a list of commands. There is nothing more to install.</p>
+          <p>Most agent apps can also call Synkopa directly, through <dfn>MCP</dfn> (Model Context Protocol, the common way to give an agent tools). The agent then sees four tools: read the project, run a command, apply several edits as one undo step, and run a list of commands.</p>
           <ol>
             <li>In a terminal, add Synkopa to your agent. For Claude Code: <code>claude mcp add --scope user synkopa -- synkopa mcp</code>. For Codex: <code>codex mcp add synkopa -- synkopa mcp</code>. In Cursor or VS Code, add a server with the command <code>synkopa</code> and the argument <code>mcp</code>.</li>
             <li>Start the agent again and ask it to read your Synkopa project.<span class="result">It calls <code>synkopa_context</code> and describes the song open in the app.</span></li>
@@ -166,9 +166,9 @@ pattern --id 1 --ch hat --steps "x.x. x.x. x.x5 x.x9"</code></pre>
           <h2 id="community-effects">Build and check native Community effects</h2>
           <p>Community effects are sandboxed WebAssembly (ABI v1) Mixer effects with native Synkopa controls, WCAG-checked faceplate themes and an optional isolated Canvas2D display. Start from the template in <code>agent/plugin/templates/community-effect/</code>.</p>
           <ol>
-            <li><strong>Verify a package or folder:</strong> <code>synkopa community check .</code> runs the production package, manifest, contrast and Wasm ABI v1 verifier plus a 48 kHz / 128-frame DSP smoke test, printing machine-readable JSON diagnostics. Add <code>--strict-viz</code> to fail when <code>viz.js</code> is present without a packaged WebView check.</li>
-            <li><strong>Hot-reload during authoring:</strong> <code>synkopa community dev .</code> watches only recognized files (<code>manifest.json</code>, <code>dsp.wasm</code>, <code>viz.js</code>, <code>texture.png</code>), rejects symlinks and path escapes, and validates immutable generations while preserving compatible parameter values by ID. Run <code>synkopa community dev stop</code> to stop the watcher.</li>
-            <li><strong>Install locally for testing:</strong> <code>synkopa community install-local dist/package.zip</code> verifies and stores the ZIP by exact SHA-256 in the separate developer registry. Launch Synkopa with <code>SYNKOPA_COMMUNITY_DEV=1</code> to load developer installs and view them under <strong>Community · unofficial</strong> inside <strong>Help → Get free plugins…</strong>.</li>
+            <li><strong>Verify a package or folder:</strong> <code>synkopa community check .</code> verifies the package, manifest, contrast and Wasm ABI and runs a short DSP test, printing JSON diagnostics. Add <code>--strict-viz</code> to fail when <code>viz.js</code> is present without a packaged WebView check.</li>
+            <li><strong>Hot-reload during authoring:</strong> <code>synkopa community dev .</code> watches <code>manifest.json</code>, <code>dsp.wasm</code>, <code>viz.js</code> and <code>texture.png</code> and reloads, keeping compatible parameter values. Run <code>synkopa community dev stop</code> to stop the watcher.</li>
+            <li><strong>Install locally for testing:</strong> <code>synkopa community install-local dist/package.zip</code> verifies the ZIP and installs it separately from released effects. Launch Synkopa with <code>SYNKOPA_COMMUNITY_DEV=1</code> to load developer installs and view them under <strong>Community · unofficial</strong> inside <strong>Help → Get free plugins…</strong>.</li>
           </ol>
           <pre tabindex="0" data-copy-command><code>synkopa community check .
 synkopa community dev .

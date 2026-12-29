@@ -158,7 +158,6 @@
         <section>
           <h2 id="compressor" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#comp"></use></svg>Compressor</h2>
           <p><strong>Use it when</strong> a sound's level jumps around (a vocal with loud and soft words, an uneven bass), when a drum bus should sound like one kit, or to <a href="mix.html#sidechain">duck the bass under the kick</a>. A compressor turns the loud moments down, so the whole sound can sit louder and steadier.</p>
-          <p>Both types share one black studio faceplate with silver knobs; its display stays dark in every app theme so the meters read the same everywhere.</p>
           <h3>Quick start</h3>
           <ol>
             <li>Add <strong>Compressor</strong> to the insert and play the sound.</li>
@@ -293,7 +292,7 @@
 
         <section>
           <h2 id="pump" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#pump"></use></svg>Pump</h2>
-          <p><strong>Use it when</strong> a bass, pad or chord part should dip on every kick and swell back, the "sidechain pump" of dance music (similar to Kickstart). Pump turns the sound down along a curve you pick, in time with the song or on each hit of the kick, so it also follows fills, breaks and off-grid kicks. The Compressor with a sidechain and the Gate in <strong>Duck</strong> mode can duck too; Pump is the quick way: the duck has exactly the shape you pick and needs no threshold or release to set. The kick-to-bass setup is in <a href="mix.html#sidechain">the mixing guide</a>.</p>
+          <p><strong>Use it when</strong> a bass, pad or chord part should dip on every kick and swell back, the “sidechain pump” of dance music. Pump plays a curve you pick, in time with the song or on each kick, so there is no threshold or release to set. The kick-to-bass setup is in <a href="mix.html#pump-kick">the mixing guide</a>.</p>
           <h3>Quick start</h3>
           <ol>
             <li>Add <strong>Pump</strong> to the bass insert and play.<span class="result">The bass dips on every beat and comes back before the next one.</span></li>
@@ -305,26 +304,26 @@
           <h3>Controls</h3>
           <dl class="terms">
             <dt>Curves</dt>
-            <dd>Sixteen shapes in two rows. The first four columns are for sidechaining, from a short punch to a wide pump. Then two each: <strong>Sub bass</strong> (slower fade-up, down again just before the next kick), <strong>Kick trim</strong> (keep the hit, cut its tail: put Pump on the kick and Follow <strong>Its own hits</strong>), <strong>Reverse</strong> (duck after the beat and swell into the next one) and <strong>Rhythm</strong> (a pulse and a bounce for sustained sounds). Hover a button for its name.</dd>
+            <dd>Sixteen shapes in two rows. The first four columns are for sidechaining, from a short punch to a wide pump. Then two each: <strong>Sub bass</strong> (slower fade-up), <strong>Kick trim</strong> (keep the hit, cut its tail: put Pump on the kick and Follow <strong>Its own hits</strong>), <strong>Reverse</strong> (duck after the beat and swell into the next) and <strong>Rhythm</strong> (a pulse and a bounce for sustained sounds).</dd>
             <dt>Length</dt>
             <dd>How long one duck lasts: <strong>1/8</strong>, <strong>1/4</strong> (a beat), <strong>1/2</strong> or <strong>1/1</strong> (a bar). Following the tempo, it is also how often it ducks.</dd>
             <dt>Mix</dt>
             <dd>How deep it ducks. At 0% the sound is untouched, at 100% the curve's lowest point is silence.</dd>
             <dt>Follow</dt>
-            <dd><strong>Tempo</strong> repeats the curve on the song's beat, no routing needed. Pick an insert and each kick on it starts the curve: Pump listens to its <strong>notes</strong> when channels play into it (exact to the sample, so quiet and ghost kicks count as much as loud ones), or to its <strong>sound</strong> when it only has audio. The insert can go nowhere: a ghost kick that is never heard still drives the duck. <strong>Its own hits</strong> listens to the sound Pump is on. After one Length the sound is back at full level until the next hit. Following a kick works while the song is stopped too, so you can play it live.</dd>
+            <dd><strong>Tempo</strong> repeats the curve on the beat, no routing needed. Pick an insert and each kick on it starts the curve, from its notes or, for audio, its sound; the insert need not be heard. <strong>Its own hits</strong> listens to the sound Pump is on. Following a kick works while the song is stopped too, so you can play it live.</dd>
             <dt>Lows only</dt>
-            <dd>Ducks only the sound under the <strong>Crossover</strong> (150 Hz to start): the sub and low bass move, the top of the sound stays. The two bands add back up flat, so the tone does not change.</dd>
+            <dd>Ducks only the sound under the <strong>Crossover</strong> (150 Hz to start); the top stays and the tone does not change.</dd>
             <dt>Slope</dt>
             <dd>Drag the display: moves where the curve is back up, earlier or later, keeping its shape. Double-click the display to go back to the curve as drawn; right-click it to automate Slope.</dd>
             <dt>Advanced</dt>
-            <dd><strong>Trigger</strong> sets Sync, Audio or MIDI by hand. For Audio, <strong>Threshold</strong> is how loud a hit must be (the thin meter at the right of the display shows the source's level against it; the dot top-left blinks on each trigger) and <strong>Hold-off</strong> how close two hits may be and still count twice. <strong>Low</strong> and <strong>High</strong> set how far each band ducks with Lows only (100% and 0% to start).</dd>
+            <dd><strong>Trigger</strong> sets Sync, Audio or MIDI by hand. For Audio, <strong>Threshold</strong> is how loud a hit must be and <strong>Hold-off</strong> how close two hits may be and still count twice. <strong>Low</strong> and <strong>High</strong> set how far each band ducks with Lows only.</dd>
           </dl>
           <figure class="plugin-shot">
             <div class="shot-frame">
               <a class="shot" href="images/plugin-pump.webp"><img src="images/plugin-pump.webp" width="600" height="362" alt="Pump following the Drums insert with Lows only on: the Classic curve over the bass and the kick, the curve buttons, Length, Mix, Follow, Lows only and Crossover." loading="lazy"></a>
             </div>
           </figure>
-          <p>The display shows one cycle of the gain: the dot rides it while the song plays (or after each hit), the number above it is how far the sound is turned down right now, and behind the curve what came in (grey), what goes out (orange) and the kick it follows (yellow outline). When nothing moves, the top line says why: the song is stopped or Pump is waiting for a hit. Pump adds no latency.</p>
+          <p>The display shows one cycle of the gain, with the current reduction above the dot. When nothing moves, the top line says why. Pump adds no latency.</p>
         </section>
 
         <section>
@@ -387,7 +386,7 @@
             <dt>Max boost, Max cut</dt>
             <dd>The furthest it may turn a word up or down. Lower <strong>Max boost</strong> if breaths get too loud.</dd>
             <dt>Look-ahead</dt>
-            <dd>How far ahead it listens. <strong>Short +0.3 s</strong> and <strong>Long +1.6 s</strong> ride more accurately but delay the sound — about 0.3 s or 1–1.6 s, following the <strong>Speed</strong> setting. <strong>Live</strong> adds no delay, for recording and monitoring. Live reduces boosts near full scale, before Output trim. It cannot repair clipped input.</dd>
+            <dd>How far ahead it listens. <strong>Short +0.3 s</strong> and <strong>Long +1.6 s</strong> ride more accurately but delay the sound by about 0.3 s or 1–1.6 s, depending on <strong>Speed</strong>. <strong>Live</strong> adds no delay, for recording and monitoring. It cannot repair clipped input.</dd>
             <dt>Advanced</dt>
             <dd><strong>Auto target</strong> learns the level during playback. Switch to manual to set <strong>Target</strong>, <strong>Noise floor</strong> and <strong>Gate</strong> yourself. Lower <strong>Output</strong> if peaks exceed 0 dBFS.</dd>
           </dl>
@@ -452,13 +451,13 @@
           </ol>
           <p>If the kick and snare flatten or the mix starts to pump, back <strong>Gain</strong> off: more loudness has to come from the mix itself.</p>
           <h3>Read the picture</h3>
-          <p>The last six seconds scroll past on a scale that goes up to +12 dB, so you can see what the limiter is saving you from. This works on a single voice as well as on the Master.</p>
+          <p>The last six seconds scroll past, on a single sound as well as on the Master.</p>
           <ul>
             <li><strong>Blue</strong> is what comes out.</li>
             <li><strong>Amber</strong> is the part above the ceiling, which is turned down.</li>
             <li><strong>Red</strong>, above the white 0 dB line, is the part that would have clipped (distorted) without the limiter. Turn the limiter off to see your sound clip for real.</li>
           </ul>
-          <p>The line of text at the top says the same in words, for example “Would clip at +4.0 dB · limited to −1.0 dB”. The numbers above <strong>IN</strong>, <strong>OUT</strong> and <strong>GR</strong> are the loudest peaks and the most reduction of those six seconds; <strong>IN</strong> includes Gain.</p>
+          <p>The line of text at the top says the same in words. The numbers above <strong>IN</strong>, <strong>OUT</strong> and <strong>GR</strong> are the loudest peaks and the most reduction of those six seconds; <strong>IN</strong> includes Gain.</p>
           <p>The limiter catches peaks that are too loud inside Synkopa. A recording that already clipped at the microphone input stays distorted: lower the gain on your audio interface instead.</p>
           <h3>Controls</h3>
           <dl class="terms">

@@ -86,8 +86,8 @@
       <article class="prose">
         <section>
           <h2 id="bank">Install a voicebank</h2>
-          <p>A voicebank is a DiffSinger singer folder (an <code>acoustic</code> model, a duration model, a variance model and a bundled vocoder). Banks are not bundled with Synkopa and each carries its own licence — read it before you install; several banks allow commercial use with attribution (CHiAKi, for one, asks for <em>“Vocal: CHiAKi (DiffSinger)”</em>), others forbid it.</p>
-          <p>Open <strong>Library</strong>, click the sliders beside search and enable <strong>Voicebanks (singing voices)</strong>. The section downloads and installs the curated banks: each entry names its size and shows the bank's licence before the download starts, and the credit to carry (<em>“Vocal: Chiaki (DiffSinger)”</em>) is written into the installed folder as <code>ATTRIBUTION.txt</code>. From the command line, <code>synkopa voice-bank</code> lists them and <code>synkopa voice-bank --install Chiaki</code> installs one (the English g2p pack comes along when it is missing). Banks you already have as a zip install by placing the folder — the one with <code>dsconfig.yaml</code> — here, one folder per bank:</p>
+          <p>A voicebank is a DiffSinger singer folder (acoustic, duration and variance models and a vocoder). Banks are not bundled with Synkopa and each carries its own licence, so read it before you install: some allow commercial use with attribution, others forbid it.</p>
+          <p>Open <strong>Library</strong>, click the sliders beside search and enable <strong>Voicebanks (singing voices)</strong>. The section downloads and installs the curated banks, showing each size and licence first; the credit to carry is written into the installed folder as <code>ATTRIBUTION.txt</code>. From the command line, <code>synkopa voice-bank</code> lists them and <code>synkopa voice-bank --install Chiaki</code> installs one (with the English g2p pack when it is missing). A bank you already have as a zip installs by placing its folder (the one with <code>dsconfig.yaml</code>) here, one folder per bank:</p>
           <div class="table">
             <table>
               <tbody>
@@ -97,7 +97,7 @@
               </tbody>
             </table>
           </div>
-          <p>English lyrics also need OpenUtau's <strong>g2p-arpabet-plus</strong> pack (dictionary + phoneme map + a small neural model) unpacked to <code>…/WAVE/G2P/g2p-arpabet-plus</code> beside the banks. When something is missing, <strong>Bake voice</strong> says exactly which path it looked at instead of failing silently.</p>
+          <p>English lyrics also need OpenUtau’s <strong>g2p-arpabet-plus</strong> pack unpacked to <code>…/WAVE/G2P/g2p-arpabet-plus</code> beside the banks. When something is missing, <strong>Bake voice</strong> names the path it looked at.</p>
         </section>
 
         <section>
@@ -116,7 +116,7 @@
           <h2 id="bake">Bake the voice</h2>
           <ol>
             <li>Right-click the pattern clip on the Playlist and choose <strong>Bake voice</strong>.<span class="result">The menu item is dimmed until the pattern carries at least one lyric.</span></li>
-            <li>Wait a few seconds.<span class="result">The clip becomes an audio clip with the sung phrase, placed so every note lands exactly on its grid position — the consonant lead reaches a moment before the first note, the way a real take would.</span></li>
+            <li>Wait a few seconds.<span class="result">The clip becomes an audio clip with the sung phrase, with every note on its grid position.</span></li>
           </ol>
           <figure class="annotated-shot">
             <div class="shot-frame">
@@ -147,7 +147,7 @@
               </audio>
             </p>
           </details>
-          <p>The bake is one undo step (<kbd>Ctrl+Z</kbd> brings the pattern clip back). Baking the same notes again plays the same take for as long as the render cache holds the phrase (the cache lives in the running app and evicts past 256 MiB) — after a restart the same notes render a fresh performance. To sing a second copy of the phrase, duplicate the pattern clip first (<kbd>Ctrl+B</kbd>) and bake the copy: each bake turns its own clip into audio. From the command line the same journey is <code>synkopa bake-voice --clip ID [--bank NAME] [--language CODE]</code> (see <a href="cli.html">CLI &amp; coding agents</a>).</p>
+          <p>The bake is one undo step (<kbd>Ctrl+Z</kbd> brings the pattern clip back). After a restart, baking the same notes renders a fresh performance. To sing a second copy of the phrase, duplicate the pattern clip first (<kbd>Ctrl+B</kbd>) and bake the copy. From the command line: <code>synkopa bake-voice --clip ID [--bank NAME] [--language CODE]</code> (see <a href="cli.html">CLI &amp; coding agents</a>).</p>
         </section>
 
         <section>
@@ -160,8 +160,7 @@
           <ul>
             <li>English lyrics first; a bank's own languages follow its dictionaries.</li>
             <li>One singing line per bake, one singer per bank (multi-singer banks are refused loudly).</li>
-            <li>A bake spends seconds of CPU per phrase — it runs off the audio thread like every other offline render, and never touches playback while it works.</li>
-            <li>Rendering uses English phonemes only; a bank's other languages arrive with their own dictionaries.</li>
+            <li>A bake takes a few seconds per phrase and does not disturb playback.</li>
             <li>Pitch slides, vibrato and other expression are drawn on the score today; sung pitch inflection curves arrive with the pitch-curve editor.</li>
             <li>The live Voice channel (sing while the song plays, without baking) is the next milestone after this one.</li>
           </ul>
