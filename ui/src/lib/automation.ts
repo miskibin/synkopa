@@ -3,7 +3,8 @@
 // playhead, and the ops that create a new automation clip ("Automatyzuj na playliście").
 import { t as tl, tName, type TranslationKey } from './i18n';
 import { keysDenorm, keysNorm, keysText, keysValue } from './keysKnobs';
-import { CLIP_GAIN_DB, MB_RELEASE, MB_RING, RES_DECAY_S, RES_EXCITER, RES_MOTION_TARGET, type AutoPoint, type AutoTarget, type CurveShape, type Automation, type Catalog, type Channel, type Clip, type Id, type Op, type Project, type ResonatorParam, type Track } from '../api/types';
+import { pianoDenorm, pianoKnob, pianoNorm, pianoText } from './piano';
+import { CLIP_GAIN_DB, MB_RELEASE, MB_RING, RES_DECAY_S, RES_EXCITER, RES_MOTION_TARGET, type AutoPoint, type AutoTarget, type CurveShape, type Automation, type Catalog, type Channel, type Clip, type Id, type Op, type Project, type PianoParam, type ResonatorParam, type Track } from '../api/types';
 import { insertTrackOps } from './clipOps';
 import { catalogFor, synthOf, synthParam } from './synth';
 
@@ -66,6 +67,7 @@ export function targetKey(t: AutoTarget): string {
     case 'keys': return 'ky:' + t.chanId + ':' + t.param;
     case 'musicBox': return 'mb:' + t.chanId + ':' + t.param;
     case 'resonator': return 'res:' + t.chanId + ':' + t.param;
+    case 'piano': return 'gp:' + t.chanId + ':' + t.param;
     case 'plugin': return 'pl:' + t.fxId + ':' + t.paramId;
     case 'pluginInst': return 'pi:' + t.chanId + ':' + t.paramId;
     case 'clipGain': return 'cg:' + t.id;
@@ -112,6 +114,11 @@ const RES_LABEL_KEY: Record<ResonatorParam, TranslationKey> = {
 const RES_EXC_KEYS: TranslationKey[] = ['b.res.excStrike', 'b.res.excPluck', 'b.res.excBow', 'b.res.excDust'];
 const RES_MT_KEYS: TranslationKey[] = ['b.res.mtPosition', 'b.res.mtBrightness', 'b.res.mtShimmer'];
 
+export const PIANO_LABEL_KEY: Record<PianoParam, TranslationKey> = {
+  hammer: 'd.gp.hammer', dynamics: 'd.gp.dynamics', unison: 'd.gp.unison', sustain: 'd.gp.sustain', resonance: 'd.gp.resonance', action: 'd.gp.action',
+  lid: 'd.gp.lid', distance: 'd.gp.distance', width: 'd.gp.width', space: 'd.gp.space', room: 'd.gp.room', tune: 'd.gp.tune', pedal: 'd.gp.pedal', soft: 'd.gp.soft',
+};
+
 function fxOf(p: Project, id: Id) {
   for (const m of p.inserts) { const f = m.fx.find(x => x.id === id); if (f) return { m, f }; }
   return null;
@@ -144,6 +151,7 @@ export function targetAlive(p: Project, t: AutoTarget, cat?: Catalog | null): bo
     }
     case 'keys': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'keys');
     case 'musicBox': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'musicbox');
+    case 'piano': return pianoKnob(t.param)?.live && (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'piano');
     case 'resonator': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'resonator');
     case 'pluginInst': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'plugin');
     case 'clipGain': case 'clipPan': return !!clipOf(p, t.id);
@@ -166,6 +174,7 @@ export function normalize(p: Project, cat: Catalog | null, t: AutoTarget, x: num
     case 'keys': return keysNorm(t.param, x);
     case 'musicBox': return musicBoxNorm(t, x);
     case 'resonator': return resonatorNorm(t.param, x);
+    case 'piano': return pianoNorm(t.param, x);
     case 'synth': {
       const d = cat && synthDef(p, cat, t);
       if (!d) return c01(x);
@@ -196,6 +205,7 @@ export function denormalize(p: Project, cat: Catalog | null, t: AutoTarget, v: n
     case 'keys': return keysDenorm(t.param, v);
     case 'musicBox': return musicBoxDenorm(t, v);
     case 'resonator': return resonatorDenorm(t.param, v);
+    case 'piano': return pianoDenorm(t.param, v);
     case 'synth': {
       const d = cat && synthDef(p, cat, t);
       if (!d) return v;
@@ -231,6 +241,7 @@ export function readTarget(p: Project, t: AutoTarget): number | null {
     // a release the instrument decides reads as the knob's neutral position
     case 'keys': { const c = chanOf(p, t.chanId); return c?.kind === 'keys' ? keysValue(c.keys, t.param) : null; }
     case 'musicBox': { const c = chanOf(p, t.chanId); return c?.kind === 'musicbox' ? c.musicBox[t.param] : null; }
+    case 'piano': { const c = chanOf(p, t.chanId); return c?.kind === 'piano' ? c.piano[t.param] : null; }
     case 'resonator': { const c = chanOf(p, t.chanId); return c?.kind === 'resonator' ? c.resonator[t.param] : null; }
     case 'synth': {
       const s = chanOf(p, t.chanId); const c = s && synthOf(s); if (!c) return null;
@@ -286,6 +297,7 @@ export function writeTargetOps(p: Project, t: AutoTarget, x: number): Op[] | nul
     }
     case 'keys': return chan(t.chanId, c => (c.kind === 'keys' ? { ...c, keys: { ...c.keys, [t.param]: x } } : null));
     case 'musicBox': return chan(t.chanId, c => (c.kind === 'musicbox' ? { ...c, musicBox: { ...c.musicBox, [t.param]: x } } : null));
+    case 'piano': return chan(t.chanId, c => (c.kind === 'piano' ? { ...c, piano: { ...c.piano, preset: null, [t.param]: x } } : null));
     case 'resonator': return chan(t.chanId, c => (c.kind === 'resonator' ? { ...c, resonator: { ...c.resonator, preset: null, [t.param]: x } } : null));
     case 'synth': return chan(t.chanId, c => (c.kind === 'synth' ? { ...c, synth: { ...c.synth, params: { ...c.synth.params, [t.param]: x } } }
       : c.kind === 'hybrid' ? { ...c, hybrid: { ...c.hybrid, params: { ...c.hybrid.params, [t.param]: x } } } : null));
@@ -473,7 +485,7 @@ export function homeTrack(p: Project, target: AutoTarget): number | null {
     case 'trackVol': { const i = p.tracks.findIndex(t => t.id === target.id); return i >= 0 ? i : null; }
     case 'clipGain': case 'clipPan': return clipOf(p, target.id)?.track ?? null;
     case 'chanVol': case 'chanPan': return playing(target.id);
-    case 'synth': case 'keys': case 'musicBox': case 'resonator': case 'pluginInst': return playing(target.chanId);
+    case 'synth': case 'keys': case 'musicBox': case 'resonator': case 'piano': case 'pluginInst': return playing(target.chanId);
   }
 }
 
@@ -567,6 +579,7 @@ export function targetLabel(p: Project, cat: Catalog | null, t: AutoTarget, para
     // Depth / Speed / Onset say what of only under their section's title
     case 'keys': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + (t.param.startsWith('vibrato') ? tl('b.kp.secVibrato') + ' · ' : '') + tl(('b.kp.' + t.param) as TranslationKey);
     case 'musicBox': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tl(t.param === 'release' ? 'b.mb.release' : t.param === 'ring' ? 'b.mb.ring' : t.param === 'brightness' ? 'b.mb.brightness' : t.param === 'body' ? 'b.mb.body' : t.param === 'mechanical' ? 'b.mb.mechanical' : 'b.mb.spread');
+    case 'piano': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tl(PIANO_LABEL_KEY[t.param]);
     case 'resonator': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tl(RES_LABEL_KEY[t.param]);
     case 'synth': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tName((cat && synthDef(p, cat, t)?.label) ?? t.param);
     case 'clipGain': case 'clipPan': {
@@ -604,6 +617,7 @@ export function autoValueText(p: Project, cat: Catalog | null, t: AutoTarget, v:
     case 'synth': { const d = cat && synthDef(p, cat, t); return d ? pFmt(d, x) : Math.round(v * 100) + '%'; }
     case 'keys': return keysText(t.param, x);
     case 'musicBox': return t.param === 'release' ? Math.round(x) + ' ms' : Math.round(x) + '%'; // release ms, the rest percent (MB_RELEASE, MB_*)
+    case 'piano': return pianoText(t.param, x);
     case 'resonator': {
       if (t.param === 'decay') return x >= 1 ? x.toFixed(2) + ' s' : Math.round(x * 1000) + ' ms';
       if (t.param === 'exciter') return tl(RES_EXC_KEYS[Math.round(x)] ?? RES_EXC_KEYS[0]);

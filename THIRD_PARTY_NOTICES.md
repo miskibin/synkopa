@@ -315,6 +315,14 @@ note rings in Synkopa) and stored as 16-bit FLAC (see `docs/keys.md`). The in-ap
 the original files unmodified.
 Music made with Synkopa Instruments contains these recordings: credit them as the licence asks.
 
+## Salamander Grand Piano (Synkopa Piano)
+
+Synkopa Piano contains no recordings. The table of string frequencies, decays and levels it computes its
+sound from (`crates/engine/src/piano/table.bin`) was derived from the same
+[Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm,
+licensed [CC-BY-3.0](https://creativecommons.org/licenses/by/3.0/): measured, smoothed and revoiced (see
+`docs/piano.md`).
+
 ## Synkopa Instruments instruments downloaded on demand
 
 These are not in the installer; Synkopa downloads them when you ask, unmodified, and plays them

@@ -156,5 +156,14 @@ pub fn frame(
     let (audition_id, audition_pos) = shared.chord_preview();
     w.u32(audition_id);
     w.f32(audition_pos);
+    // trailing: the sounding pianos: channel, pedal 0..1, then a byte per string as struck and
+    // as ringing along (0 still .. 255 full scale, 0.35 dB a step)
+    let pianos = shared.pianos.read();
+    w.u32(pianos.len() as u32);
+    for (chan, pedal, strings) in &pianos {
+        w.u32(*chan as u32);
+        w.f32(*pedal);
+        w.0.extend_from_slice(strings);
+    }
     w.0
 }

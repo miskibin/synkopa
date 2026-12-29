@@ -14,6 +14,8 @@
 //       recording's notes — the finished ones not sent before (from index `offset` of the take) and the held ones,
 //       each note {u32 channel, u32 key, f32 velocity 0..1, f32 step, f32 len (steps)}
 //   u32 chordAuditionId · f32 chordAuditionPos (last audition to reach audio, seconds or -1)
+//   u32 nPianos × {u32 channel, f32 pedal 0..1, u8 struck[88], u8 along[88]} (the sounding Synkopa Pianos: every
+//       note's strings from A0, 0 still .. 255 full scale, 0.35 dB a step; absent = none)
 //
 // The decoder writes into long-lived objects so a 60 Hz stream does not allocate per frame.
 
@@ -51,6 +53,10 @@ export interface PatRecF { pattern: number; serial: number; offset: number; done
 /** A mix assistant collision: `masker` covers `protect` in `lo`..`hi` Hz (crates/engine/src/masking.rs). */
 export interface Collision { masker: number; protect: number; lo: number; hi: number; center: number; overlap: number; keyDb: number }
 
+/** How a sounding Synkopa Piano's strings move: bytes 0..87 after their own hammers, 88..175 along with the others. */
+export interface PianoFrame { pedal: number; strings: Uint8Array }
+const PIANO_BYTES = 8 + 176;
+
 export interface Frame {
   seq: number; beat: number;
   playing: boolean; recording: boolean; previewing: boolean;
@@ -69,6 +75,8 @@ export interface Frame {
   patRec: PatRecF | null;
   /** Per insert: peak L/R since the last frame, and the smoothed RMS L/R (engine-side ballistics). */
   ins: Map<number, { l: number; r: number; rl: number; rr: number }>;
+  /** The Synkopa Pianos sounding now, by channel. */
+  pianos: Map<number, PianoFrame>;
   /** fx present in *this* frame (analysis frames only). */
   fxIds: number[];
   rec: RecFrame | null;
@@ -78,7 +86,7 @@ export class TelemetryDecoder {
   frame: Frame = {
     seq: 0, beat: 0, playing: false, recording: false, previewing: false,
     inLevel: 0, previewPos: -1, cpu: 0, chordAuditionId: 0, chordAuditionPos: -1,
-    patBeat: -1, underruns: 0, collisions: [], patCount: 0, patRec: null, ins: new Map(), fxIds: [], rec: null,
+    patBeat: -1, underruns: 0, collisions: [], patCount: 0, patRec: null, ins: new Map(), pianos: new Map(), fxIds: [], rec: null,
   };
   /** Latest analysis per fx id (persists across frames that carry no fx). */
   fx = new Map<number, FxFrame>();
@@ -208,7 +216,19 @@ export class TelemetryDecoder {
       } else f.patRec = null;
       if (o < buf.byteLength && o + 8 > buf.byteLength) return false;
       f.chordAuditionId = o + 8 <= buf.byteLength ? v.getUint32(o, true) : 0;
-      f.chordAuditionPos = o + 8 <= buf.byteLength ? v.getFloat32(o + 4, true) : -1;
+      f.chordAuditionPos = o + 8 <= buf.byteLength ? v.getFloat32(o + 4, true) : -1; o += 8;
+      const nPianos = o + 4 <= buf.byteLength ? v.getUint32(o, true) : 0; o += 4;
+      if (nPianos && o + nPianos * PIANO_BYTES > buf.byteLength) return false;
+      for (let i = 0; i < nPianos; i++, o += PIANO_BYTES) {
+        const id = v.getUint32(o, true);
+        let e = f.pianos.get(id);
+        if (!e) f.pianos.set(id, e = { pedal: 0, strings: new Uint8Array(176) });
+        e.pedal = v.getFloat32(o + 4, true);
+        e.strings.set(new Uint8Array(buf, o + 8, 176));
+        this.seen.add(id);
+      }
+      if (f.pianos.size > nPianos) for (const id of [...f.pianos.keys()]) if (!this.seen.has(id)) f.pianos.delete(id);
+      this.seen.clear();
     } catch {
       return false;
     }
@@ -238,6 +258,7 @@ export interface EncFrame {
   collisions?: Collision[];
   patCount?: number;
   patRec?: PatRecF | null;
+  pianos?: { chan: number; pedal: number; strings: Uint8Array }[];
   ins: { id: number; l: number; r: number; rl?: number; rr?: number }[];
   fx: EncFx[];
   rec: null | { track: number; clipStart: number; seconds: number; peakOffset: number; peaks: ArrayLike<number> };
@@ -248,7 +269,7 @@ export function encodeFrame(f: EncFrame): ArrayBuffer {
   const xyBytes = f.fx.reduce((a, e) => a + (e.xy?.length ?? 0) * 4, 0);
   const nCol = f.collisions?.length ?? 0;
   const prBytes = f.patRec ? 12 + 8 + (f.patRec.done.length + f.patRec.held.length) * 20 : 0;
-  const size = 36 + f.ins.length * 20 + 4 + f.fx.length * FX_BYTES + xyBytes + 4 + recBytes + 8 + 4 + 4 + nCol * 28 + 8 + 4 + prBytes + 8;
+  const size = 36 + f.ins.length * 20 + 4 + f.fx.length * FX_BYTES + xyBytes + 4 + recBytes + 8 + 4 + 4 + nCol * 28 + 8 + 4 + prBytes + 8 + 4 + (f.pianos?.length ?? 0) * PIANO_BYTES;
   const buf = new ArrayBuffer(size);
   const v = new DataView(buf);
   v.setUint32(0, MAGIC, true);
@@ -310,6 +331,12 @@ export function encodeFrame(f: EncFrame): ArrayBuffer {
     }
   }
   v.setUint32(o, f.chordAuditionId ?? 0, true);
-  v.setFloat32(o + 4, f.chordAuditionPos ?? -1, true);
+  v.setFloat32(o + 4, f.chordAuditionPos ?? -1, true); o += 8;
+  v.setUint32(o, f.pianos?.length ?? 0, true); o += 4;
+  for (const e of f.pianos ?? []) {
+    v.setUint32(o, e.chan, true); v.setFloat32(o + 4, e.pedal, true);
+    new Uint8Array(buf, o + 8, 176).set(e.strings);
+    o += PIANO_BYTES;
+  }
   return buf;
 }

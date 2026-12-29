@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Added
+
+- **Synkopa Piano**, a concert grand with no samples in it (**+ Channel → Synkopa Piano**). Every string is computed as you play: strings you hold open answer the ones you strike, the pedal can be half down, and the lid, the microphones and the hall are yours to set. The window shows the whole open piano, with struck strings in orange and the ones ringing along in blue, and you can play on its keys. Ten presets, from Concert Grand to Felt.
+
 ## 0.9.70 — 2026-12-28
 
 ### Added

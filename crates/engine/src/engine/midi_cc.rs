@@ -279,6 +279,11 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
                     _ => return None,
                 }
             }
+            AutoTarget::Piano { chan_id, param } => {
+                let ChannelSrc::Piano { piano } = &channel(*chan_id)?.src else { return None };
+                let i = crate::piano::params::index_of(param).filter(|i| crate::piano::params::KNOBS[*i].live)?;
+                crate::piano::params::KNOBS[i].norm(piano.values()[i])
+            }
             AutoTarget::Resonator { chan_id, param } => {
                 let ChannelSrc::Resonator { resonator: r } = &channel(*chan_id)?.src else { return None };
                 match param.as_str() {
@@ -474,6 +479,11 @@ pub(super) fn resend_unbound(c: &mut Core) -> bool {
                     send(c, Cmd::SynthPatch { chan: chan_id, patch: Box::new(patch) });
                 }
             }
+            AutoTarget::Piano { chan_id, .. } => {
+                if let Some((knobs, _)) = c.pianos.get(&chan_id).copied() {
+                    send(c, Cmd::PianoKnobs { chan: chan_id, knobs });
+                }
+            }
             // the rest live in the timeline, rebuilt from the project with the bindings; a
             // hosted plugin keeps its parameters itself (editor, slider and saved state agree)
             _ => {}
@@ -605,6 +615,17 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
                 "spread" => put(&mut m.spread, range(musicbox::SPREAD), timeline_d),
                 _ => None,
             }
+        }
+        AutoTarget::Piano { chan_id, param } => {
+            let ChannelSrc::Piano { piano } = &mut p.channels.iter_mut().find(|c| c.id == *chan_id)?.src else {
+                return None;
+            };
+            let k = crate::piano::params::KNOBS.iter().find(|k| k.id == param && k.live)?;
+            let res = put(piano.get_mut(k.id)?, k.denorm(v), params_d);
+            if res.is_some() {
+                piano.preset = None;
+            }
+            res
         }
         AutoTarget::Resonator { chan_id, param } => {
             let ChannelSrc::Resonator { resonator: r } = &mut p.channels.iter_mut().find(|c| c.id == *chan_id)?.src else {

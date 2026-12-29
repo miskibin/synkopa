@@ -15,6 +15,7 @@ import { addStarterKit } from './factory';
 import { SYNTH_CATALOG } from '../api/synthCatalog';
 import { HYBRID_CATALOG } from '../api/hybridCatalog';
 import { hybridTexture, hybridView, synthError } from './synth';
+import { pianoError } from './piano';
 import { resonatorError } from './resonator';
 
 /** Beats per bar (4/4). */
@@ -548,6 +549,10 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
         const inst = keysInstrument(c.keys.instrument ?? KEYS_DEFAULT_INSTRUMENT);
         if (!inst) fail(`Synkopa Instruments has no instrument \`${c.keys.instrument}\``);
         else if (c.keys.articulation != null && !inst.articulations.some(a => a.key === c.keys.articulation)) fail(`${inst.id} has no articulation on key ${c.keys.articulation}`);
+      }
+      if (c.kind === 'piano') {
+        const e = pianoError(c.piano);
+        if (e) fail(e);
       }
       if (c.kind === 'resonator') {
         const e = resonatorError(c.resonator);

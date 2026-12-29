@@ -656,6 +656,11 @@ pub(crate) struct Core {
     /// Last Resonator params sent to the audio thread.
     resonators: HashMap<Id, crate::resonator::Params>,
     resonator_routes: Vec<crate::resonator::FxRoute>,
+    /// Piano channels the audio thread holds an instrument for: the knobs and the room (as
+    /// [`crate::piano::hall::key`]) it was last sent.
+    pianos: HashMap<Id, ([f32; crate::piano::params::N], (u32, u16))>,
+    /// A piano still waits for its room, or for space in the command queue.
+    piano_retry: bool,
     /// The last timeline did not fit in the audio command queue: the next sync sends one again.
     timeline_retry: bool,
     /// Resonator routes or parameters did not fit in the audio command queue: the next sync
@@ -923,6 +928,8 @@ impl Engine {
                 synths: HashMap::new(),
                 resonators: HashMap::new(),
                 resonator_routes: Vec::new(),
+                pianos: HashMap::new(),
+                piano_retry: false,
                 timeline_retry: false,
                 res_retry: false,
                 graph_retry: false,
@@ -1156,6 +1163,7 @@ impl Engine {
         c.synths.clear();
         c.resonators.clear();
         c.resonator_routes.clear();
+        c.pianos.clear();
         self.forget_plugs(&mut c);
         // the old stream is gone: keep what it captured instead of orphaning the take
         cut = self.cut_take(&mut c);
@@ -2559,7 +2567,7 @@ impl Engine {
             let mut c = self.core.lock();
             // what a full audio command queue turned away goes out once there is room again
             let retry_graph = c.graph_retry;
-            if c.timeline_retry || c.res_retry || retry_graph || c.mix_retry {
+            if c.timeline_retry || c.res_retry || c.piano_retry || retry_graph || c.mix_retry {
                 self.sync(&mut c, Dirty::default());
             }
             if c.sources.poll_stretch() {

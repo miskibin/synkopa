@@ -58,7 +58,7 @@ Not another general-purpose DAW: one built to shorten the way from an idea to a 
 
 **Familiar workflow.** Patterns on a free playlist, a Channel Rack with a step sequencer and a piano roll per channel. If you know FL Studio, your hands already know it: right-click deletes, middle-button drag pans, `Ctrl+Q` quantizes, `F9` opens the mixer. Unlike LMMS it also records audio, with loop takes and comping, and unlike FL Studio it runs on Linux.
 
-**Ready out of the box.** A finished demo song, a wavetable synth with presets, 17 sampled instruments from open recordings, a drum and sample library, and 26 effects that share one set of controls. Everything is in the one free build, so the first beat does not start with a plugin hunt.
+**Ready out of the box.** A finished demo song, a wavetable synth with presets, a computed concert grand, 17 sampled instruments from open recordings, a drum and sample library, and 26 effects that share one set of controls. Everything is in the one free build, so the first beat does not start with a plugin hunt.
 
 **Less manual work.** Detect tempo, key and chords from any audio and send them to the piano roll. Split a clip into stems. Auto Vocal measures a take and builds its chain. Master listens to the whole song and brings it to a loudness target. Recordings land where you played them, with the round trip measured for you.
 
@@ -74,6 +74,9 @@ Not another general-purpose DAW: one built to shorten the way from an idea to a 
   <tr>
     <td width="50%" valign="top"><img src="site/img/readme/chordsfx.webp" alt="Chords effect showing the current and next chord on piano and guitar"><br><b>Chords: play along with your own song</b><br>Shows the chord that sounds now and the one coming next, as piano keys and a guitar shape with capo, read from the audio or from your patterns.</td>
     <td width="50%" valign="top"><img src="site/img/readme/master.webp" alt="Master effect with tone curve, loudness target and meters"><br><b>A Master that listens first</b><br>It hears the whole song, then sets tone, glue and width and brings the track to a loudness target you pick, such as Streaming −14.</td>
+  </tr>
+  <tr>
+    <td colspan="2" valign="top"><img src="site/img/readme/piano.webp" alt="Synkopa Piano: an open concert grand with struck strings glowing orange and strings ringing along in blue"><br><b>Synkopa Piano</b><br>A concert grand with no samples in it. Every string is computed as you play, and you see which ones the hammers struck and which ring along.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="site/img/readme/resonator.webp" alt="Resonator physical-modeling instrument"><br><b>Resonator</b><br>A physical-modeling instrument: strike, pluck, bow or dust a string, wood, glass, metal or membrane body, and Mutate when you want a new sound.</td>

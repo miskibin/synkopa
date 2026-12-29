@@ -580,6 +580,12 @@ impl Engine {
             let _ = cmd_tx.push(Cmd::ResFx(super::graph::make_resonator_fx(&routes, &[], sr, block)));
         }
         for ch in &project.channels {
+            if let ChannelSrc::Piano { piano } = &ch.src {
+                let knobs = piano.values();
+                let ir = crate::piano::hall::ir(sr, crate::piano::params::resolve(&knobs).room);
+                let _ = cmd_tx.push(Cmd::PianoAdd(Box::new(crate::piano::PianoInst::from_knobs(ch.id, &knobs, sr, ir))));
+                continue;
+            }
             let patch = match &ch.src {
                 ChannelSrc::Synth { synth } => crate::poly::params::resolve(synth),
                 ChannelSrc::Hybrid { hybrid } => crate::poly::params::resolve_hybrid(hybrid),

@@ -66,6 +66,8 @@ pub enum VoiceKind {
     MusicBox,
     /// A Resonator channel: physical-modeling modal + waveguide instrument (see `crate::resonator`).
     Resonator,
+    /// A piano channel: its notes go to the channel's `piano::PianoInst`.
+    Piano,
     /// A plugin-instrument channel: its notes go to the channel's `plug::PlugInst`.
     Plugin,
     Click {
@@ -1313,7 +1315,7 @@ impl VoicePool {
                 v.pan = (pan + res_pan).clamp(-1.0, 1.0);
                 Some(i)
             }
-            VoiceKind::Synth | VoiceKind::Plugin | VoiceKind::Click { .. } => None,
+            VoiceKind::Synth | VoiceKind::Piano | VoiceKind::Plugin | VoiceKind::Click { .. } => None,
         }
     }
 

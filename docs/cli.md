@@ -300,6 +300,9 @@ synkopa channels --ch "String Section" --articulation pizzicato   # a Keys chann
 synkopa channels --ch "Grand Piano" --param release --value 600    # its knobs: release, attack (ms), dynamics, width, noise (%), tone (−100..100), tune (cents)
 synkopa channels --musicbox                          # the Music Box: the modeled tine instrument (see docs/musicbox.md)
 synkopa channels --ch "Music Box" --param ring --value 140     # its knobs: ring, brightness, body, mechanical, spread (%); release (ms)
+synkopa channels --piano                             # Synkopa Piano: the concert grand computed from its strings (see docs/piano.md)
+synkopa channels --ch "Synkopa Piano" --preset "Nocturne"  # load a factory preset
+synkopa channels --ch "Synkopa Piano" --param lid --value 40  # its knobs: hammer, dynamics, unison, sustain, resonance, action, lid, distance, width, space, room, pedal, soft (%); tune (cents)
 synkopa channels --resonator                         # Resonator: the physical-modeling instrument (see docs/resonator.md)
 synkopa channels --ch "Resonator" --preset "Midnight Kalimba"  # load one of the 22 starter presets
 synkopa channels --ch "Resonator" --param material --value 50  # its knobs: exciter 0..3; hardness, grit, sustain, material, structure, position, brightness, dynamics, motion, life, ensemble, space (%); decay (0.08..10 s); motionTarget 0..2

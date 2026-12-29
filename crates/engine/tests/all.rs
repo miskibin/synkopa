@@ -56,6 +56,7 @@ mod patcher_dsp;
 mod patcher_inner;
 mod patina_fx;
 mod patterns;
+mod piano;
 mod plugin_instruments;
 mod preview;
 mod project_key_audio;

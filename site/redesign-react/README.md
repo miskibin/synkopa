@@ -8,10 +8,12 @@ Run `npm ci`, then `npm run dev` or `npm run build`. Pages overlays the build on
 - `src/installer.js` picks the direct download.
 - The header's GitHub count reads the latest daily public snapshot from the `stats` branch. If it is unavailable the Star link still works without a count. Run `npm run build && node tests/star-header.mjs` to test the header with the UI's Playwright installation.
 
-When updating the homepage numbers, count visible entries in the engine's factory library, sounds in `ui/src/data/nebula.json`, and presets in the UI FX catalog. The effect picker groups FET under Compressor. The six instruments include the sampler. Downloadable packs come from `assets-manifest.json` and are separate from the bundled library.
+When updating the homepage numbers, count visible entries in the engine's factory library, sounds in `ui/src/data/nebula.json`, and presets in the UI FX catalog. The effect picker groups FET under Compressor. The seven instruments include the sampler. Downloadable packs come from `assets-manifest.json` and are separate from the bundled library.
 
 
 ## Listening demos
+
+The Synkopa Piano at the top plays Chopin's Nocturne in C-sharp minor, op. posth., from a MIDI performance in the [MAESTRO dataset](https://magenta.tensorflow.org/datasets/maestro) v3 (0:18 to 1:05), [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/); keep the credit under the player. `nocturne.mp3` is the engine's `piano_render` example with default settings and a constant gain, no other processing. `nocturne.strings` is the same run's `motion=` output at 20 frames a second: held keys in the top bit of the halved struck levels, transposed to one row per string, differences between frames, zlib. `src/studio/piano.js` draws it with the app's own `ui/src/lib/grandPiano.ts`.
 
 `public/studio/prelude.mid` is a performance of the opening eleven bars of J. S. Bach’s Prelude in C major, BWV 846, from the public-domain [Franz Kroll edition, Leipzig, 1866, Bach-Gesellschaft XIV, p. 1](https://imslp.org/wiki/Special:ReverseLookup/2206). The timing and velocities are specific to this demo. `src/studio/prelude.svg` plots the MIDI note onsets, lengths and pitches over 34 seconds.
 
