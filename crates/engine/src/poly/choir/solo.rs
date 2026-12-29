@@ -98,6 +98,7 @@ pub(super) struct Solo {
     rate: f32,
     pace: f32,
     weight: f32,
+    continuity: f32,
     jitter: f32,
     instability: f32,
     shimmer: f32,
@@ -138,6 +139,23 @@ impl Solo {
         }
     }
 
+    // A small gap separates syllables, but the singer is still on the
+    // same breath. Keep the slow motion, never the old note's harmonics
+    // or filter history. Release reaches 1 after about 71 ms.
+    pub(super) fn continue_phrase(&mut self, prev: &Self) {
+        if self.soprano != prev.soprano || prev.elapsed == 0 || prev.release >= 1. {
+            return;
+        }
+        self.continuity = ((1. - prev.release) * 2.).min(1.);
+        self.vibrato = prev.vibrato;
+        self.rate = prev.rate;
+        self.pressure = prev.pressure.clone();
+        self.jaw = prev.jaw.clone();
+        self.lips = prev.lips.clone();
+        self.drift = prev.drift.clone();
+        self.focus = prev.focus.clone();
+    }
+
     fn update(&mut self, p: &Patch, sr: f32, pitch: f32, velocity: f32, released: bool) {
         let t = self.elapsed as f32 / sr;
         let seconds = INTERVAL as f32 / sr;
@@ -150,9 +168,11 @@ impl Solo {
             self.pitch_memory = pitch;
             // A short attack needs the folds and pitch to settle within a
             // syllable. Latch its timing so automation cannot rewind a vowel.
-            let slow = ((p[ix::AMP_A] - 24.) / 65.).clamp(0., 1.);
-            self.weight = 0.20 + 0.80 * slow;
-            self.pace *= 2.65 - 1.65 * slow;
+            let slow = ((p[ix::AMP_A] - 24.) / 65.).clamp(0., 1.) * (1. - self.continuity);
+            // Even after a rest, get through the pitch dip before the amp
+            // envelope peaks. Otherwise an entire eighth can sound flat.
+            self.weight = 0.20 + 0.49 * slow;
+            self.pace *= 2.65 - 1.03 * slow;
         }
         let movement = (12. * (pitch / self.pitch_memory.max(1.) - 1.)).abs().min(1.);
         self.pitch_memory += (pitch - self.pitch_memory) * (1. - (-seconds * 30.).exp());
@@ -172,6 +192,7 @@ impl Solo {
         let back = ((1250. - f2) / 440.).clamp(0., 1.);
         let front = ((f2 - 1400.) / 740.).clamp(0., 1.);
         let mouth = ((f1 - 280.) / 480.).clamp(0., 1.);
+        let fresh = 1. - self.continuity;
         let entry_time = t * self.pace;
         let onset = (-entry_time * (18. - 9. * mouth)).exp();
         let entering = (-((entry_time - 0.14) * 12.).powi(2)).exp() * mouth.powi(2);
@@ -179,7 +200,9 @@ impl Solo {
         let settle = (-((entry_time - 0.17) * 14.).powi(2)).exp() * (1. - mouth);
         let vibr = self.vibrato.sin();
         self.vibrato = (self.vibrato + TAU * seconds * (self.rate + 0.9 * pressure + 0.35 * drift)) % TAU;
-        let depth = (0.22 + 0.78 * ((t - 0.08) * 3.1).clamp(0., 1.)) * (1. + 0.46 * pressure + 0.23 * lips) * (1. - 0.6 * movement);
+        let depth = (0.22 + 0.78 * ((t - 0.08) * 3.1 + 0.46 * self.continuity).clamp(0., 1.))
+            * (1. + 0.46 * pressure + 0.23 * lips)
+            * (1. - 0.6 * movement);
         let approach = if self.soprano {
             let entry = 0.55 + 0.6 * back - 1.08 * mouth - 1.7 * front * mouth;
             self.scoop * entry * (-entry_time * 13.).exp() - 34. * entering - 24. * self.release
@@ -190,10 +213,10 @@ impl Solo {
                 - (122. - 154. * front - 103. * mouth.powi(2)) * self.release
         };
         // A brief catch in pitch and pressure as the vocal folds engage.
-        let catch = (-((entry_time - 0.10) * 12.).powi(2)).exp() * (1. - self.weight);
-        let start = (-t * 15.).exp();
-        let rebound = (-((t - 0.145) * 13.).powi(2)).exp();
-        let entry = (1. - self.weight) * (self.scoop * 1.35 * start - (24. + 13. * pressure) * rebound);
+        let catch = (-((entry_time - 0.10) * 12.).powi(2)).exp() * (1. - self.weight) * (0.32 + 0.68 * fresh);
+        let start = (-entry_time * 12.).exp();
+        let rebound = (-((entry_time - 0.145) * 13.).powi(2)).exp();
+        let entry = fresh * (1. - self.weight) * (self.scoop * 0.92 * start - (16. + 10. * pressure) * rebound);
         let pulse = vibr * depth * (p[ix::CH_VIB] * 0.02);
         let motion = -entry - (0.20 * self.scoop + 25. * jaw) * catch + 27. * pulse + 14. * drift + 8. * pressure + 5. * jaw + 4. * focus;
         let cents = approach * self.weight + motion * if self.soprano { 0.92 } else { 1. };
@@ -212,7 +235,7 @@ impl Solo {
                 - 0.24 * (-entry_time * 2.7).exp() * mouth * (1. - mouth)
                 - 0.22 * (-entry_time * 11.).exp() * (1. - mouth)
         };
-        let bloom = (-((t - 0.23) * 6.).powi(2)).exp();
+        let bloom = (-((entry_time - 0.23) * 6.).powi(2)).exp();
         // Vary breath pressure independently of the pitch oscillator.
         let swell = 0.91 - 0.47 * catch + 0.19 * bloom - 0.15 * start;
         let support =
@@ -271,7 +294,7 @@ impl Solo {
         };
         // Extend the tract at onset, then open into the vowel. Jaw
         // travel and lip rounding move the first two formants separately.
-        let opening = (1. - self.weight * 0.7) * (-t * 10.).exp();
+        let opening = (1. - self.weight * 0.7) * (-entry_time * 9.).exp() * (0.28 + 0.72 * fresh);
         freq[0] = (freq[0] * (1. - (0.32 + jaw * 0.10) * opening) + 32. * rebound * mouth).max(1.03 * f0);
         freq[1] = (freq[1] + (1550. - freq[1]) * 0.70 * opening).max(freq[0] + 150.);
         let fundamental = fundamental + 2.25 * opening - 0.40 * rebound + 0.14 * lips - 0.14 * pulse;

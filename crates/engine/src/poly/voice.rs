@@ -1294,7 +1294,11 @@ impl Voice {
         let n_uni2 = [1, 3, 5, 7][uni_row2];
         let drive_mod = (0..SLOTS).any(|s| p[ix::M1_SRC + 3 * s] > 0.5 && p[ix::M1_DST + 3 * s] as usize == dst::DRIVE);
         *self = Voice {
-            choir: (p[ix::CH_SOURCE] > 0.5).then(|| super::choir::Choir::new(seed, p[ix::CH_SOURCE])),
+            choir: (p[ix::CH_SOURCE] > 0.5).then(|| {
+                let between_syllables = p[ix::V_MODE] as u8 == 2 && self.on && self.fade_step == 0. && self.released();
+                let previous = if between_syllables { self.choir.as_ref() } else { None };
+                super::choir::Choir::new(seed, p[ix::CH_SOURCE], previous)
+            }),
             on: true,
             note,
             key,

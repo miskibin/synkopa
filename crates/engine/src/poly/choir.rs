@@ -137,8 +137,16 @@ enum Sound {
 mod solo;
 
 impl Choir {
-    pub fn new(seed: u32, source: f32) -> Self {
-        let sound = if source > 1.5 { Sound::Solo(solo::Solo::new(seed, source > 2.5)) } else { Sound::Ensemble(Ensemble::new(seed)) };
+    pub fn new(seed: u32, source: f32, previous: Option<&Self>) -> Self {
+        let sound = if source > 1.5 {
+            let mut voice = solo::Solo::new(seed, source > 2.5);
+            if let Some(Sound::Solo(prev)) = previous.map(|c| &c.sound) {
+                voice.continue_phrase(prev);
+            }
+            Sound::Solo(voice)
+        } else {
+            Sound::Ensemble(Ensemble::new(seed))
+        };
         Self { sound }
     }
 

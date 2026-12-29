@@ -1162,3 +1162,27 @@ fn choir_breath_automation_preserves_the_sung_tone() {
         assert!((-70.0..-20.0).contains(&residual), "{name} breath residual {residual} dB");
     }
 }
+
+#[test]
+fn choir_repeated_syllables_keep_breath_support_across_short_gaps() {
+    // At 162 BPM a sixteenth note lasts only 93 ms. A second AH
+    // after a brief break must be voiced before the note is over.
+    for name in ["Choir • Solo", "Choir • Soprano"] {
+        let patch = presets::by_name(name).unwrap().patch;
+        for sr in [44100., 48000., 96000.] {
+            let sing = |gap| {
+                let mut s = SynthInst::new(54, patch, sr);
+                s.key_down(60, 0.82, Dest::Click);
+                lab::run(&mut s, 0.5, sr);
+                s.key_up(60);
+                lab::run(&mut s, gap, sr);
+                s.key_down(60, 0.82, Dest::Click);
+                let (l, _) = lab::run(&mut s, 0.09, sr);
+                l[l.len() / 2..].iter().map(|x| x * x).sum::<f32>()
+            };
+            let close = sing(0.035);
+            let separated = sing(0.35);
+            assert!(close > separated * 1.5, "{name} at {sr} Hz: {close} vs {separated}");
+        }
+    }
+}
