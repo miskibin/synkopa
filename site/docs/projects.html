@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Save a Synkopa song, keep versions, recover work after a crash, relink missing audio and move a project to another computer.">
-  <title>Save and recover projects · Synkopa Docs</title>
+  <meta name="description" content="Save versions, recover work after a crash, relink missing audio and move a project to another computer.">
+  <title>Save, autosave and recover music projects · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -128,6 +128,8 @@
           <dl class="terms">
             <dt>Undo</dt>
             <dd><kbd>Ctrl</kbd> + <kbd>Z</kbd> takes back any edit, one step at a time. <strong>Edit → Undo</strong> names the step.</dd>
+            <dt id="undo-history">Undo history</dt>
+            <dd><strong>Edit → Undo history</strong>, or the clock button in the toolbar, lists every named step of the session. Click a step to jump there; the steps after it can still be redone.</dd>
             <dt>Autosave</dt>
             <dd>Every 2 minutes Synkopa keeps a recovery copy of your unsaved changes. It never writes over your project file: that changes only when you save.</dd>
             <dt>Backup file</dt>
@@ -180,7 +182,7 @@
             <li>For a file you renamed, click <strong>Locate…</strong> next to it and pick the file yourself.</li>
             <li>Play the song, then save.</li>
           </ol>
-          <p>A missing <em>library sample</em> needs its kit installed in the Browser's Library instead. If a relinked file has a different length, Synkopa warns you: check the ends of its clips. Relinked the wrong file? <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes it. You can also relink one clip: open its menu and choose <strong>Relink missing file…</strong>.</p>
+          <p>A missing <em>library sample</em> needs its kit installed in the Browser's Library instead: a kit the open song needs is listed there with its <strong>Install</strong> button, even when <strong>More sounds to download</strong> is off. If a relinked file has a different length, Synkopa warns you: check the ends of its clips. Relinked the wrong file? <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes it. You can also relink one clip: open its menu and choose <strong>Relink missing file…</strong>.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/project-relink.webp"><img src="images/project-relink.webp" width="800" height="373" alt="Missing audio dialog with two missing takes, a folder search, and a Locate button for each take." loading="lazy"></a>

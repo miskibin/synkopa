@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Place patterns, create a variation, mark sections, and set tempo, key and lyric pages.">
-  <title>Arrange a song · Synkopa Docs</title>
+  <meta name="description" content="Arrange patterns into a full song, create variations, mark sections and change tempo, key and time signature.">
+  <title>Song arrangement: Playlist, tempo and time signature · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -88,7 +88,7 @@
       <article class="prose">
         <section>
           <h2 id="place-patterns">Place your patterns and make a variation</h2>
-          <p>Click the four-corner <strong>Fit whole song</strong> icon beside the overview scrollbar (or press <kbd>Shift</kbd>+<kbd>4</kbd>) to show the full arrangement in time without changing track heights. A long song fits too: the view zooms out past the usual limit as far as it takes to show the first and the last clip, and dragging the overview's ends or zooming over it reaches the same view. The wider right scrollbar scrolls vertically; drag either end to zoom the lanes.</p>
+          <p>Click the four-corner <strong>Fit whole song</strong> icon beside the overview scrollbar (or press <kbd>Shift</kbd>+<kbd>4</kbd>) to show the full arrangement in time without changing track heights. A long song fits too: the view zooms out past the usual limit as far as it takes to show the first and the last clip, and dragging the overview's ends or zooming over it reaches the same view. The wider right scrollbar scrolls vertically; drag either end to zoom the lanes. A song can be up to 4096 bars long (over two hours at 120 BPM).</p>
           <p>The Playlist is the song's timeline: bars run left to right, tracks top to bottom. Each pattern you place there is a <dfn>clip</dfn>. You need at least one pattern, for example the <a href="patterns.html#patterns">one-bar drum beat</a>, and ideally a second one with a melody.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
@@ -207,6 +207,8 @@
           <p>To go back, right-click either the original track or the consolidated one and choose <strong>Unfreeze (restore the original clips)</strong>: the clips play again, the channels are unfrozen, and the consolidated track and its audio are removed, in one undo step. <kbd>Ctrl</kbd>+<kbd>Z</kbd> right after consolidating does the same. Unmuting one of the original clips by hand also unfreezes the channels it plays, and you can unfreeze a single channel from its right-click menu in the Channel Rack (<strong>Unfreeze channel</strong>).</p>
           <p>Limitations: the consolidated clip is a snapshot. Edit the original notes after unfreezing and consolidate again. A channel that another unmuted clip still plays is not frozen. If a frozen plugin is sounding when you consolidate, its sound stops at once.</p>
           <p>Making a pattern longer stretches its clips on the Playlist up to the next clip on the track. For audio clips (trimming, fades, fitting a loop to the tempo with <strong>Stretch</strong>), see <a href="audio-editing.html">Edit audio clips</a>.</p>
+          <h3 id="recording-insert">Play a recording through a Mixer insert</h3>
+          <p>Drag a Mixer strip by its name onto an audio clip in the Playlist. The label at the pointer says what will happen; let go and the clip plays through that insert. Every clip of the same sample follows, and so do the other selected recordings. Pattern clips play through their channels, so <a href="mix.html#routing">route those in the Channel Rack</a>. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes it.</p>
         </section>
 
         <section>

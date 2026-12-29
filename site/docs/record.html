@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Connect a microphone, hear yourself without delay, record takes and combine the best parts into one comp in Synkopa.">
-  <title>Record audio · Synkopa Docs</title>
+  <meta name="description" content="Set up a microphone, monitor with low latency, record several takes and combine the best parts into one vocal.">
+  <title>How to record vocals and comp takes · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -114,6 +114,7 @@
             <dd>The computer handles audio in small chunks. The buffer is the size of one chunk, in samples. A smaller buffer means less delay but more work for the computer; too small and playback crackles.</dd>
           </dl>
 
+          <p id="drivers">Each audio driver keeps its own devices, buffer size and measured recording offset, so switching between drivers in <strong>Settings → Audio</strong> brings each setup back. On Windows with several ASIO drivers installed, Synkopa starts only the one you choose; with <strong>Default</strong>, it tries the next driver when the first does not start.</p>
           <h3>Choose one way to hear yourself</h3>
           <ul>
             <li><strong>Through your interface.</strong> Many interfaces have a direct-monitor knob or switch. You hear yourself with no delay, but without Synkopa's effects. Leave Synkopa's monitoring off, or you hear a second, late copy of your voice.</li>
@@ -254,6 +255,7 @@
         <section>
           <h2 id="next">5. Tune and mix the vocal</h2>
           <p>Continue with <a href="vocal-production.html#open-pitch">Produce vocals</a> to fix an off-key word, tune the take to a melody, add a vocal effect chain and export the result.</p>
+          <p>Hiss, mains hum or clicks in the take? <a href="audio-analysis.html#cleanup">Clean up the recording</a> first.</p>
         </section>
       </article>
     </main>

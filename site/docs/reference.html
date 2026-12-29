@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Synkopa keyboard shortcuts by window, a glossary of music-production terms, fixes for common problems and where to get help.">
-  <title>Shortcuts &amp; help · Synkopa Docs</title>
+  <meta name="description" content="Synkopa keyboard shortcuts by window, music production terms, fixes for common problems and where to get help.">
+  <title>Keyboard shortcuts, glossary and troubleshooting · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -164,6 +164,7 @@
               <tr><td>Select one clip of a group</td><td><kbd>Ctrl</kbd> + click it</td></tr>
               <tr><td>Group a track with the tracks above / fold a group</td><td>Track menu: <strong>Group with above track</strong> / click the arrow on the group's first track</td></tr>
               <tr><td>Open a pattern clip / an audio clip</td><td>Double-click it</td></tr>
+              <tr><td>Open a pattern clip in the Channel Rack when double-click opens the Piano roll</td><td><kbd>Alt</kbd> + double-click</td></tr>
               <tr><td>Set where playback starts</td><td>Click the ruler</td></tr>
               <tr><td>Draw a loop / remove it</td><td>Drag on the ruler / double-click the ruler</td></tr>
               <tr><td>Zoom in or out at the pointer</td><td><kbd>Page Up</kbd> / <kbd>Page Down</kbd>, or <kbd>Ctrl</kbd> + wheel</td></tr>
@@ -182,6 +183,7 @@
               <tr><td>Paint or clear many steps</td><td>Drag / right-drag over them</td></tr>
               <tr><td>Hear one channel</td><td><kbd>Ctrl</kbd> + click its name</td></tr>
               <tr><td>Channel menu (Piano roll, fill, rename…)</td><td>Right-click the channel</td></tr>
+              <tr><td>Cut the selected channel's notes</td><td><kbd>Ctrl</kbd> + <kbd>X</kbd></td></tr>
               <tr><td>Turn a channel off or on / solo it (repeat to release solo)</td><td>Click its light / right-click or <kbd>Ctrl</kbd> + click it</td></tr>
               <tr><td>Give the channel its own mixer insert</td><td>Double-click the insert box</td></tr>
               <tr><td>Route the channel to another mixer insert</td><td>Drag the insert box up or down, or turn the mouse wheel over it (up: a higher insert number; the Mixer follows)</td></tr>
@@ -220,6 +222,8 @@
               <tr><td>Harmonize the melody (Tools → Harmonize…)</td><td><kbd>Alt</kbd> + <kbd>H</kbd></td></tr>
               <tr><td>Move the selection to a new pattern</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>X</kbd></td></tr>
               <tr><td>Delete the selected notes</td><td><kbd>Delete</kbd></td></tr>
+              <tr><td>Place a note outside the key while <strong>Lock to scale</strong> or <strong>Fold to scale</strong> is on</td><td>Hold <kbd>Alt</kbd></td></tr>
+              <tr><td>Type notes on the Score view, on or off</td><td><kbd>N</kbd>, then <kbd>A</kbd>–<kbd>G</kbd> for notes, <kbd>0</kbd> for a rest and the arrows to move the caret</td></tr>
             </tbody>
           </table></div>
           <p>With nothing selected, quantize, chop, glue, legato, duplicate and the arrow keys act on every note of the channel. Delete only removes a selection.</p>
@@ -254,6 +258,7 @@
               <tr><td>Load a Browser sample into the open Sampler, else the selected Sampler channel (keeps its settings)</td><td>Middle-click the sample, or right-click it → <strong>Send to selected sampler</strong></td></tr>
             </tbody>
           </table></div>
+          <p id="browser-search">The Browser has one search box for all its tabs (<strong>Project</strong>, <strong>Library</strong> and <strong>Plugins</strong>). What you type stays when you switch tabs, and matches from the other tabs appear below. To search only the tab you are on, turn off <strong>Search all tabs</strong> in the Browser's customize menu, the sliders beside the search box.</p>
           <p>If letter keys play notes instead of running shortcuts, turn off <strong>View → Computer keyboard as piano</strong>. If your laptop's function keys control volume or brightness, hold its <kbd>Fn</kbd> key, or open the windows from the <strong>View</strong> menu.</p>
         </section>
 
@@ -349,6 +354,7 @@
           <ol>
             <li>In <strong>File → Settings… → Audio</strong>, choose your device under <strong>Input</strong>.</li>
             <li>Check that the interface is connected and that your operating system allows Synkopa to use the microphone.</li>
+            <li id="mac-microphone">On a Mac, allow the microphone: if access is blocked, Synkopa says so when you turn on Record, and Record still captures notes and automation. Turn Synkopa on in <strong>System Settings → Privacy &amp; Security → Microphone</strong>, then right-click Record.</li>
             <li>Right-click the Record button and make sure <strong>Audio</strong> is on.</li>
             <li>Make sure <strong>Record</strong> is red. If it is off, press <kbd>R</kbd>, then speak or play.<span class="result">The <strong>IN</strong> meter moves.</span></li>
             <li>If the sound is on one side or from the wrong socket, set <strong>Input channel</strong> in Settings to the socket your microphone is plugged into.</li>

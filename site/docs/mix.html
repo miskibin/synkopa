@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Give each sound its own fader, balance levels, add effects, build a drum bus or shared reverb, fix clashing sounds and duck the bass under the kick.">
-  <title>Mix &amp; route · Synkopa Docs</title>
+  <meta name="description" content="Balance levels, add effects, build a drum bus or shared reverb, fix masking and sidechain the bass to the kick.">
+  <title>How to mix a song: levels, buses, reverb, sidechain · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -201,6 +201,8 @@
             <li>A preset is found by its name: <em>snare no bleed</em> lists <strong>Gate › Snare — no bleed</strong>, and <kbd>Enter</kbd> adds the Gate with that preset. To pick from any effect's presets, press <kbd>Shift</kbd> + <kbd>Enter</kbd> on it, or <kbd>→</kbd> when it is in the rightmost column, then <kbd>↑</kbd> / <kbd>↓</kbd> and <kbd>Enter</kbd>.</li>
             <li>Drag any row onto a mixer strip to add it there.</li>
           </ul>
+          <p>You can also add an effect without the picker: open the Browser's <strong>Plugins</strong> tab and drag an effect onto a mixer insert or onto a channel in the Channel Rack. See <a href="instruments.html#plugins-tab">Drag instruments and effects from the Browser</a>.</p>
+          <p>To keep numbered effect slots in view under the effect list, set <strong>File → Settings… → General → Effect slots in the Mixer</strong> to 4, 6, 8 or 10. An empty slot adds an effect when clicked. This changes only the display: an insert still holds any number of effects.</p>
           <h3>Blend, move and reuse effects</h3>
           <ul>
             <li>Each effect row has a <strong>Mix</strong> control that blends the effect with the unprocessed sound (<dfn>dry/wet</dfn>: dry is the original, wet is the effect). Effects with their own Mix knob, such as Reverb, are easier to set there.</li>

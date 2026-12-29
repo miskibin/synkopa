@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Choose between Pitch Correct, the pitch editor and Tune to Reference, fix an off-key word, and give a vocal its own effects in Synkopa.">
-  <title>Edit and mix a vocal · Synkopa Docs</title>
+  <meta name="description" content="Fix off-key singing with pitch correction or the pitch editor, tune to a reference and build a vocal effect chain.">
+  <title>Vocal tuning, pitch correction and vocal mixing · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -102,6 +102,7 @@
         <section>
           <h2 id="open-pitch">Open the pitch editor</h2>
           <p>The pitch editor works on one ordinary audio clip. If your vocal is a comp of several takes, flatten it first; flattening removes the takes, so keep a copy of the project that still has them.</p>
+          <p>If the take has hiss, mains hum or clicks, <a href="audio-analysis.html#cleanup">clean up the recording</a> before you tune it.</p>
           <ol>
             <li>Play the comp once and check that the joins between takes sound natural.</li>
             <li>Press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save the project with its takes.</li>
@@ -298,7 +299,7 @@
             <li>Press <kbd>Ctrl</kbd> + <kbd>S</kbd> to save the editable project.</li>
             <li>To send someone the project with its recordings, choose <strong>File → Export → Project as ZIP…</strong>.</li>
             <li>For a file to listen to, choose <strong>File → Export → Audio…</strong>, click <strong>Mix</strong> and <strong>Song</strong>, or <strong>Selection</strong> for just the looped phrase. Keep the tail on <strong>Auto</strong> so reverb can ring out after the end.</li>
-            <li>To hand over the vocal as a separate file, choose <strong>Stems</strong> instead of <strong>Mix</strong>: each insert becomes its own file.</li>
+            <li>To hand over the vocal as a separate file, choose <strong>Stems</strong> instead of <strong>Mix</strong>: each insert becomes its own file. They are saved as one ZIP; to choose a folder instead, turn off <strong>More → ZIP</strong>.</li>
             <li>Play the exported file and check the edited word and the end of the phrase.</li>
           </ol>
           <p>Next: <a href="mix.html#effects">mix the song</a> or <a href="export.html">see every export option</a>.</p>

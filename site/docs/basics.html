@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Channels, patterns, the Playlist and the Mixer: how a Synkopa song is built and which window does what.">
-  <title>How Synkopa works · Synkopa Docs</title>
+  <meta name="description" content="How a song is built in an FL Studio style DAW: channels, patterns, the Playlist and the Mixer, and which window does what.">
+  <title>DAW basics: patterns, Channel Rack, Playlist, Mixer · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -157,7 +157,7 @@
         <section>
           <h2 id="pat-song">PAT and SONG: what Space plays</h2>
           <p>The <strong>PAT / SONG</strong> switch in the toolbar decides what <kbd>Space</kbd> plays. Press <kbd>L</kbd> to flip it.</p>
-          <p>The position next to the tempo reads <strong>bar:beat:16th</strong>. Click it to show <strong>minutes:seconds:hundredths</strong> instead, and click again to switch back; Synkopa remembers your choice. The <strong>Browser</strong>, <strong>Piano roll</strong>, <strong>Channel rack</strong> and <strong>Mixer</strong> buttons at the right of the toolbar show or hide those windows. <strong>Piano roll</strong> opens the notes of the selected channel, like <kbd>F7</kbd>. In a narrow window (a 1366-pixel laptop screen) the toolbar makes room by hiding the Piano roll button first; <kbd>F7</kbd> and <strong>View → Piano roll</strong> still open it.</p>
+          <p>The position next to the tempo reads <strong>bar:beat:16th</strong>. Click it to show <strong>minutes:seconds:hundredths</strong> instead, and click again to switch back; Synkopa remembers your choice. The <strong>Browser</strong>, <strong>Playlist</strong>, <strong>Piano roll</strong>, <strong>Channel rack</strong> and <strong>Mixer</strong> buttons in the toolbar show or hide those windows. <strong>Piano roll</strong> opens the notes of the selected channel, like <kbd>F7</kbd>. In a narrow window the names under the buttons give way to icons first. If room still runs out, buttons can be hidden; the <strong>View</strong> menu and the function keys still open every window.</p>
           <ul>
             <li><strong>PAT</strong> loops the current pattern only. Use it while you write a beat or a melody.</li>
             <li><strong>SONG</strong> plays the Playlist. Clicking the Playlist's ruler or grid switches to SONG for you.</li>
@@ -206,6 +206,8 @@
             <li>Autosave keeps a recovery copy every few minutes. If Synkopa closes unexpectedly, it offers that copy the next time it starts.</li>
           </ul>
           <p>More in <a href="projects.html">Save and recover projects</a>.</p>
+          <h3 id="startup">Choose what opens at startup</h3>
+          <p>In <strong>File → Settings… → General</strong>, under <strong>Project</strong>, set <strong>Open at startup</strong> to <strong>An empty project</strong>, <strong>The default template</strong> or <strong>The last project</strong>. <strong>Default template</strong> picks what new projects start from: empty, a factory template or one of your own. A file you open Synkopa with, or a recovery copy waiting to be restored, always comes first. <strong>Effect slots in the Mixer</strong>, just below, sets how many empty effect slots the Mixer shows.</p>
         </section>
 
         <section>
@@ -213,6 +215,8 @@
           <ul>
             <li><kbd>Ctrl</kbd> + <kbd>K</kbd> opens <strong>Find a command</strong>. Type what you want to do (export, mixer, quantize) and pick it from the list, with its shortcut.</li>
             <li><kbd>?</kbd> shows the keyboard shortcuts.</li>
+            <li>To change the keys for transport, editing and views, open <strong>File → Settings… → Keyboard</strong>, click a key and press the new one. Menus and <strong>Find a command</strong> show your keys.</li>
+            <li>Found a problem? Click <strong>Report bug</strong> in the toolbar or choose <strong>Help → Report a bug…</strong>. See <a href="reference.html#more">Report a problem</a>.</li>
             <li>The status line under the menus narrates what you just did. Hover a tool button to see what the tool does.</li>
           </ul>
           <p>Ready? <a href="first-song.html">Make your first song</a>.</p>
