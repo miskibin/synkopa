@@ -4,7 +4,7 @@ name: Site
 on:
   push:
     branches: [main]
-    paths: ["site/**", "scripts/generate_sitemaps.py", ".github/workflows/pages.yml"]
+    paths: ["site/**", "ui/src/lib/grandPiano.ts", "scripts/generate_sitemaps.py", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
