@@ -5,10 +5,13 @@ test('Smart Variations previews without edits and adds a separate editable patte
   const grid = (await app.locator('.gridArea').boundingBox())!;
   const open = async () => {
     await app.mouse.click(grid.x + 35, grid.y + 120, { button: 'right' });
-    await app.getByRole('menuitem', { name: 'Smart Variations…' }).click();
+    const item = app.getByRole('menuitem', { name: 'Smart Variations…' });
+    await expect(item.getByText('ALPHA', { exact: true })).toBeVisible();
+    await item.click();
   };
   await open();
   const dlg = app.getByRole('dialog', { name: 'Smart Variations' });
+  await expect(dlg.getByText('ALPHA', { exact: true })).toBeVisible();
   await dlg.getByRole('button', { name: 'Shadow' }).click();
   await expect(dlg.getByRole('button', { name: '-1' })).toHaveAttribute('aria-pressed', 'true');
   await expect(dlg.locator('.var-layer rect').first()).toBeVisible();

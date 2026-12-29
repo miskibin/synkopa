@@ -1,4 +1,4 @@
-import { VariationDialog } from './VariationDialog';
+import { VariationDialog, variationStage } from './VariationDialog';
 import { TransitionDialog } from './TransitionDialog';
 import { stripLabel } from '../lib/mixer';
 import { editMark } from '../ui/editMotion';
@@ -1900,7 +1900,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     const selectSource: MenuItem = { t: 'item', label: tl('a.pl.selAllSource'), act: all };
     // Auto chords: chords under what plays in the loop region (or this clip's bars), audio loops included
     const autoChords: MenuItem = { t: 'item', label: tl('b.pl.autoChordsMenu'), title: tl('b.pl.autoChordsTip'), act: () => setAutoChords({ kind: 'song', ...autoChordsRange(S.project, c) }) };
-    const variations: MenuItem = { t: 'item', label: 'Smart Variations…', disabled: S.transport.rec && (U.playing || U.patPlaying), act: () => setVariation(c) };
+    const variations: MenuItem = { t: 'item', label: 'Smart Variations…', badge: variationStage, disabled: S.transport.rec && (U.playing || U.patPlaying), act: () => setVariation(c) };
     const transitions: MenuItem = { t: 'item', label: 'Smart Transitions…', disabled: S.transport.rec && (U.playing || U.patPlaying), act: () => {
       const selection = new Set(U.sel.includes(c.id) ? U.sel : [c.id]);
       setTransition(S.project.clips.filter(v => selection.has(v.id) && v.kind !== 'auto'));

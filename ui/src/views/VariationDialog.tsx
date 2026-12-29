@@ -10,6 +10,8 @@ import { S, srcOf } from '../state/store';
 import { modal } from '../ui/modal';
 import { createAudition } from './SmartAudition';
 
+export const variationStage = 'ALPHA';
+
 const shapes = {
   answer: 'M2 9h12 M17 15h8 M28 9h8 M48 24h9 M60 18h10 M73 22h8',
   shadow: 'M3 9h16 M23 4h13 M40 12h16 M60 7h20 M3 23h16 M23 18h13 M40 26h16 M60 21h20',
@@ -83,9 +85,9 @@ export function VariationDialog(props: { clip: Clip; close: () => void }) {
     void refresh();
   }
   return <div class="overlay" onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div class="dialog transition-dlg var-dlg" role="dialog" aria-modal="true" aria-label="Smart Variations"
+    <div class="dialog transition-dlg var-dlg" role="dialog" aria-modal="true" aria-labelledby="smart-variations-title"
       ref={el => { modal(el, { close }, document.activeElement as HTMLElement); }}>
-      <div class="hd"><strong>Smart Variations</strong><span title={title}>{title}</span>
+      <div class="hd"><strong id="smart-variations-title">Smart Variations <span class="choice-badge">{variationStage}</span></strong><span title={title}>{title}</span>
         <button aria-label={t('b.cw.close')} onClick={close}>×</button></div>
       <div class="var-routing">
         <label>{t('b.var.from')}<select value={source() ?? ''} disabled={busy() || !sources.length}

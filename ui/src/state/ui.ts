@@ -50,7 +50,7 @@ export type MenuItem =
   /** Opens a nested menu on hover. `glyph` overrides the icon guessed from the label. */
   | { t: 'sub'; label: string; items: MenuItem[]; glyph?: MenuGlyph; device?: DeviceRef }
   /** `icon` (24×24 stroke path in a coloured tile) wins over `glyph`, which wins over the label guess. */
-  | { t: 'item'; label: string; kbd?: string; act: () => void; danger?: boolean; disabled?: boolean; icon?: string; iconColor?: string; title?: string; glyph?: MenuGlyph;
+  | { t: 'item'; label: string; badge?: string; kbd?: string; act: () => void; danger?: boolean; disabled?: boolean; icon?: string; iconColor?: string; title?: string; glyph?: MenuGlyph;
       /** A device's own icon (deviceIcons.tsx): wins over `icon` and `glyph`. */
       device?: DeviceRef;
       /** A standalone command label when the menu already supplies context. */
