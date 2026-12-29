@@ -36,6 +36,8 @@ pub(crate) mod tempo;
 pub use preview::{PreviewWave, PREVIEW_WAVE_PAIRS};
 mod project_files;
 mod render;
+mod transition;
+pub use transition::{Transition, TransitionKind, TransitionMode, TransitionResult};
 mod takes;
 
 pub use analysis::{PitchView, VoiceBake};

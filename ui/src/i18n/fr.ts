@@ -1,6 +1,8 @@
 import type { en } from './en';
 
 export const fr: Record<keyof typeof en, string> = {
+  'b.tr.info': 'Écoutez la fin de la sélection. Appliquer crée une piste audio et coupe le son des clips originaux.',
+  'b.tr.invalid': 'Sélectionnez des clips non muets couvrant au moins un temps et au plus deux minutes.',
   "a.app.followOff": "Suivre la tête de lecture : désactivé",
   "a.app.followOn": "Suivre la tête de lecture : activé",
   "a.app.tool": "Outil : {name}",

@@ -1282,3 +1282,50 @@ fn new_project_rejects_stale_approval_even_after_undo() {
     assert!(e.new_project_at_revision(Project::routed(), Some(before)).is_err());
     e.new_project_at_revision(Project::routed(), Some(e.state().revision)).unwrap();
 }
+
+#[test]
+fn smart_transition_previews_and_only_changes_the_ending() {
+    use wave_engine::engine::{Transition, TransitionKind::*, TransitionMode, TransitionResult};
+    let (e, c) = one_bar_through(FxKind::Eq, &[]);
+    let never = AtomicBool::new(false);
+    let hear = || e.render(c.start, c.start + c.len, 0., 48000).unwrap();
+    let dry = hear();
+    for kind in [TapeStop, Stutter, ReverseReverb, FilterSweep, DrumFill] {
+        let mut t = Transition { kind, beats: 2., amount: 0.85, mode: TransitionMode::Original, revision: e.revision() };
+        for mode in [TransitionMode::Original, TransitionMode::Preview] {
+            t.mode = mode;
+            let TransitionResult::Preview { seconds } = e.smart_transition(&[c.id], &t, &never).unwrap() else { panic!() };
+            assert!((seconds - dry.len() as f64 / 96000.).abs() < 0.001);
+            assert_eq!(e.revision(), t.revision);
+        }
+        t.mode = TransitionMode::Apply;
+        let TransitionResult::Applied(r) = e.smart_transition(&[c.id], &t, &never).unwrap() else { panic!() };
+        let p = e.project();
+        assert!(p.clips.iter().any(|a| a.id == r.clip_id && a.len == c.len && a.start == c.start));
+        assert!(p.clips.iter().any(|a| a.id == c.id && a.muted));
+        let wet = hear();
+        assert_eq!(dry.len(), wet.len());
+        assert!(wet.iter().all(|v| v.is_finite()));
+        let diff: Vec<_> = dry.iter().zip(wet).map(|(a, b)| a - b).collect();
+        assert!(rms(&diff[..diff.len() / 2 - 4]) < 0.0001, "{kind:?} changed the lead-in");
+        assert!(rms(&diff[diff.len() / 2..]) > 0.001, "{kind:?} did nothing");
+        assert!(e.undo());
+        assert!(e.project().clips.iter().any(|a| a.id == c.id && !a.muted));
+        assert!(e.smart_transition(&[c.id], &t, &never).is_err(), "stale revision");
+    }
+}
+
+#[test]
+fn smart_transition_rejects_bad_windows_and_cancellation_without_mutating() {
+    use wave_engine::engine::{Transition, TransitionKind, TransitionMode};
+    let (e, c) = one_bar_through(FxKind::Eq, &[]);
+    let mut t = Transition { kind: TransitionKind::TapeStop, beats: 8., amount: 1., mode: TransitionMode::Apply, revision: e.revision() };
+    let never = AtomicBool::new(false);
+    assert!(e.smart_transition(&[c.id], &t, &never).is_err());
+    t.beats = 2.;
+    assert!(e.smart_transition(&[c.id, c.id], &t, &never).is_err());
+    assert!(e.smart_transition(&[c.id], &t, &AtomicBool::new(true)).is_err());
+    t.amount = f32::NAN;
+    assert!(e.smart_transition(&[c.id], &t, &never).is_err());
+    assert_eq!(e.revision(), t.revision);
+}

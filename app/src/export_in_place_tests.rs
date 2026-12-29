@@ -221,3 +221,17 @@ fn consolidate_track_and_unfreeze_go_through_one_action_each() {
     let e = unfreeze_track(&h, 0).unwrap_err();
     assert!(e.contains("was not consolidated"), "{e}");
 }
+
+#[test]
+fn smart_transition_preview_and_control_share_the_clip_contract() {
+    let (h, clip) = with_a_clip(&tmp("transition"));
+    let rev = h.engine().revision();
+    let args = json!({"clipIds":[clip], "kind":"tapeStop", "amount":0.8, "beats":2, "mode":"preview", "revision":rev});
+    let preview = crate::actions::smart_transition(&h, &args, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+    assert!(preview["seconds"].as_f64().unwrap() > 0.);
+    assert_eq!(h.engine().revision(), rev);
+    let r = control(&h, "smart_transition", &args, Some(rev), None).unwrap();
+    assert_ne!(r["clipId"].as_u64().unwrap(), clip);
+    assert_eq!(r["revision"], h.engine().revision());
+    assert!(control(&h, "smart_transition", &args, Some(rev), None).is_err());
+}

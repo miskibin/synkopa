@@ -1,6 +1,8 @@
 import type { en } from './en';
 
 export const es: Record<keyof typeof en, string> = {
+  'b.tr.info': 'Escucha el final de la selección. Al aplicar se crea una pista de audio y se silencian los clips originales.',
+  'b.tr.invalid': 'Selecciona clips sin silenciar que abarquen entre un pulso y dos minutos.',
   "d.web.title": "Demo en el navegador (vista previa)",
   "d.web.website": "Sitio web de Synkopa",
   "d.web.sponsored": "Alojamiento patrocinado por",

@@ -16,6 +16,7 @@ import { mockSampleInfo, mockSimilar, nameTags } from './mockSamples';
 import { delayMs, loopGain } from '../lib/delay';
 import { loopPos, loopSpan, type BeatRange } from '../lib/patLoop';
 import { endNote, heldNotes, patTakeNotes, type PlayedNote } from '../lib/patTake';
+import { transitionNames, type TransitionArgs } from './backend';
 import type { Backend, EventMap, OsDropEvent, PluginChan, PluginStrip } from './backend';
 import { encodeFrame, SCOPE_LEN, SPEC_BANDS, type EncFx } from './telemetry';
 import { BUILTIN, demoProject, emptyProject, mockCatalog, sketchProject } from './mockData';
@@ -3292,6 +3293,15 @@ export class MockBackend implements Backend {
       fadeInMs: c.fadeIn * rate * 1000, fadeOutMs: c.fadeOut * rate * 1000 });
     return { sourceId: src.id, sampler, root: c.root ?? SAMPLE_ROOT, name, color: src.color, rendered: false, vol, pan };
   }
+  async smartTransition(a: TransitionArgs) {
+    await delay(30);
+    const cs = this.p.clips.filter(c => a.clipIds.includes(c.id) && c.kind !== 'auto' && !c.muted);
+    if (!cs.length || cs.length !== a.clipIds.length || a.revision !== this.revision) throw new Error('Reopen Smart Transitions');
+    const span = Math.max(...cs.map(c => c.start + c.len)) - Math.min(...cs.map(c => c.start));
+    if (span < a.beats - 1e-6 || span * this.spb() > 120) throw new Error('Choose a shorter selection or effect');
+    if (a.mode !== 'apply') return { seconds: Math.min(span, a.beats + 2) * this.spb() };
+    return this.bounceInPlace(a.clipIds, undefined, undefined, transitionNames[a.kind]);
+  }
   /** engine.rs `export_in_place`: one audio clip over the selection's span on a new track below it, routed to the master.
    *  The engine's clip also carries the effect tail past the span; the mock renders no effects, so it has none. */
   async exportInPlace(clipIds: Id[], range?: [number, number]) {
@@ -3326,7 +3336,7 @@ export class MockBackend implements Backend {
     this.pushUndo(prev, 'Unfreeze track'); this.changed();
     return { revision: this.revision };
   }
-  private bounceInPlace(clipIds: Id[], range?: [number, number], freeze?: { trackId: Id; fromSongStart: boolean }) {
+  private bounceInPlace(clipIds: Id[], range?: [number, number], freeze?: { trackId: Id; fromSongStart: boolean }, effect?: string) {
     if (range && !(range[1] - range[0] >= 1e-6 && range[0] >= 0)) throw new Error('the time selection is empty');
     const anySolo = this.p.tracks.some(t => t.solo);
     const audible = (c: Clip) => { const t = this.p.tracks[c.track]; return !c.muted && !!t && !t.muted && (!anySolo || t.solo); };
@@ -3342,7 +3352,7 @@ export class MockBackend implements Backend {
     const fromTrack = freeze ? this.p.tracks.find(x => x.id === freeze.trackId) : undefined;
     const srcName = (c: Clip) => (c.kind === 'pat' ? this.p.patterns.find(x => x.id === c.ref)?.name : this.p.sources.find(x => x.id === c.ref)?.name) ?? 'Render';
     const color = fromTrack?.color ?? (first.kind === 'pat' ? this.p.patterns.find(x => x.id === first.ref)?.color : this.p.sources.find(x => x.id === first.ref)?.color) ?? '#47b8a8';
-    const name = fromTrack ? fromTrack.name + ' (consolidated)'
+    const name = effect ? srcName(first) + ' · ' + effect : fromTrack ? fromTrack.name + ' (consolidated)'
       : cs.length === 1 ? srcName(first) + ' (in place)' : srcName(first) + ' + ' + (cs.length - 1) + ' (in place)';
     const prev = structuredClone(this.p), sourceId = this.p.nextId++;
     const src: MockSource = { id: sourceId, name, color, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: (to - from) * this.spb(), sr: 48000, ch: 2, peakDb: -3, seed: hash(name) };
@@ -3378,7 +3388,7 @@ export class MockBackend implements Backend {
       this.p.channels = (this.p.channels ?? []).map(c => (frozen.includes(c.id) ? { ...c, frozen: true } : c));
       this.p.tracks[at] = { ...this.p.tracks[at], consolidated: { track: fromTrack.id, clips: cs.map(c => c.id), channels: frozen } };
     }
-    this.pushUndo(prev, freeze ? 'Consolidate track' : 'Export in place'); this.changed();
+    this.pushUndo(prev, effect ?? (freeze ? 'Consolidate track' : 'Export in place')); this.changed();
     return { sourceId, clipId, track: at, frozen };
   }
   // ---------- stem separation (app/src/stems_actions.rs) ----------

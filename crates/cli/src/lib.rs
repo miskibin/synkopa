@@ -108,6 +108,8 @@ EDIT  (all edits are one undo step each; --if-revision N refuses to act if the p
                                            sample on a new track below, routed to a free mixer insert
   sampler-from-clip --clip ID [--index N] a sampler channel playing exactly what the audio clip plays (its part,
                                            pitch and stretch; a stretched clip's part is rendered to a new file)
+  transition --clip ID[,ID...] --kind tapeStop|stutter|reverseReverb|filterSweep|drumFill
+                                  [--beats 1|2|4|8] [--amount 0.01..1] print a clip ending
   export-in-place --clip ID[,ID...]        render clips (with their mixer effects) to one audio clip on a new
                                            track below them; the originals are muted (one undo step)
   export-in-place --from B --to B [--clip ID[,ID...]]
@@ -1197,6 +1199,18 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 .map(|x| x.trim().parse::<u64>().map_err(|_| u(format!("--clip takes clip ids separated by commas, got {x}"))))
                 .collect::<Result<Vec<_>, _>>()?;
             send(cx, a, "make_unique", json!({ "clipIds": ids }))
+        }
+        "transition" => {
+            let ids = a
+                .get("clip")
+                .ok_or_else(|| u("missing --clip".into()))?
+                .split(',')
+                .map(|x| x.trim().parse::<u64>().map_err(|_| u("invalid --clip".into())))
+                .collect::<Result<Vec<_>, _>>()?;
+            let kind = a.get("kind").ok_or_else(|| u("missing --kind".into()))?;
+            let beats = a.num("beats").map_err(u)?.unwrap_or(2.);
+            let amount = a.num("amount").map_err(u)?.unwrap_or(1.);
+            send(cx, a, "smart_transition", json!({"clipIds":ids,"kind":kind,"beats":beats,"amount":amount}))
         }
         "export-in-place" => {
             let mut args = json!({});

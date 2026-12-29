@@ -1,0 +1,34 @@
+import { test, expect, engine, pollEngine, MOD } from './fixtures';
+import type { MockBackend } from '../src/api/mock';
+
+for (const kind of ['pattern', 'audio']) {
+  test('Smart Transitions previews, prints and undoes a ' + kind, async ({ app }) => {
+    if (kind === 'audio') await app.evaluate(() => (window as unknown as {__waveMock: MockBackend}).__waveMock.importAudio({
+      paths: ['Midnight guitar.wav'], track: 0, beat: 18,
+    }));
+    const before = await engine(app);
+    const grid = (await app.locator('.gridArea').boundingBox())!;
+    const bw = await app.evaluate(() => JSON.parse(localStorage.getItem('wave.layout') ?? '{}').bw ?? 22);
+    const open = async () => {
+      await app.mouse.click(grid.x + (kind === 'audio' ? 19 : 2) * bw, grid.y + 8, { button: 'right' });
+      await app.getByRole('menuitem', { name: 'Smart Transitions…' }).click();
+    };
+    await open();
+    const dlg = app.getByRole('dialog', { name: 'Smart Transitions' });
+    await dlg.getByRole('button', { name: 'Drum Fill' }).click();
+    await dlg.getByRole('button', { name: '1', exact: true }).click();
+    await dlg.getByRole('button', { name: 'Preview' }).click();
+    await expect(dlg.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+    await app.keyboard.press('Escape');
+    await expect(dlg).toBeHidden();
+    expect((await engine(app)).revision).toBe(before.revision);
+    await open();
+    await dlg.getByRole('button', { name: 'Filter Sweep' }).click();
+    await dlg.getByRole('button', { name: 'Apply' }).click();
+    await expect(dlg).toBeHidden();
+    await pollEngine(app, s => s.project.tracks.length).toBe(before.project.tracks.length + 1);
+    expect((await engine(app)).project.sources.at(-1)?.name).toContain('Filter Sweep');
+    await app.keyboard.press(MOD + '+z');
+    await pollEngine(app, s => s.project.clips).toEqual(before.project.clips);
+  });
+}

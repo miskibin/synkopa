@@ -97,7 +97,16 @@ export interface EventMap {
   'midi-learn': MidiLearnResult;
 }
 
+export const transitionNames = {
+  tapeStop: 'Tape Stop', stutter: 'Stutter', reverseReverb: 'Reverse Reverb', filterSweep: 'Filter Sweep', drumFill: 'Drum Fill',
+} as const;
+export type TransitionKind = keyof typeof transitionNames;
+export interface TransitionArgs {
+  clipIds: Id[]; revision: number; kind: TransitionKind; beats: number; amount: number; mode: 'original' | 'preview' | 'apply';
+}
+
 export interface Backend {
+  smartTransition(args: TransitionArgs): Promise<{ seconds: number } | { clipId: Id; sourceId: Id; track: number } | { cancelled: true }>;
   readonly isMock: boolean;
   getState(): Promise<StateDto>;
   applyOps(ops: Op[], opts?: { label?: string; transient?: boolean; ifRevision?: number }): Promise<{ revision: number }>;
