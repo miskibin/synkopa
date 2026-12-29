@@ -443,6 +443,15 @@ footer small {
   grid-column: 1 / -1;
   color: var(--muted);
 }
+#explore footer .sponsor-badge {
+  display: inline-flex;
+  border-radius: 6px;
+  margin-top: 4px;
+}
+#explore footer .sponsor-badge img {
+  display: block;
+  color-scheme: dark;
+}
 @media (max-width: 940px) {
   #explore :is(.spread, .community),
   #numbers .spread,
