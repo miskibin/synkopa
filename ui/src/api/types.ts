@@ -1311,6 +1311,7 @@ export interface AudioConfig {
   recOffsetEstimated?: boolean;
 }
 export interface AudioStatus extends AudioConfig {
+  actualHost?: string;
   running: boolean; actualRate: number; actualBuffer: number; latencyMs: number;
   inputChannels: number; error: string | null; note: string | null; asioCompiled: boolean;
   /** Unavailable output or driver that prevents the configured output from opening. */

@@ -1,3 +1,4 @@
+import { journal } from '../lib/activity';
 import { publicChannels, patchBus, mixerInserts } from './store';
 import { copyLiveFx } from './actions';
 import { layerOps } from './instrumentPatch';
@@ -780,7 +781,7 @@ export function replaceChannel(c: Channel, pick: InstrumentPick): boolean {
 export type SampleFile = Pick<LibFile, 'path'> & Partial<LibFile>;
 /** Imports files and waits until their sources are in the store (the import's state event may still be in flight). */
 async function importSources(files: SampleFile[]): Promise<Id[]> {
-  const r = await be().importAudio({ paths: files.map(f => f.path), step: false }); // the channel made from them is the undo step
+  const r = await journal.track('Import audio', () => be().importAudio({ paths: files.map(f => f.path), step: false })); // the channel made from them is the undo step
   for (let k = 0; k < 50 && !r.sourceIds.every(id => S.project.sources.some(s => s.id === id)); k++) await new Promise(res => setTimeout(res, 20));
   if (r.sourceIds.length) for (const f of files) if (!r.errors.some(e => e.path === f.path)) rememberSample(f);
   return r.sourceIds;
@@ -1173,7 +1174,7 @@ export async function togglePreview(id: Id) {
     // queued behind pending edits: a pattern made a moment ago must reach the engine first
     const pt = patById(id), from = pt ? patResume(pt) : 0;
     if (U.paused && (U.paused.pat !== id || U.paused.at !== from)) setU('paused', null);
-    await enqueue(() => be().patternPlay(id, { from, range: patLoopOf(id) }));
+    await enqueue(() => journal.track('Play pattern', () => be().patternPlay(id, { from, range: patLoopOf(id) })));
     markPlayCmd();
     setU('patPlaying', true);
     if (S.transport.rec && S.transport.recNotes && patMode()) return say(t('d.act.recPatNow', { name: patById(id)?.name ?? '' }));
@@ -1212,12 +1213,12 @@ export function setPatStart(id: Id, beat: number) {
   setPatStarts(m => new Map(m).set(id, Math.max(0, beat)));
   if (U.patPlaying && previewId === id) {
     const pt = patById(id); if (!pt) return;
-    void enqueue(() => be().patternPlay(id, { from: patFrom(pt), range: patLoopOf(id) })).catch(e => say(t('b.st.prevErr', { err: String(e) })));
+    void enqueue(() => journal.track('Play pattern', () => be().patternPlay(id, { from: patFrom(pt), range: patLoopOf(id) }))).catch(e => say(t('b.st.prevErr', { err: String(e) })));
   }
 }
 export async function stopPreview() {
   markPlayCmd();
-  try { await enqueue(() => be().patternPlay(null)); markPlayCmd(); setU('patPlaying', false); } catch (e) { console.warn(e); }
+  try { await enqueue(() => journal.track('Stop pattern', () => be().patternPlay(null))); markPlayCmd(); setU('patPlaying', false); } catch (e) { console.warn(e); }
 }
 
 /**

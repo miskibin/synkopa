@@ -1,3 +1,4 @@
+import { journal } from '../lib/activity';
 import { createSignal } from '../lib/reactive';
 import { be } from '../api/backend';
 import type { AudioConfig, AudioStatus } from '../api/types';
@@ -36,6 +37,7 @@ export async function watchAudio(
   let last: AudioStatus | null = null;
   const update = (s: AudioStatus) => {
     const msg = audioNotice(last, s);
+    if (msg) journal.note('Audio warning');
     last = s;
     setAudioStatus(s);
     if (msg && s.unavailableOutput) setAudioToast(s);
@@ -58,7 +60,7 @@ export async function applyAudioConfig(cfg: AudioConfig, recovering = false) {
   setAudioBusy(true);
   setAudioApplyError(null);
   try {
-    const status = await be().audioSetConfig(cfg);
+    const status = await journal.track('Audio settings', () => be().audioSetConfig(cfg));
     if (recovering) setAudioToast(status.running ? null : status);
   } catch (e) {
     setAudioApplyError(String(e));

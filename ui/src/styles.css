@@ -3209,7 +3209,20 @@ button.chip { color: var(--fg); }
 .bugbtn:hover { background: var(--line2); color: var(--fg-hi); }
 .bugbtn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .bugbtn:disabled { opacity: .5; }
-.bugdlg { width: min(560px, 94vw); max-height: 92vh; }
+.bugdlg { width: min(600px, 94vw); max-height: 92vh; }
+.bugsession, .bugtopics { display: flex; gap: 5px; margin: 14px 0; }
+.bugsession { padding: 3px; border-radius: 8px; background: var(--bg0); }
+.bugsession button, .bugtopics button { font: 500 12px/1.35 var(--sans); color: var(--fg2); padding: 6px 12px; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; }
+.bugsession button { flex: 1; }
+.bugsession button[aria-pressed=true] { color: var(--fg-hi); background: var(--line3); }
+.bugdot { display: inline-block; vertical-align: middle; width: 6px; height: 6px; border-radius: 50%; margin-left: 7px; background: var(--blue); }
+.bugtopics { flex-wrap: wrap; gap: 7px; }
+.bugtopics button { border-color: var(--line3); padding: 4px 12px; border-radius: 20px; }
+.bugtopics button[aria-pressed=true] { color: var(--blue); border-color: currentColor; background: color-mix(in srgb, var(--blue) 10%, transparent); }
+.bugsession button:not([aria-pressed=true]):hover, .bugtopics button:not([aria-pressed=true]):hover { color: var(--fg-hi); border-color: var(--fg4); }
+.bugtopics button:focus-visible, .bugsession button:focus-visible { outline: 2px solid var(--blue); }
+.bugpast { margin-top: 14px; padding: 14px; background: var(--bg0); border-radius: 7px; }
+.bugpast p { color: var(--fg2); margin: 0 0 4px; }
 .buglabel { display: block; margin-bottom: 6px; font: 500 13px var(--sans); color: var(--fg2); }
 .bugtext { box-sizing: border-box; display: block; width: 100%; min-height: 104px; padding: 9px 11px; resize: vertical; border: 1px solid var(--line3); border-radius: 7px; background: var(--bg0); color: var(--fg-hi); font: 400 13px/1.5 var(--sans); outline: none; user-select: text; }
 .bugtext:focus { border-color: var(--blue); }
@@ -3227,7 +3240,7 @@ button.chip { color: var(--fg); }
 .bugticks input { flex: none; width: 15px; height: 15px; margin: 1px 0 0; accent-color: var(--blue); }
 .bugticks label:has(input:disabled) { opacity: .5; cursor: default; }
 .bugsee { margin: 14px 0 10px; font: 400 12px var(--sans); color: var(--fg3); }
-.bugsee summary { width: max-content; padding: 2px 4px 2px 0; border-radius: 4px; cursor: pointer; }
+.bugsee summary { width: fit-content; padding: 2px 4px 2px 0; border-radius: 4px; cursor: pointer; }
 .bugsee pre { margin: 8px 0 0; max-height: 180px; overflow: auto; padding: 10px 12px; border-radius: 7px; background: var(--bg0); color: var(--fg2); font: 400 11px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .bugerr { margin: 10px 0 0; font: 400 12.5px/1.5 var(--sans); }
 /* work in progress: a spinner and what is happening */

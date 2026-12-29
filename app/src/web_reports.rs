@@ -220,7 +220,7 @@ fn issue_body(text: &str, details: &str, picture: Option<&str>) -> String {
         b += &format!("\n\n![Screenshot]({url})");
     }
     if !details.is_empty() {
-        b += &format!("\n\n<details><summary>System and project</summary>\n\n{details}\n\n</details>");
+        b += &format!("\n\n<details><summary>Technical details</summary>\n\n{details}\n\n</details>");
     }
     b + "\n\n<sub>Sent from Synkopa with Help → Report a bug.</sub>"
 }
