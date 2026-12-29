@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Find the right built-in effect by describing what you hear: muddy, harsh, uneven, noisy, dry or too quiet.">
-  <title>Pick an effect · Synkopa Docs</title>
+  <meta name="description" content="Choose the right effect for a muddy, harsh, uneven, noisy, dry or too quiet sound.">
+  <title>Fix muddy or harsh audio: which effect to use · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -76,7 +76,7 @@
         <p class="lede">Find the sentence that describes your problem, and the effect next to it is where to start. Each link opens that effect's quick start. Instruments and sampled sounds are listed at the end.</p>
       </header>
       <div class="prose">
-          <p>To add an effect, select a Mixer insert and press <kbd>Shift</kbd> + <kbd>F9</kbd> (or click <strong>Add effect</strong>). Add instruments from the Channel Rack's <strong>+ Channel</strong> menu. New to effects? <a href="mix.html#effects">Add an effect</a> walks you through the first one.</p>
+          <p>To add an effect, select a Mixer insert and press <kbd>Shift</kbd> + <kbd>F9</kbd> (or click <strong>Add effect</strong>). Add instruments from the Channel Rack's <strong>+ Channel</strong> menu, or drag instruments and effects, your own plugins included, from the Browser's <a href="instruments.html#plugins-tab">Plugins tab</a>. New to effects? <a href="mix.html#effects">Add an effect</a> walks you through the first one.</p>
       </div>
       <div class="directory">
         <label class="plugin-filter" hidden>Filter plugins
@@ -163,6 +163,7 @@
             <li><a href="instruments.html#synthesizer"><span class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#synth"></use></svg>Synthesizer</span><span>Build bass, leads, and pads from oscillators.</span></a></li>
             <li><a href="instruments.html#synkopa-instruments"><span class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#piano"></use></svg>Synkopa Instruments</span><span>Play pianos, strings, guitars, harp, or vibraphone.</span></a></li>
             <li><a href="instruments.html#music-box"><span class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#synth"></use></svg>Music Box</span><span>Play bright plucked tines.</span></a></li>
+            <li><a href="instruments.html#resonator"><span class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#synth"></use></svg>Resonator</span><span>Strike, pluck or bow modeled strings, wood, glass, metal and drum skins.</span></a></li>
             <li><a href="instruments.html#amber"><span class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#synth"></use></svg>Amber</span><span>An analog-style synth on one page: keys, pads, basses and leads.</span></a></li>
             <li><a href="instruments.html#hybrid"><span class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#synth"></use></svg>Hybrid</span><span>An instrument, a texture or your own sample with the synth, straight or as grains.</span></a></li>
           </ul>
@@ -197,19 +198,19 @@
       <div class="prose">
         <p>You can also use your own VST3, CLAP and LV2 plugins: see <a href="reference.html#third-party-plugins">Load third-party plugins</a>.</p>
         <h2 id="community-effects">Community effects (unofficial)</h2>
-        <p>Native Community effects run sandboxed WebAssembly DSP with Synkopa's own faceplate controls, presets, automation and exact SHA-256 project recall. Installed Community effects appear under <strong>Community · unofficial</strong> at the top of <strong>Help → Get free plugins…</strong> and in the Mixer effect picker.</p>
-        <p><strong>The online Community Store is not open yet.</strong> Its signing key is still being set up, so Synkopa does not download store packages: the Community section of <strong>Help → Get free plugins…</strong> says so and offers no Install button. Effects you build or receive can be installed locally (see below).</p>
+        <p>Native Community effects are sandboxed add-on effects. Installed ones appear under <strong>Community · unofficial</strong> at the top of <strong>Help → Get free plugins…</strong> and in the Mixer effect picker.</p>
+        <p><strong>The online Community Store is not open yet</strong>, so the Community section of <strong>Help → Get free plugins…</strong> offers no Install button. Effects you build or receive can be installed locally (see below).</p>
         <h3>Use a Community effect</h3>
         <ol>
           <li>Install the package locally: <code>synkopa community install-local effect.zip</code>, then start Synkopa with <code>SYNKOPA_COMMUNITY_DEV=1</code> so it loads local installs.</li>
           <li>In the Mixer, select an insert, click <strong>Add effect</strong> and pick the effect under <strong>Community · unofficial</strong> (or type its name and press Enter).</li>
           <li>Click the slot to open its window: knobs, toggles and presets work like a built-in effect's, with undo, automation and the Mix knob.</li>
         </ol>
-        <p>A project stores the package's exact SHA-256 digest. If that version is not installed (or was revoked), the slot plays dry and its window says which package is missing; its parameters and automation are kept.</p>
+        <p>A project remembers the exact package version. If that version is not installed (or was revoked), the slot plays dry and its window says which package is missing; its parameters and automation are kept.</p>
         <h3>Latency</h3>
-        <p>While you play live, a Community effect's code runs on a thread of its own, never inside the audio callback, so a slow or broken effect cannot make the audio drop out. That costs a fixed delay: 512 samples (about 11 ms at 48 kHz) with audio buffers up to 256 frames, and the buffer size rounded up to 128 frames plus 256 samples with larger buffers (1024 frames: 1280 samples). If the audio device delivers larger buffers than the one set in Audio settings (common with the device's default buffer size), the delay grows to match once, within the first moments of playback, and the delay compensation follows. Synkopa's delay compensation keeps the slot in time with everything else, but live input monitored through it, and the start of playback, are later by that much: after Play, the rest of the compensation is skipped ahead as usual, but this delay passes in real time so that the first thing you hear is already processed. Exports and bounces process the effect directly and have no added delay. If the computer cannot keep up, the slot briefly plays its input unprocessed (in time) rather than glitching. Bypassing the slot, turning its Mix to 0 or monitoring with low latency stops it; when it runs again it starts fresh instead of replaying audio from before.</p>
+        <p>While you play live, a Community effect adds a fixed delay so that a slow or broken effect cannot make the audio drop out: 512 samples (about 11 ms at 48 kHz) with audio buffers up to 256 frames, more with larger ones (1024 frames: 1280 samples). Delay compensation keeps the slot in time, but live input monitored through it, and the start of playback, are later by that much. Exports and bounces have no added delay. If the computer cannot keep up, the slot briefly plays its input unprocessed. Bypassing the slot, turning its Mix to 0 or monitoring with low latency removes the delay.</p>
         <h3>When an effect fails</h3>
-        <p>If an effect's code crashes, takes too long, or produces invalid audio, Synkopa crossfades the slot to its unprocessed input and keeps playing. The Mixer slot reads <strong>stopped · reload in its window</strong>; the window says what happened and offers <strong>Reload</strong>, which starts a fresh instance with the slot's settings. An export with a failing active Community effect stops with an error instead of writing a file that silently lacks the effect; bypass the slot to export without it.</p>
+        <p>If an effect crashes, takes too long or produces invalid audio, Synkopa plays the slot’s unprocessed input instead. The Mixer slot reads <strong>stopped · reload in its window</strong>; the window says what happened and offers <strong>Reload</strong>. An export with a failing active Community effect stops with an error; bypass the slot to export without it.</p>
         <p>To build, verify and locally test your own effect (including with a coding agent), see <a href="cli.html#community-effects">Build and check native Community effects</a> and the starter template in <code>agent/plugin/templates/community-effect/</code>.</p>
       </div>
     </main>

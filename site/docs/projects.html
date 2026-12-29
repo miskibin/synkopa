@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Save a Synkopa song, keep versions, recover work after a crash, relink missing audio and move a project to another computer.">
-  <title>Save and recover projects · Synkopa Docs</title>
+  <meta name="description" content="Save versions, recover work after a crash, relink missing audio and move a project to another computer.">
+  <title>Save, autosave and recover music projects · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -92,11 +92,11 @@
           </ol>
           <p>On save, audio you recorded moves from a temporary folder into a folder next to the project named after it: <code>Song.synkopa</code> keeps its takes in <code>Song Audio</code>. Samples you imported stay where they were.</p>
           <p>To open a song again, choose <strong>File → Open…</strong> (<kbd>Ctrl</kbd> + <kbd>O</kbd>) or pick it from <strong>File → Open recent</strong>. A project marked <em>(missing)</em> in that list was moved or deleted; find it with <strong>Open…</strong>. Projects saved by older versions as <code>.wave</code> files still open.</p>
-          <p>If the open song has unsaved changes, Synkopa asks before it opens another one. If another client edits the song while you decide, choosing <strong>Don’t save</strong> leaves the song open. Review the latest changes before trying again.</p>
+          <p>If the open song has unsaved changes, Synkopa asks before it opens another one.</p>
           <h3 id="info">Name the song: title, creator, license</h3>
           <p>Choose <strong>File → Project info…</strong> and say what the song is: its <strong>title</strong>, who made it (<strong>creator</strong>) and its <strong>license</strong>, for example <code>CC BY 4.0</code> or <code>All rights reserved</code>. The info is saved with the project, and <kbd>Ctrl</kbd> + <kbd>Z</kbd> takes an edit back.</p>
-          <p>Exported files carry this info as their tags: an MP3 mix carries the title and creator (the license rides in its comment tag), and a video export carries title, creator and license — so YouTube and media players show the song's name instead of the file's. An MP3 whose song has no title falls back to the project file's name. WAV and FLAC exports carry no tags.</p>
-          <p>Your name and license usually stay the same from song to song. Tick <strong>Use creator and license for new projects</strong> in the same dialog and press <strong>Save</strong>: every new empty project and every genre sketch from <strong>File → New project…</strong> then starts with that creator and license already filled in, and you only type the title. The setting belongs to you, not to the song. To stop, untick the box and save. The demo song and your own templates keep the info they were saved with.</p>
+          <p>MP3 mixes and video exports carry this info as tags, so players and YouTube show the song's name; an MP3 whose song has no title uses the project file's name. WAV and FLAC exports carry no tags.</p>
+          <p>Tick <strong>Use creator and license for new projects</strong> in the same dialog and press <strong>Save</strong> to fill them in for every new empty project and genre sketch. The demo song and your own templates keep their own info.</p>
         </section>
 
         <section>
@@ -116,8 +116,8 @@
           <p>Open <strong>File → Settings… → General</strong>. Under <strong>Project</strong>:</p>
           <ul>
             <li><strong>Default template</strong> is what <strong>File → New project</strong> (<kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>N</kbd>) starts from: <strong>Empty</strong>, one of the song sketches Synkopa ships, or one of your templates. <strong>New project…</strong> picks it first.</li>
-            <li><strong>Open at startup</strong> is <strong>An empty project</strong> (as before), <strong>The default template</strong> or <strong>The last project</strong>. A file you open Synkopa with, or a crash copy waiting to be restored, always comes first. If the last project or the template is gone, Synkopa starts with an empty project and the status line says why.</li>
-            <li><strong>Effect slots in the Mixer</strong> shows that many numbered slots under the selected insert's effects; click an empty one to add an effect. This only changes what you see: an insert holds as many effects as before.</li>
+            <li><strong>Open at startup</strong> is <strong>An empty project</strong> (as before), <strong>The default template</strong> or <strong>The last project</strong>. A file you open Synkopa with, or a crash copy waiting to be restored, always comes first.</li>
+            <li><strong>Effect slots in the Mixer</strong> shows that many numbered slots under the selected insert's effects; click an empty one to add an effect. It does not limit how many effects an insert holds.</li>
           </ul>
           <p>Saving a template under a name that already exists replaces that template. If the open project has unsaved changes, Synkopa asks before it opens a template. Audio the template uses stays where it is on disk, so a template that points to moved or deleted files opens with them missing.</p>
         </section>
@@ -128,6 +128,8 @@
           <dl class="terms">
             <dt>Undo</dt>
             <dd><kbd>Ctrl</kbd> + <kbd>Z</kbd> takes back any edit, one step at a time. <strong>Edit → Undo</strong> names the step.</dd>
+            <dt id="undo-history">Undo history</dt>
+            <dd><strong>Edit → Undo history</strong>, or the clock button in the toolbar, lists the last 200 named steps. Click a step to jump there; the steps after it can still be redone.</dd>
             <dt>Autosave</dt>
             <dd>Every 2 minutes Synkopa keeps a recovery copy of your unsaved changes. It never writes over your project file: that changes only when you save.</dd>
             <dt>Backup file</dt>
@@ -135,7 +137,7 @@
           </dl>
 
           <h3>After closing an unnamed project</h3>
-          <p><strong>File → Open recent → Recent drafts</strong> keeps the last three edited projects you left without naming, even if you closed one before the first autosave. Choose a sketch by its date, tempo and track count, then press <kbd>Ctrl</kbd> + <kbd>S</kbd> to give it a permanent name. Leaving a reopened sketch updates the same entry. An untouched new project takes no slot.</p>
+          <p><strong>File → Open recent → Recent drafts</strong> keeps the last three edited projects you left without naming. Choose a sketch by its date, tempo and track count, then press <kbd>Ctrl</kbd> + <kbd>S</kbd> to give it a permanent name.</p>
           <figure><img src="images/recent-drafts.webp" width="521" height="443" loading="lazy" alt="The Open recent submenu showing an unnamed draft at 139 BPM, below the recent project files."></figure>
 
           <h3>After a crash</h3>
@@ -180,7 +182,7 @@
             <li>For a file you renamed, click <strong>Locate…</strong> next to it and pick the file yourself.</li>
             <li>Play the song, then save.</li>
           </ol>
-          <p>A missing <em>library sample</em> needs its kit installed in the Browser's Library instead. If a relinked file has a different length, Synkopa warns you: check the ends of its clips. Relinked the wrong file? <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes it. You can also relink one clip: open its menu and choose <strong>Relink missing file…</strong>.</p>
+          <p>A missing <em>library sample</em> needs its kit installed in the Browser's Library instead: a kit the open song needs is listed there with its <strong>Install</strong> button, even when <strong>More sounds to download</strong> is off. If a relinked file has a different length, Synkopa warns you: check the ends of its clips. Relinked the wrong file? <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes it. You can also relink one clip: open its menu and choose <strong>Relink missing file…</strong>.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/project-relink.webp"><img src="images/project-relink.webp" width="800" height="373" alt="Missing audio dialog with two missing takes, a folder search, and a Locate button for each take." loading="lazy"></a>
@@ -203,8 +205,8 @@
             <li>Choose <strong>File → Export → Project as ZIP…</strong> and pick where to save it.<span class="result">The status line says <strong>ZIP exported</strong>. The ZIP holds the project and an <code>Audio</code> folder with every sample and take.</span></li>
             <li>On the other computer, drag the ZIP into the Synkopa window (or choose <strong>File → Open…</strong> and pick the ZIP).<span class="result">Synkopa unpacks it into a new folder named after the ZIP, next to the ZIP, and opens the project inside. The song plays with all its audio.</span></li>
           </ol>
-          <p>Dropping a <code>.synkopa</code> file on the window opens it the same way. A folder with that name that already exists is never overwritten: Synkopa uses <code>Name 2</code> instead. Save changes inside the unpacked folder and keep its <code>Audio</code> folder next to the project file. A ZIP without a project (a sample pack, say), with several projects, or with unsafe file paths is refused and nothing is unpacked. You can also unzip it yourself and open the <code>.synkopa</code> file.</p>
-          <p>Third-party plugins are not in the ZIP: install them on the other computer too. Samples loaded inside a third-party plugin are not collected either. A plugin that is missing keeps its slot and settings, so the project opens and saves unchanged and plays again once the plugin is installed.</p>
+          <p>Save changes inside the unpacked folder and keep its <code>Audio</code> folder next to the project file. An existing folder is never overwritten (Synkopa uses <code>Name 2</code>). A ZIP with no project or several projects is refused. You can also unzip it yourself and open the <code>.synkopa</code> file.</p>
+          <p>Third-party plugins are not in the ZIP: install them on the other computer too. Samples loaded inside a third-party plugin are not collected either. A missing plugin keeps its slot and settings and plays again once installed.</p>
           <p>Sending the song to someone with different plugins? Add a <a href="export.html#mix">rendered mix</a> so they can hear how it should sound.</p>
         </section>
       </article>

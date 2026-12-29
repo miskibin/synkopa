@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Connect a MIDI keyboard or use the computer keyboard, record notes into patterns, and import and export .mid and .musicxml files.">
-  <title>Set up and record MIDI · Synkopa Docs</title>
+  <meta name="description" content="Connect a MIDI keyboard or play from your computer keyboard, record notes, and import or export MIDI and MusicXML files.">
+  <title>MIDI keyboard setup, recording, MIDI and MusicXML · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -91,7 +91,7 @@
       <article class="prose">
         <section>
           <h2 id="keyboard">Connect a MIDI keyboard or pad controller</h2>
-          <p>Playing parts in by hand is faster and more musical than clicking every note. Tell Synkopa which device to listen to and which channel it should play.</p>
+          <p>Tell Synkopa which device to listen to and which channel it should play.</p>
           <ol>
             <li>Plug in the controller and choose <strong>File → Settings… → MIDI</strong>.</li>
             <li>In <strong>Device</strong>, pick your controller. Plugged it in after opening Settings? Click <strong>Refresh</strong>.</li>
@@ -99,7 +99,7 @@
             <li>Leave <strong>Velocity</strong> at <strong>From keyboard</strong> so soft and hard playing sound different. Choose <strong>Fixed</strong> and a value from 1 to 127 if every note should be equally loud. Have to play too hard to get a loud note? See <a href="#velocity-curve">Make the keyboard easier to play loud</a>.</li>
             <li>Select a melodic channel in the Channel Rack and play a key.<span class="result">Settings shows the last note it received, and you hear the instrument. While you hold keys (on a MIDI controller or the typing keyboard), the toolbar shows what you are playing: the key (<strong>C3</strong>), a recognized chord in green with a chord mark (such as <strong>Cmaj7</strong> or <strong>Cmadd9</strong>), or the lowest key and how many more (<strong>C3+3</strong>) for a cluster it cannot name. Releasing the keys or pressing <kbd>Ctrl</kbd> + <kbd>H</kbd> (Stop sound) clears it.</span></li>
           </ol>
-          <p>Open the <a href="patterns.html#piano-roll">Piano roll</a> (<kbd>F7</kbd>) to see its piano keys light up while you hold keys on your MIDI controller. This works even when recording is off.</p>
+          <p>The <a href="patterns.html#piano-roll">Piano roll</a> (<kbd>F7</kbd>) lights its piano keys while you hold keys on your controller, even when recording is off.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/compose-midi-settings.webp"><img src="images/compose-midi-settings.webp" width="920" height="680" alt="Settings MIDI tab with the device, target and velocity controls." loading="lazy"></a>
@@ -116,7 +116,7 @@
             </figcaption>
           </figure>
           <h3 id="velocity-curve">Make the keyboard easier (or harder) to play loud</h3>
-          <p>Every keyboard responds differently to touch. On a stiff or small keybed you may have to hit the keys hard before a note sounds loud. The velocity curve fixes that for every instrument at once, live and while recording, without touching notes you already recorded. These rows appear while <strong>Velocity</strong> is set to <strong>From keyboard</strong>.</p>
+          <p>Every keyboard responds differently to touch. On a stiff or small keybed you may have to hit the keys hard before a note sounds loud. The velocity curve fixes that for every instrument at once, live and while recording. These rows appear while <strong>Velocity</strong> is set to <strong>From keyboard</strong>.</p>
           <ol>
             <li>Open <strong>File → Settings… → MIDI</strong> and play a few notes the way you normally play.<span class="result">The small graph puts a dot where your last key landed, and the text under it reads, for example, <em>struck 40 → plays 40</em>.</span></li>
             <li>Drag <strong>Velocity curve</strong> toward <strong>Soft</strong> if you have to play too hard, or toward <strong>Hard</strong> if everything comes out too loud. The graph and the readout follow while you drag; the setting is saved when you let go. At <strong>+50</strong>, a key struck at 40 plays at 71 and one struck at 64 plays at 90.</li>
@@ -151,7 +151,7 @@
           </ul>
           <h3 id="typing-piano">No controller? Use the computer keyboard</h3>
           <p>Press <kbd>Ctrl</kbd> + <kbd>T</kbd> or click <strong>Typing piano</strong> in the toolbar. The bottom letter row plays from C4 (<kbd>Z</kbd> = C4, <kbd>S</kbd> = C♯4, <kbd>X</kbd> = D4…) and the top row an octave higher, starting at <kbd>Q</kbd>. <kbd>Page Up</kbd> and <kbd>Page Down</kbd> change the octave. While it is on, those letters play notes instead of running their shortcuts, so turn it off when you are done. It stays on or off the way you left it the next time you start Synkopa.</p>
-          <p><strong>Play only notes of the song's scale:</strong> right-click <strong>Typing piano</strong> and choose <strong>Song scale</strong>. Every key then plays a note of the song key (set it on the key badge next to the BPM), so no key plays a wrong note. Each letter row climbs the scale from its root: in A minor, <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd>… play A B C D…, the <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> row starts an octave higher and the <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> row two octaves higher. Pentatonics, Blues and the modes work the same way, and the layout follows the song key when you change it. With no song key it plays C major. <strong>Piano layout</strong> in the same menu brings every note back.</p>
+          <p><strong>Play only notes of the song's scale:</strong> right-click <strong>Typing piano</strong> and choose <strong>Song scale</strong>. Every key then plays a note of the song key (set it on the key badge next to the BPM), so no key plays a wrong note. Each letter row climbs the scale from its root: in A minor, <kbd>Z</kbd> <kbd>X</kbd> <kbd>C</kbd> <kbd>V</kbd>… play A B C D…, the <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> row starts an octave higher and the <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> row two octaves higher. The layout follows the song key. With no song key it plays C major. <strong>Piano layout</strong> in the same menu brings every note back.</p>
           <p>The letters keep playing while a plugin's own window is in front (on Windows and macOS), unless you lit the keyboard button in its header to give that plugin every key: see <a href="instruments.html#plugin-window-keys">Play and use shortcuts while a plugin window is in front</a>.</p>
         </section>
 
@@ -274,9 +274,7 @@
             <li><strong>Invert (⇄)</strong> swaps Min and Max: a rising controller sweeps the parameter down.</li>
             <li><strong>×</strong> removes the link; the parameter keeps the value the controller left it at.</li>
           </ul>
-          <p><span class="result">Every edit to a project link is one step in <strong>Edit → Undo</strong>,
-          and the list follows the project: learn, re-learn or remove a link anywhere in the app and the
-          row is already here.</span></p>
+          <p><span class="result">Every edit to a project link is one step in <strong>Edit → Undo</strong>.</span></p>
         </section>
 
         <section>
@@ -347,9 +345,7 @@
           drives and the global one waits — removing the project link hands the controller back
           to the global one. The mappings dialog marks such a waiting row
           <strong>shadowed</strong>, and the <strong>All projects</strong> group lists every
-          global link under the project's own. The pickup rule is the same as everywhere: a
-          global link takes a parameter over only after the controller's position crosses the
-          value the parameter sits at, so opening a project never snaps the mix.</p>
+          global link under the project's own. The same pickup rule applies, so opening a project never snaps the mix.</p>
           <p><span class="result">A global learn confirms like any other ("Master · Volume ← Ch 1 · CC 7 (Knob)"),
           and the parameter's menu shows <strong>Ch 1 · CC 7 · all projects</strong> with
           <strong>Remove global link</strong>.</span></p>
@@ -369,7 +365,7 @@
           <p>Tick a port in <strong>Outputs</strong> to send it the transport: start and stop, the song position when you start from the middle, and 24 pulses per beat while playing — through every tempo change, so the gear follows a tempo map just like the audio does. A count-in runs first without any clock: the slave starts exactly on the downbeat with the music. On stop the port receives stop and all-notes-off on every channel, so nothing hangs.</p>
           <p>Notes and clock are independent: a port can carry just the clock (a drum machine following along while the song plays on built-in instruments), just notes, or both.</p>
           <h2 id="record-notes">Record a performance as editable notes</h2>
-          <p>Recording notes captures what you play into a pattern, so you can fix single notes later in the Piano roll. First tell the Record button to capture notes only.</p>
+          <p>First tell the Record button to capture notes only.</p>
           <ol>
             <li>Right-click the red <strong>Record</strong> button in the toolbar.</li>
             <li>Tick <strong>Notes</strong>, and untick <strong>Audio</strong> and <strong>Automation</strong>.</li>
@@ -417,6 +413,7 @@
           <h3>If nothing was recorded</h3>
           <ul>
             <li>Check that <strong>Record</strong> was lit and <strong>Notes</strong> was ticked.</li>
+            <li>On a Mac, recording audio needs microphone access. If it is blocked, Synkopa says so and <strong>Record</strong> still captures the other things you ticked, including notes from your MIDI keyboard. To record audio, allow it in <strong>System Settings → Privacy &amp; Security → Microphone</strong>, then right-click <strong>Record</strong>.</li>
             <li>With a count-in, start playing after the count bar. A first note struck a moment early still counts.</li>
             <li>In PAT, look in the current pattern on the channel you played, not on the Playlist. Notes you played past the pattern's old end are there too: scroll the Piano roll right.</li>
           </ul>
@@ -493,16 +490,16 @@
 
         <section>
           <h2 id="musicxml">Scores: MusicXML in and out</h2>
-          <p>MusicXML (<code>.musicxml</code>) is the file format notation programs exchange: MuseScore, Dorico and Sibelius all open and write it. Synkopa reads and writes the common notation of a part — pitches with spelled accidentals, durations, ties, tuplets, rests — so a sketch can be checked on a staff, or a written part can come home as notes. It is not a full engraving export: layout and score formatting stay the notation program's job.</p>
+          <p>MusicXML (<code>.musicxml</code>) is the file format notation programs exchange: MuseScore, Dorico and Sibelius all open and write it. Synkopa reads and writes the common notation of a part — pitches with spelled accidentals, durations, ties, tuplets, rests — so a sketch can be checked on a staff, or a written part can come home as notes. Layout and score formatting are not included.</p>
           <h3 id="musicxml-import">Import a MusicXML file</h3>
           <p>Drag a <code>.musicxml</code> file into the Browser, or choose <strong>File → Import → MusicXML file…</strong> (also in the Piano roll's channel <strong>MIDI</strong> menu). To target one channel, right-click it in the Channel Rack and choose <strong>MIDI / MusicXML → Import MusicXML into this channel…</strong>. The dialog lists the file's parts. Import:</p>
           <ul>
             <li><strong>As a new pattern</strong> — one Channel Rack channel (a Keys instrument named after the part) per part, and the pattern placed on the Playlist.</li>
             <li><strong>Into a channel</strong> — one part's notes into a channel of the current pattern, adding to or replacing what is there.</li>
           </ul>
-          <p>With <strong>Key, tempo and meter</strong> set to <strong>File</strong>, the import also sets the project key from the score's key signature, its time-signature changes, and its tempo marks — one undo step covers everything. The options for <a href="#import-mixer">mixer inserts and starter channels</a> are the same as for a MIDI file. The pattern itself carries the score's meter either way — a 3/4 score lands as a 3/4 pattern, so its barlines line up even when the project keeps its own. Notes that sit between the grid (a rubato part, say) import where they land; run the Piano roll's Quantize tool afterwards to snap them. Parts for transposing instruments (a clarinet or trumpet in B♭, an alto sax in E♭, a horn in F) come in at the pitch they sound, and so does the key signature; Synkopa shows and exports every part at concert pitch. A pickup measure (an anacrusis — marked <code>implicit</code> or just a first measure shorter than half the meter) imports as an upbeat: its notes end at the first barline, so the score's bar numbers line up with the pattern's bars. Grace notes land on the beat as short notes before the note they decorate, taking part of its time. Tuplets keep their timing — each note is placed on the nearest 1/48 division, so a quintuplet neither runs long nor drifts — and the notation reads them back as tuplets.</p>
+          <p>With <strong>Key, tempo and meter</strong> set to <strong>File</strong>, the import also sets the project key from the score's key signature, its time-signature changes, and its tempo marks — one undo step covers everything. The options for <a href="#import-mixer">mixer inserts and starter channels</a> are the same as for a MIDI file. The pattern itself carries the score's meter either way — a 3/4 score lands as a 3/4 pattern, so its barlines line up even when the project keeps its own. Notes that sit between the grid (a rubato part, say) import where they land; run the Piano roll's Quantize tool afterwards to snap them. Parts for transposing instruments (a clarinet or trumpet in B♭, an alto sax in E♭, a horn in F) come in at the pitch they sound, and so does the key signature; Synkopa shows and exports every part at concert pitch. A pickup measure (an anacrusis — marked <code>implicit</code> or just a first measure shorter than half the meter) imports as an upbeat: its notes end at the first barline, so the score's bar numbers line up with the pattern's bars. Grace notes land on the beat as short notes before the note they decorate, taking part of its time. Tuplets keep their timing — each note is placed on the nearest 1/48 division.</p>
           <h3 id="musicxml-export">Export a pattern as MusicXML</h3>
-          <p>Right-click a pattern in the Browser's <strong>PROJECT</strong> tab under <strong>PATTERNS</strong> and choose <strong>Export pattern as MusicXML…</strong> (also in the Piano roll's <strong>MIDI</strong> menu). Every channel with notes becomes a part of its own, named after the channel, in Channel Rack order. A part goes on one staff, treble or bass, when its notes fit there, and otherwise on a grand staff divided between the hands the way a pianist would play them. All parts share the project's key signature, meter and tempo. Drum channels (the library's drum samples) are left out, and the message after the export names them; <a href="#export-midi">export MIDI</a> to take the drums along. The notation is worked out automatically, exactly as the Score view shows it: clef changes, voices, ties, rests, dots and tuplets. On the command line, <code>synkopa --project FILE musicxml export --out SCORE.musicxml --pattern P</code> writes the same file.</p>
+          <p>Right-click a pattern in the Browser's <strong>PROJECT</strong> tab under <strong>PATTERNS</strong> and choose <strong>Export pattern as MusicXML…</strong> (also in the Piano roll's <strong>MIDI</strong> menu). Every channel with notes becomes a part of its own, named after the channel, in Channel Rack order. A part goes on one staff, treble or bass, when its notes fit there, and otherwise on a grand staff divided between the hands the way a pianist would play them. All parts share the project's key signature, meter and tempo. Drum channels (the library's drum samples) are left out, and the message after the export names them; <a href="#export-midi">export MIDI</a> to take the drums along. The notation matches the Score view. On the command line, <code>synkopa --project FILE musicxml export --out SCORE.musicxml --pattern P</code> writes the same file.</p>
           <p>Compressed <code>.mxl</code> archives are not read yet — save the score as plain <code>.musicxml</code>.</p>
           <p>The same notation also shows in the app itself: the Piano roll's <strong>Score</strong> and <strong>Tab</strong> views (<a href="patterns.html#score-view">Read and write the notes as a score</a>) draw the current channel's notes on staves or guitar strings, and you can edit them there.</p>
         </section>

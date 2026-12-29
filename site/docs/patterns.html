@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Program a beat, loop single rows, shape steps, draw notes in the Piano roll and load samples.">
-  <title>Write patterns · Synkopa Docs</title>
+  <meta name="description" content="Program a drum beat in the step sequencer, draw melodies and chords in the Piano roll, and load your own samples.">
+  <title>Drum patterns and Piano roll: how to make beats · Synkopa</title>
   <link rel="icon" href="images/icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -73,7 +73,7 @@
       <header class="intro">
         <nav class="crumbs" aria-label="Breadcrumb"><a href="index.html">Docs</a><span aria-hidden="true">›</span><span>Build a song</span></nav>
         <h1>Write patterns</h1>
-        <p class="lede">A <dfn>pattern</dfn> is a short loop of notes: a drum beat, a bass line, a chord part. This page shows how to click in a beat, give single rows their own loop length, draw melodies in the Piano roll and load your own samples. New to patterns? Read <a href="basics.html">How Synkopa works</a> first.</p>
+        <p class="lede">A <dfn>pattern</dfn> is a short loop of notes: a drum beat, a bass line, a chord part. New to patterns? Read <a href="basics.html">How Synkopa works</a> first.</p>
       </header>
       <nav class="contents" aria-label="On this page">
         <a href="#patterns">Program a beat</a>
@@ -87,23 +87,8 @@
       <article class="prose">
         <section>
           <h2 id="patterns">Program a beat in the Channel Rack</h2>
-          <p>The <strong>Channel Rack</strong> is the fastest way to write drums. Each row is one sound (a <dfn>channel</dfn>), and each of its 16 buttons (<dfn>steps</dfn>) is one sixteenth note of a bar. A lit step plays the sound at that moment. The name button has the channel's color, with its <strong>icon</strong> at the right. The selected channel, the one your keyboard plays, has a blue row; click the narrow light between a name and its steps to select a channel without opening it. If long names are tight — a hosted plugin such as <em>Kontakt 7</em> — right-click the Rack's title bar and turn off <strong>Icons</strong>: the name takes the icon's room and is centred, and the choice is remembered for the next time you start Synkopa.</p>
+          <p>The <strong>Channel Rack</strong> is the fastest way to write drums. Each row is one sound (a <dfn>channel</dfn>), and each of its 16 buttons (<dfn>steps</dfn>) is one sixteenth note of a bar. A lit step plays the sound at that moment. The selected channel, the one your keyboard plays, has a blue row; click the narrow light between a name and its steps to select a channel without opening it. If long names are tight — a hosted plugin such as <em>Kontakt 7</em> — right-click the Rack's title bar and turn off <strong>Icons</strong>: the name takes the icon's room and is centred.</p>
           <p>During playback, channel names light up as notes play in the current pattern. Click a bordered note preview to open that channel in the Piano roll.</p>
-          <figure class="annotated-shot">
-            <div class="shot-frame">
-              <a class="shot" href="images/compose-rack-before.webp"><img src="images/compose-rack-before.webp" width="709" height="249" alt="Empty one-bar Channel Rack with Kick, Clap, Hat and Snare channels." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 39.6%; --y: 22.5%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 55%; --y: 36.9%" aria-hidden="true">2</span>
-              <span class="shot-pin" style="--x: 47%; --y: 51.4%" aria-hidden="true">3</span>
-            </div>
-            <figcaption>
-              <ol>
-                <li>Step 1 of the <strong>Kick</strong> row: the start of the bar.</li>
-                <li>Step 5 of the <strong>Clap</strong> row: beat 2.</li>
-                <li>Every other <strong>Hat</strong> step is an eighth note.</li>
-              </ol>
-            </figcaption>
-          </figure>
           <ol>
             <li>Choose <strong>File → New project</strong>.<span class="result">The Channel Rack shows Kick, Clap, Hat and Snare. If it is hidden, press <kbd>F6</kbd>.</span></li>
             <li>On the <strong>Kick</strong> row, click steps 1, 5, 9 and 13.</li>
@@ -127,22 +112,23 @@
             </figcaption>
           </figure>
           <ul>
-            <li><strong>Remove a step:</strong> right-click it. Drag across steps to light or clear several. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes any edit.</li>
+            <li><strong>Remove a step:</strong> right-click it. Drag across steps to light or clear several.</li>
             <li><strong>Fill a row:</strong> right-click the channel name and choose <strong>2</strong>, <strong>4</strong> or <strong>8</strong> under <strong>Fill every … steps</strong>. Click the pencil next to the name in the same menu to rename the channel.</li>
             <li><strong>Hear one sound:</strong> <kbd>Ctrl</kbd>-click the channel's name.</li>
-            <li><strong>Turn channels off and on:</strong> click the light to toggle the channel. Green means on and dim red means manually muted. Right-click, middle-click or <kbd>Ctrl</kbd>-click the light to <dfn>solo</dfn> the channel. Its light turns amber with a ring, and channels silenced by the solo turn grey. Click another dark light to add that channel. Right-click the last soloed channel to release solo. Your other manual mutes stay in place.</li>
+            <li><strong>Move notes or rename a row:</strong> right-click the channel name for <strong>Cut notes</strong> (<kbd>Ctrl</kbd> + <kbd>X</kbd>), <strong>Copy notes</strong> (<kbd>Ctrl</kbd> + <kbd>C</kbd>), <strong>Paste notes</strong> (<kbd>Ctrl</kbd> + <kbd>V</kbd>) and <strong>Rename channel…</strong>.</li>
+            <li><strong>Turn channels off and on:</strong> click the light to toggle the channel. Green means on and dim red means manually muted. Right-click, middle-click or <kbd>Ctrl</kbd>-click the light to <dfn>solo</dfn> the channel. Its light turns amber, and silenced channels turn grey. Click another dark light to add that channel. Right-click the last soloed channel to release solo. Your other manual mutes stay in place.</li>
             <li><strong>Add groove:</strong> drag <strong>SWING</strong> in the Rack's title bar. <dfn>Swing</dfn> delays every second sixteenth, so straight hats start to bounce.</li>
           </ul>
 
-          <p>The line at the bottom of the Rack counts channels, notes and bars and repeats the basic clicks. To hide it (and the Piano roll's), turn off <strong>File → Settings… → Hints</strong>.</p>
+          <p>The line at the bottom of the Rack counts channels, notes and bars. To hide it (and the Piano roll's), turn off <strong>File → Settings… → Hints</strong>.</p>
           <h3>Make the pattern longer, or start the next one</h3>
-          <p>A pattern is as long as its last note, rounded up to a whole bar. Next to the bar count in the Rack's title bar, <strong>+</strong> adds an empty bar at the end and <strong>−</strong> removes the last bar together with its notes. The floating Rack resizes to show exactly the pattern. Drag its bottom-right corner wider to see greyed steps past the end; clicking one of them makes the pattern longer.</p>
+          <p>A pattern is as long as its last note, rounded up to a whole bar. Next to the bar count in the Rack's title bar, <strong>+</strong> adds an empty bar at the end and <strong>−</strong> removes the last bar together with its notes. Drag its bottom-right corner wider to see greyed steps past the end; clicking one of them makes the pattern longer.</p>
           <p>For the next part of the song (a fill, a chorus beat), start a new pattern instead: press <kbd>F4</kbd>, or click <strong>New</strong> in the Browser's <strong>PROJECT</strong> tab under <strong>PATTERNS</strong>. The new pattern uses the same channels. Right-click a pattern in that tab to <strong>Rename…</strong>, <strong>Clone</strong> or delete it.</p>
         </section>
 
         <section>
           <h2 id="rack-variation">Loop one row at its own length</h2>
-          <p>Sometimes one sound should repeat on a shorter cycle than the bar: a 3-step shaker against a 16-step kick gives a rolling, off-kilter groove. A <dfn>channel loop</dfn> repeats a row's first steps to fill the pattern, so you write the figure once.</p>
+          <p>Sometimes one sound should repeat on a shorter cycle than the bar: a 3-step shaker against a 16-step kick gives a rolling, off-kilter groove. A <dfn>channel loop</dfn> repeats a row's first steps to fill the pattern.</p>
           <ol>
             <li>Point at the right end of the <strong>Hat</strong> row.<span class="result">The pointer becomes a left-right arrow over a yellow handle.</span></li>
             <li>Drag the handle left to step 3 and let go.<span class="result">A yellow line marks where the loop ends, and the steps past it turn grey: they do not play. The status line shows the step count while you drag.</span></li>
@@ -163,7 +149,7 @@
           <h3 id="rack-step-size">Triplets and other step sizes in one row</h3>
           <p>Each row can use its own step size, so a 16th-triplet hat roll can play under a straight kick in the same pattern. Right-click the channel, open <strong>Loop and step size</strong> and pick a <strong>Step</strong>: <strong>1/8</strong>, <strong>1/8T</strong>, <strong>1/16</strong> (the default), <strong>1/16T</strong> or <strong>1/32</strong>.</p>
           <ul>
-            <li><strong>The cells show time:</strong> a 1/16T row has six narrower cells per beat, a 1/8 row two wider ones. Every hit sits exactly where it plays, lined up with the other rows.</li>
+            <li><strong>The cells show time:</strong> a 1/16T row has six narrower cells per beat, a 1/8 row two wider ones.</li>
             <li><strong>Steps keep their numbers:</strong> switching step size keeps the pattern you drew and changes its speed. Step 3 stays step 3, so a 1/16 figure becomes a 1/16T figure. If a slower step makes the row longer than the pattern, the pattern grows to fit.</li>
             <li><strong>The loop counts the row's own steps:</strong> 3 steps of 1/8T is three eighth triplets. The graph editor, <strong>Fill every … steps</strong> and the step shift (<kbd>Shift</kbd> + <kbd>Ctrl</kbd> + <kbd>←</kbd> / <kbd>→</kbd>) work in the row's steps too.</li>
             <li><strong>Limit:</strong> one step size per row and pattern. Odd tuplets such as 5:4 are not offered; write them in the Piano roll.</li>
@@ -195,7 +181,7 @@
             <li>In the Browser's <strong>PROJECT</strong> tab under <strong>PATTERNS</strong>, right-click a pattern that plays at least two channels (or right-click the name bar of one of its clips on the Playlist).</li>
             <li>Choose <strong>Split by channel</strong>.<span class="result">The pattern is replaced by one pattern per channel. Every clip of it on the Playlist becomes one clip per channel on the tracks below, reusing empty default tracks or inserting new tracks so existing clips on lower tracks are never overlapped.</span></li>
           </ol>
-          <p>To color several patterns in a smooth gradient, select them with <kbd>Shift</kbd>-click or <kbd>Ctrl</kbd>-click in the Browser's <strong>PROJECT</strong> tab under <strong>PATTERNS</strong>, right-click one of the selected patterns, and choose <strong>Gradient color…</strong>. The same gradient picker is available for multi-selected channels in the Channel Rack, strips in the Mixer, and clips on the Playlist.</p>
+          <p>To color several patterns in a smooth gradient, select them with <kbd>Shift</kbd>-click or <kbd>Ctrl</kbd>-click in that tab, right-click one and choose <strong>Gradient color…</strong>. It also works for channels, Mixer strips and clips.</p>
           <p>Changed your mind? <kbd>Ctrl</kbd> + <kbd>Z</kbd> brings the single pattern back.</p>
 
           <h3 id="merge-clips">Merge pattern clips into one pattern</h3>
@@ -214,7 +200,7 @@
           </ul>
           <p>Good to know:</p>
           <ul>
-            <li><strong>Merge pattern clips</strong> is greyed out until two pattern clips are selected. Audio and automation clips in the selection stay where they are.</li>
+            <li>Audio and automation clips in the selection stay where they are.</li>
             <li>The original patterns stay in the pattern list (as in FL Studio), so other clips of them keep playing. Delete one from the <strong>PROJECT</strong> tab under <strong>PATTERNS</strong> if you no longer need it.</li>
             <li>The merged clip takes the volume and pan of the first clip. One pattern holds at most 65,536 notes; a bigger merge is refused with a message.</li>
             <li>Every note ends up on the topmost track, so the merge is refused when the clips' tracks would sound them differently: another track volume, a muted track, or another Mixer insert for a channel that plays through its track. Move the clips onto one track first, or set the tracks alike.</li>
@@ -224,30 +210,15 @@
 
         <section>
           <h2 id="piano-roll">Draw melodies in the Piano roll</h2>
-          <p>Click the four-corner <strong>Fit whole pattern and notes</strong> icon at the right of the overview (or press <kbd>Shift</kbd>+<kbd>4</kbd>) to show the pattern in time and the current channel’s note range in pitch. The wider vertical scrollbar also supports dragging either end to zoom the keys.</p>
-          <p>Open <strong>Snap</strong> and choose <strong>1/6</strong>, <strong>1/12</strong>, <strong>1/24</strong> or <strong>1/48</strong> under <strong>Triplets</strong>; the straight grids go down to <strong>1/128</strong>. For three evenly spaced hits per beat, choose <strong>1/12</strong>. Choose <strong>Off</strong> for free placement or hold <kbd>Alt</kbd> for one drag. The Playlist and Piano roll remember separate settings.</p>
-          <p>Steps only say <em>when</em> a sound plays. For notes with pitch and length (bass lines, chords, melodies), use the <strong>Piano roll</strong>: keys run bottom to top, time runs left to right.</p>
+          <p>Click the four-corner <strong>Fit whole pattern and notes</strong> icon at the right of the overview (or press <kbd>Shift</kbd>+<kbd>4</kbd>) to show the pattern in time and the current channel’s note range in pitch. Drag either end of the vertical scrollbar to zoom the keys.</p>
+          <p>Open <strong>Snap</strong> and choose <strong>1/6</strong>, <strong>1/12</strong>, <strong>1/24</strong> or <strong>1/48</strong> under <strong>Triplets</strong>; the straight grids go down to <strong>1/128</strong>. For three evenly spaced hits per beat, choose <strong>1/12</strong>. Choose <strong>Off</strong> for free placement or hold <kbd>Alt</kbd> for one drag. The Playlist has its own Snap setting.</p>
+          <p>For notes with pitch and length (bass lines, chords, melodies), use the <strong>Piano roll</strong>: keys run bottom to top, time runs left to right.</p>
           <ol>
             <li>In the Channel Rack, click <strong>+ Channel</strong> and choose an instrument, for example <strong>Synthesizer → Empty synth</strong>. To search every instrument, preset and plugin, choose <strong>Plugin picker…</strong> or press <kbd>Shift</kbd> + <kbd>F6</kbd>. Right-click a channel and choose <strong>Replace</strong> for the same list. <a href="instruments.html">Play instruments</a> helps you pick one.</li>
-            <li>With the new channel selected, press <kbd>F7</kbd>.<span class="result">The Piano roll opens. Choose the channel beside the Piano roll title. In the single-row layout, use the pattern name and song key in the main toolbar. Narrow or detached editors also show these controls locally.</span></li>
+            <li>With the new channel selected, press <kbd>F7</kbd>.<span class="result">The Piano roll opens. Choose the channel beside the Piano roll title.</span></li>
             <li>Set <strong>Snap</strong> to <strong>1/16</strong> and pick the <strong>Draw</strong> tool (<kbd>P</kbd>).</li>
             <li>Click three times in bar 1, on different rows.<span class="result">Three notes appear.</span></li>
           </ol>
-          <figure class="annotated-shot">
-            <div class="shot-frame">
-              <a class="shot" href="images/compose-piano-before.webp"><img src="images/compose-piano-before.webp" width="820" height="430" alt="Piano roll before drawing a synth phrase." loading="lazy"></a>
-              <span class="shot-pin" style="--x: 7.0%; --y: 53.5%" aria-hidden="true">1</span>
-              <span class="shot-pin" style="--x: 18.8%; --y: 61.6%" aria-hidden="true">2</span>
-              <span class="shot-pin" style="--x: 24.6%; --y: 70.2%" aria-hidden="true">3</span>
-            </div>
-            <figcaption>
-              <ol>
-                <li>Put the first note on a row near the middle of the keyboard.</li>
-                <li>Place the next note farther right: it starts later.</li>
-                <li>A different row is a different pitch.</li>
-              </ol>
-            </figcaption>
-          </figure>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/compose-piano-after.webp"><img src="images/compose-piano-after.webp" width="820" height="430" alt="The same Piano roll after drawing a three-note synth phrase." loading="lazy"></a>
@@ -279,7 +250,7 @@
               <tr><td>Lengthen or shorten it</td><td>Drag its right edge</td></tr>
               <tr><td>Draw a note of any length</td><td>With <strong>Draw</strong> (<kbd>P</kbd>), <kbd>Shift</kbd> + drag on empty grid: the note starts on the grid one step long and its end follows the pointer, snapped (<kbd>Alt</kbd> draws it free, never below a 1/64). <kbd>Shift</kbd> + click leaves a note one grid step long and keeps the current default; completing a drag sets the default to the length you drew</td></tr>
               <tr><td>Delete it</td><td>Right-click it; right-drag deletes every note the stroke crosses</td></tr>
-              <tr><td>Mute notes (they stay, dimmed, but do not play)</td><td>Double right-click empty grid, hold the second click and drag over the notes, or select them and press <kbd>Alt</kbd> + <kbd>M</kbd></td></tr>
+              <tr><td><a href="#mute-notes">Mute notes</a> (they stay but do not play)</td><td>Select them and press <kbd>Alt</kbd> + <kbd>M</kbd></td></tr>
               <tr><td>Select several</td><td>Switch to <strong>Select</strong> (<kbd>E</kbd>) and drag a box, or <kbd>Ctrl</kbd>-drag in any tool; <kbd>Ctrl</kbd> + <kbd>Shift</kbd>-drag adds a box to the selection</td></tr>
               <tr><td>Select all notes in the current channel</td><td><kbd>Ctrl</kbd> + <kbd>A</kbd> on Windows and Linux, <kbd>Cmd</kbd> + <kbd>A</kbd> on macOS</td></tr>
               <tr><td>Rotate notes one grid step within their own bars, wrapping at either edge</td><td><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>←</kbd> or <kbd>→</kbd> (use <kbd>Cmd</kbd> on macOS). Select notes first, or rotate the whole current channel.</td></tr>
@@ -335,7 +306,7 @@
           <a class="shot" href="images/harmonize.png"><img src="images/harmonize.png" width="650" height="398" alt="Harmonize with G locked, followed by B minor, D and G above the melody and chord preview"></a>
           <p>Choose <strong>Basic</strong>, <strong>Emotional</strong> or <strong>Jazz &amp; R&amp;B</strong>. Use the arrows to compare progressions one at a time. The miniature roll shows melody notes above or alongside the blue chords. <strong>Listen</strong> loops the pattern with the suggested piano part.</p>
           <p>The key picker changes the <strong>whole project</strong>, just like the toolbar. If no key is set, the automatic estimate comes from the melody and leaves the project key unset.</p>
-          <p>Click a chord name to replace only that chord. Lock a chord to keep it while trying another progression. For example, lock the opening Am and use the arrows to compare different endings.</p>
+          <p>Click a chord name to replace only that chord. Lock a chord to keep it while trying another progression.</p>
           <p>Under <strong>Advanced</strong>, <strong>Chord changes</strong> defaults to <strong>Auto</strong>. It uses two chords per bar when the two halves fit separate chords substantially better. Otherwise it uses one. You can force either rate or show Roman numerals. Locks keep the grid stable until you change the rate, which clears the locks.</p>
           <p><strong>Write chords</strong> puts editable MIDI on a Harmony piano channel in the same pattern. Running it again replaces that part. Undo once to remove the edit. For a Playlist range including audio loops, use <a href="arrangement.html#auto-chords">Auto chords</a>.</p>
           <h3 id="start-for-me">Start for me (suggested notes and chords)</h3>
@@ -346,13 +317,13 @@
           </ul>
           <p>Clicking <strong>Start for me</strong> writes the first suggestion immediately and shows a compact bar above the grid with <strong>Next variation</strong> and <strong>Undo</strong>. Each variation you try is its own undo step, so <kbd>Ctrl</kbd> + <kbd>Z</kbd> steps back through them; the bar's <strong>Undo</strong> takes them all back and leaves the channel empty again. Press <kbd>Esc</kbd> or edit any note to dismiss the bar. You can turn this off globally in <strong>Settings → General → Smart features → Piano roll suggestions</strong>.</p>
           <h3 id="mute-notes">Mute notes without deleting them</h3>
-          <p>A <dfn>muted note</dfn> stays in the pattern, drawn dark with a coloured outline, but it does not play, and MIDI export leaves it out. Use it to try a part without a few notes and keep them for later. In the Channel Rack a muted step shows faint, and pattern clips in the Playlist do not draw muted notes. Note tools keep muted notes silent: Arpeggiate leaves them as they are, Chord adds no tones to a muted note, and Glue joins a muted note only with another muted one.</p>
+          <p>A <dfn>muted note</dfn> stays in the pattern, drawn dark with a coloured outline, but it does not play, and MIDI export leaves it out. In the Channel Rack a muted step shows faint, and pattern clips in the Playlist do not draw muted notes. Note tools keep muted notes silent: Arpeggiate leaves them as they are, Chord adds no tones to a muted note, and Glue joins a muted note only with another muted one.</p>
           <ol>
             <li>Right-click empty grid next to the first note to mute, then right-click again at the same spot and keep the button down.<span class="result">The status line says the mute sweep has started.</span></li>
-            <li>Drag over the notes.<span class="result">Each note the pointer crosses turns dark at once.</span></li>
+            <li>Drag over the notes.</li>
             <li>Release the button.<span class="result">The status line says how many notes were muted. <kbd>Ctrl</kbd> + <kbd>Z</kbd> undoes the whole sweep in one step.</span></li>
           </ol>
-          <p>If the first note the sweep crosses is already muted, the sweep unmutes instead, so the same gesture brings a passage back. Both right-clicks must start on empty grid and quickly, as a double-click: a right-click on a note always deletes it, and a single right-click or right-drag deletes as before. With the keyboard, <kbd>Alt</kbd> + <kbd>M</kbd> mutes the selected notes (all of the channel's notes when nothing is selected, and unmutes them when all are muted already); <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> unmutes them.</p>
+          <p>If the first note the sweep crosses is already muted, the sweep unmutes instead, so the same gesture brings a passage back. Both right-clicks must start on empty grid and quickly, as a double-click: a right-click on a note always deletes it. With the keyboard, <kbd>Alt</kbd> + <kbd>M</kbd> mutes the selected notes (all of the channel's notes when nothing is selected, and unmutes them when all are muted already); <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> unmutes them.</p>
           <h3 id="slide-notes">Glide between notes with slide notes</h3>
           <p>A <dfn>slide note</dfn> makes no sound of its own: when it starts, the notes already playing on that channel glide to its key, and its length sets how long the glide takes (FL Studio's slide notes). Use it for 808 slides, bass glides and lead bends.</p>
           <ol>
@@ -368,8 +339,8 @@
             <a class="shot" href="images/compose-score.webp"><img src="images/compose-score.webp" width="1600" height="840" alt="A ragtime piano part in the Score view: brace, clefs, key signature and beamed notes on two staves, four lines to the page." loading="lazy"></a>
             <figcaption>A piano part in the Score view. The page fits itself to the window.</figcaption>
           </figure>
-          <p>The music is set like a printed page: bars run in lines from the top left, spaced by what is in them, and the staves are as large as the window allows. Scroll with the wheel, <kbd>Page Up</kbd>/<kbd>Page Down</kbd> or the bar on the right, <kbd>Ctrl</kbd>+wheel changes the size of the staves, and <strong>Fit</strong> (shown once you have changed it) fits them to the window again. While the song plays, the page follows and the sounding notes light up. Click beside a bar number to start playback there; drag along the numbers to set the loop.</p>
-          <p>Synkopa works out the notation: clefs, key and time signature, the two hands of a piano part, accidentals, ties, rests, dots, triplets and quintuplets. A performance that is a little early or late is still written on the beat. <strong>Staves: auto</strong> picks one staff or two by the range of the notes; choose <strong>Grand staff</strong>, <strong>Treble</strong> or <strong>Bass</strong> to decide yourself. The key signature is the project's key; without one, Synkopa reads the key from the notes. A small <strong>8</strong> under the clef means the notes sound an octave lower than written, as is usual for guitar and bass.</p>
+          <p>Scroll with the wheel, <kbd>Page Up</kbd>/<kbd>Page Down</kbd> or the bar on the right, <kbd>Ctrl</kbd>+wheel changes the size of the staves, and <strong>Fit</strong> (shown once you have changed it) fits them to the window again. While the song plays, the page follows and the sounding notes light up. Click beside a bar number to start playback there; drag along the numbers to set the loop.</p>
+          <p>Synkopa works out the notation, and a performance that is a little early or late is still written on the beat. <strong>Staves: auto</strong> picks one staff or two by the range of the notes; choose <strong>Grand staff</strong>, <strong>Treble</strong> or <strong>Bass</strong> to decide yourself. The key signature is the project's key; without one, Synkopa reads the key from the notes. A small <strong>8</strong> under the clef means the notes sound an octave lower than written, as is usual for guitar and bass.</p>
           <ul>
             <li><strong>Write:</strong> click a line or space. Click above or below a note to build a chord. The note gets the value lit in the toolbar; with <kbd>Shift</kbd> held, drag right to draw its length. New notes land on the <strong>Snap</strong> grid (<kbd>Alt</kbd> for free placing).</li>
             <li><strong>Move:</strong> drag a note up or down by degrees of the key, left or right along the grid. <kbd>Shift</kbd>+drag copies it.</li>
@@ -409,7 +380,7 @@
           </ul>
           <p>Drum channels are left out, because their hits have no pitch; the status line names them. To print the score or finish it in a notation program, <a href="export.html">export it as MusicXML</a>: you get the same parts.</p>
           <h3 id="song-score">Read the whole song as a score</h3>
-          <p>Do you keep each instrument in a pattern of its own? Choose <strong>Song score</strong> in the same menu. It writes out what the <a href="arrangement.html">Playlist</a> plays: patterns that overlap stand under each other, a repeated clip is written as often as it plays, and a trimmed clip only as far as it sounds. A change of time signature in the song is written where it happens.</p>
+          <p>Choose <strong>Song score</strong> in the same menu. It writes out what the <a href="arrangement.html">Playlist</a> plays: patterns that overlap stand under each other, a repeated clip is written as often as it plays, and a trimmed clip only as far as it sounds. A change of time signature in the song is written where it happens.</p>
           <figure>
             <a class="shot" href="images/song-score.webp"><img src="images/song-score.webp" width="1600" height="1000" alt="A flute, a clarinet, a violin, a viola, a cello and a piano, each from a pattern of its own, on one page that changes from 4/4 to 3/4 and back." loading="lazy"></a>
             <figcaption>Six patterns on the Playlist, on one page. The song changes to 3/4 in bar 5.</figcaption>
@@ -437,7 +408,7 @@
 
         <section>
           <h2 id="clips">Use patterns in a song</h2>
-          <p>A pattern does nothing for the song until you place it on the Playlist. Each placed copy is a <dfn>clip</dfn>, and every clip of a pattern plays the same notes: change the pattern once and all its clips follow. To change only one clip (say, a fill at the end of a section), right-click its name bar and choose <strong>Make unique</strong> first. <a href="arrangement.html#place-patterns">Arrange a song</a> walks through it.</p>
+          <p>Place a pattern on the Playlist as a <dfn>clip</dfn>; every clip of it plays the same notes. To change only one, right-click its name bar and choose <strong>Make unique</strong> first (see <a href="arrangement.html#place-patterns">Arrange a song</a>).</p>
           <p><strong>Double-click</strong> a pattern clip to open the pattern for editing: it opens the <strong>Channel Rack</strong>, where every channel of the pattern sits in its row. If you write melodies more than beats, turn on <strong>Settings → Editing → Piano roll on double-click</strong>: a clip whose pattern plays through a single channel then opens the <strong>Piano roll</strong> on that channel right away (like FL Studio's <em>Edit patterns in &gt; Piano roll</em>); clips on several channels — a drum pattern, for example — and empty patterns still open the Channel Rack. To reach the rack of a single-channel pattern with the setting on, <strong>Alt+double-click</strong> the clip, or right-click its name bar and choose <strong>Open in rack</strong>.</p>
         </section>
 
@@ -494,7 +465,7 @@
             <li><strong>Chop a loop into hits:</strong> see the <a href="instruments.html#slice-pattern">Sampler's Slice page</a>.</li>
           </ul>
           <h3 id="loops-fit">Find loops that fit the song</h3>
-          <p>Synkopa listens to every library list you open (the standard library, installed kits and your folders) in the background and remembers the result, so it is done once per file. It reads the file name first: <code>Drums_124_Am.wav</code> or <code>Keys 128bpm C#m.wav</code> give the tempo and key directly. A file whose name says nothing is a <dfn>loop</dfn> when its length is a whole number of bars at a tempo it pulses at; anything else is a <dfn>one-shot</dfn>. A loop's row shows its tempo and key, for example <strong>124 Am</strong>; point at it to see whether they came from the name or from listening.</p>
+          <p>Synkopa analyses the library lists you open in the background, once per file. It reads the file name first: <code>Drums_124_Am.wav</code> or <code>Keys 128bpm C#m.wav</code> give the tempo and key directly. A file whose name says nothing is a <dfn>loop</dfn> when its length is a whole number of bars at a tempo it pulses at; anything else is a <dfn>one-shot</dfn>. A loop's row shows its tempo and key, for example <strong>124 Am</strong>; point at it to see whether they came from the name or from listening.</p>
           <ol>
             <li>Under the search, click <strong>Loops</strong> or <strong>One-shots</strong> to see only those. <strong>All</strong> shows everything again.</li>
             <li>Click <strong>Fits</strong> (it shows the song tempo and key, for example <strong>Fits 128 · Am</strong>).<span class="result">Only loops within 5 % of the song tempo stay, half and double time included (a 64 BPM loop fits a 128 BPM song). If the song has a key, a loop must be in that key or its relative (A minor or C major); loops with no key, such as drum loops, always fit. One-shots stay.</span></li>
@@ -521,7 +492,7 @@
             <li>A loop is only stretched when the song has one tempo. With tempo changes on the Tempo lane, or for a loop whose tempo is not known, the clip is placed at its own speed.</li>
             <li>Detection can mistake a sustained one-shot for a loop, or report half or double the tempo. A tempo or key in the file name always wins, so renaming a file corrects it.</li>
           </ul>
-          <p>A kit is missing while you search? Clear the search and check that it finished installing. A sample went missing after you moved a project? <a href="projects.html#relink">Relink the project audio</a>.</p>
+          <p>A kit is missing while you search? Clear the search and check that it finished installing. If the open song uses sounds from a kit you have not installed, that kit is listed in <strong>Library</strong> with its <strong>Install</strong> button, even with <strong>More sounds to download</strong> turned off. A sample went missing after you moved a project? <a href="projects.html#relink">Relink the project audio</a>.</p>
         </section>
       </article>
     </main>

@@ -588,6 +588,12 @@ stretch, pitch, gain, fades and pan; the clip is muted; one undo step. It takes 
 audio on a 6-core CPU and up to ~2.7 GB of memory while it runs. The model is downloaded once
 (`synkopa stems --install`); `WAVE_STEMS_MODEL=path` points at a copy you already have.
 
+Run `synkopa stems --list` to see models available on this computer. Download only the one you need with
+`synkopa stems --model fission-small --install`, then use `synkopa stems --clip 5012 --model fission-small --only vocals`.
+`fission-large` accepts the same outputs. On an isolated vocal use `--model dereverb` for the dry vocal or
+`--model dereverb --only vocals,reverb` for both. Install each model before using it. The first install adds a
+shared local Python and PyTorch environment. Stem Fission preserves the source sample rate.
+
 **Benchmark.** `cargo run --release -p wave-tune-bench -- synth` (synthetic
 takes with ±25…400 ct errors and drift against references in other voices,
 octaves and tempi, plus unrelated references that must be refused),

@@ -1,3 +1,4 @@
+import { journal } from '../lib/activity';
 import { openPlaylist } from '../state/docking';
 import { Glyph } from '../ui/Glyph';
 import { DemoMessage } from '../ui/DownloadSynkopa';
@@ -86,7 +87,7 @@ function previewSource(s: Source) {
 export async function importFiles(paths: string[], at?: { track: number; beat: number }, samples: SampleFile[] = [], fit = false) {
   if (!paths.length) return;
   try {
-    const r = await be().importAudio({ paths, track: at?.track, beat: at?.beat, fit: fit && !!at });
+    const r = await journal.track('Import audio', () => be().importAudio({ paths, track: at?.track, beat: at?.beat, fit: fit && !!at }));
     if (r.sourceIds.length) for (const f of samples) if (!r.errors.some(e => e.path === f.path)) rememberSample(f);
     if (r.sourceIds.length) setU('cur', { kind: 'audio', ref: r.sourceIds[r.sourceIds.length - 1], clipId: null });
     if (r.clipIds.length) setU('sel', r.clipIds);

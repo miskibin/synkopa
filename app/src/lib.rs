@@ -19,6 +19,9 @@ mod community_store;
 mod crash_report;
 mod detach;
 mod drafts;
+#[cfg(target_os = "linux")]
+mod egl;
+mod fission;
 mod fx_chains;
 mod global_maps;
 mod harmonize_actions;
@@ -51,6 +54,7 @@ mod plugin_store;
 mod plugins;
 mod project_launch;
 mod recovery;
+mod report_session;
 mod sample_index;
 mod score_actions;
 mod settings;
@@ -1084,33 +1088,41 @@ async fn stems_model_status() -> R<stems_actions::StemModelStatus> {
     Ok(stems_actions::status())
 }
 
-/// Downloads the stem model (`model-progress` with id "htdemucs"); `stems_cancel` stops it.
 #[tauri::command]
-async fn stems_model_install(app: St<'_>, handle: AppHandle) -> R<Value> {
+async fn stems_models() -> R<Vec<stems_actions::StemModelStatus>> {
+    Ok(stems_actions::statuses())
+}
+
+/// Download only the selected model. A zero total denotes shared runtime setup.
+#[tauri::command]
+async fn stems_model_install(app: St<'_>, handle: AppHandle, model: Option<String>) -> R<Value> {
+    let m = stems_actions::selected(model.as_deref())?;
+    let id = m.id;
     app.stems_cancel.store(false, Ordering::Relaxed);
     let a = app.inner().clone();
     let h = handle.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
-        models::fetch(&stems_actions::download(), Some(&a.stems_cancel), |done, total| {
-            let _ = h.emit("model-progress", json!({ "id": wave_stems::MODEL_ID, "done": done, "total": total }));
+        stems_actions::install(&m, &a.stems_cancel, |done, total| {
+            let _ = h.emit("model-progress", json!({ "id": id, "done": done, "total": total }));
         })
     })
     .await
     .map_err(es)?;
     match res {
-        Ok(()) => Ok(json!(stems_actions::status())),
+        Ok(status) => Ok(json!(status)),
         Err(e) if e == models::DOWNLOAD_CANCELLED => Ok(json!({ "cancelled": true })),
         Err(e) => {
-            let _ = handle.emit("model-progress", json!({ "id": wave_stems::MODEL_ID, "done": 0, "total": 0, "error": e }));
+            let _ = handle.emit("model-progress", json!({ "id": id, "done": 0, "total": 0, "error": e }));
             Err(e)
         }
     }
 }
 
 /// "Extract stems" on an audio clip, off the IPC thread: `stems-progress {clipId, stage, frac}`
-/// as it goes, `{cancelled: true}` after `stems_cancel`. See `stems_actions::extract`.
+/// as it goes, `{cancelled: true}` after `stems_cancel`.
 #[tauri::command]
-async fn extract_stems(app: St<'_>, handle: AppHandle, clip_id: u64, stems: Vec<String>) -> R<Value> {
+async fn extract_stems(app: St<'_>, handle: AppHandle, clip_id: u64, stems: Vec<String>, model: Option<String>) -> R<Value> {
+    let m = stems_actions::selected(model.as_deref())?;
     app.stems_cancel.store(false, Ordering::Relaxed);
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1118,7 +1130,7 @@ async fn extract_stems(app: St<'_>, handle: AppHandle, clip_id: u64, stems: Vec<
         let progress = |stage: &'static str, frac: f64| {
             let _ = handle.emit("stems-progress", json!({ "clipId": clip_id, "stage": stage, "frac": frac }));
         };
-        match stems_actions::extract(&a.engine, clip_id, &stems, &a.stems_cancel, &progress)? {
+        match stems_actions::extract_for(&a.engine, clip_id, &stems, &m, &a.stems_cancel, &progress)? {
             Some(p) => Ok(stems_actions::placed_json(&p, a.engine.revision())),
             None => Ok(json!({ "cancelled": true })),
         }
@@ -2420,6 +2432,16 @@ pub(crate) fn version() -> &'static str {
     })
 }
 
+#[tauri::command]
+async fn report_context() -> R<report_session::Context> {
+    tauri::async_runtime::spawn_blocking(report_session::context).await.map_err(es)
+}
+
+#[tauri::command]
+async fn report_checkpoint(activity: report_session::Activity) -> R<()> {
+    tauri::async_runtime::spawn_blocking(move || report_session::save(activity)).await.map_err(es)
+}
+
 /// The crash report for the dialog's Copy report and Report on GitHub (`crash_report`).
 #[tauri::command]
 async fn crash_report(app: St<'_>) -> R<Option<String>> {
@@ -2903,6 +2925,8 @@ pub fn run_community_viz_qualify(out_path: Option<&str>) -> std::process::ExitCo
 }
 
 pub fn run(project_arg: Option<&str>) {
+    #[cfg(target_os = "linux")]
+    egl::restore_vendor_discovery();
     // before any plugin loads: a crash in one is named at the next start
     plugins::record_crashes();
     // plugin windows are X11: keep them above Synkopa's window under Wayland too
@@ -3038,6 +3062,7 @@ pub fn run(project_arg: Option<&str>) {
             harmonize_slot_alternatives,
             audio_to_midi,
             stems_model_status,
+            stems_models,
             stems_model_install,
             extract_stems,
             stems_cancel,
@@ -3153,6 +3178,8 @@ pub fn run(project_arg: Option<&str>) {
             plugin_host_keys,
             plugin_crash_suspects,
             crash_report,
+            report_context,
+            report_checkpoint,
             open_new_issue,
             open_issue,
             capture_window,
@@ -3191,6 +3218,7 @@ pub fn run(project_arg: Option<&str>) {
         if let tauri::RunEvent::Exit = ev {
             if let Some(app) = h.try_state::<Arc<App>>() {
                 shutdown(h, &app);
+                report_session::close();
             }
         }
     });
