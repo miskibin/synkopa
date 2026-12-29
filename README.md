@@ -172,6 +172,8 @@ cd app && cargo tauri dev
 
 Prerequisites, ASIO, the repository layout and tests are in [BUILDING.md](BUILDING.md). Pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md) and [`docs/architecture.md`](docs/architecture.md). Found a bug or miss something from FL? [Open an issue](https://github.com/miskibin/synkopa/issues) or join the [Discord](https://discord.gg/zHMjE3fCY).
 
+If you enjoy Synkopa, you can optionally [support its development on GitHub Sponsors](https://github.com/sponsors/miskibin).
+
 ## Credits
 
 Special thanks to [@rebizu](https://github.com/rebizu) for architectural reviews, engine/mock parity tests, the Piano Roll tool refactor and ongoing plugin UX work. Thanks to everyone contributing code, reviews and bug reports: see the [contributors](https://github.com/miskibin/synkopa/graphs/contributors).
