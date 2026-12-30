@@ -2822,7 +2822,7 @@ button.chip { color: var(--fg); }
 
 /* Keep header controls legible when the track or strip goes quiet. */
 .lane.dimmed > .body { opacity: 1; }
-.lane.dimmed > .body .laneicon, .lane.dimmed > .body .lvol, .lane.dimmed > .body .mini.route, .lane.dimmed > .body .mini.tk { opacity: .4; }
+.lane.dimmed > .body .laneicon, .lane.dimmed > .body :is(.lvol, .miniknob), .lane.dimmed > .body .mini.route, .lane.dimmed > .body .mini.tk { opacity: .4; }
 .strip.dimmed > *:not(.bar) { opacity: 1; }
 .strip.dimmed > *:not(.bar):not(.row) { opacity: .45; }
 
@@ -4662,7 +4662,7 @@ html[data-mobile], html[data-mobile] body { overscroll-behavior: none; overflow:
    status hints, drag handles) waits for a computer */
 .mobshell .rackwin .winhd :is(.tile, .wintitle, .groupchip, .iconbtn, div:has(> .numf)),
 .mobshell .crow :is(.cstrip, .miniknob, .cins), .mobshell .racksel, .mobshell .pstatus,
-.mobshell .lane :is(.cins, .lvol, .lresize),
+.mobshell .lane :is(.cins, .lvol, .miniknob, .lresize),
 .mobshell .mixhd, .mobshell .routelane, .mobshell .fxchain :is(.chainbtn, .grip, .slotmix, .eqpanel), .mobshell .addIns, .mobshell .strip :is(.kn, .fxn, .route, .rtport) { display: none; }
 .mobshell .crow .cname { flex: 1; }
 /* only the mute light stands before a name here */
