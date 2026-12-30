@@ -1,5 +1,5 @@
 import pickle,struct,numpy as np,sys
-d=pickle.load(open('fit.pkl','rb')); OUT=sys.argv[1]; MAXM=320
+d=pickle.load(open('fit2.pkl','rb')); OUT=sys.argv[1]; MAXM=320
 keys=sorted(d); SR=48000
 cents=np.array([1200*np.log2(d[k]['f0']/(440*2**((k-69)/12))) for k in keys]); x=(np.array(keys)-64.)/44
 w=np.where((np.array(keys)>30)&(np.array(keys)<96),1,.4)
@@ -23,7 +23,7 @@ b=bytearray(b'SPN1'+struct.pack('<H',len(keys)))
 for i,k in enumerate(keys):
     q=info[k]; r=d[k]; m,tag,C,E=q['m'],q['tag'],q['C'],q['E']; f0=r['f0']
     g=10**(corr[14][i]/20)
-    order=np.argsort(-(E[14]+E[9]*4+E[4]*10)); keep=np.zeros(len(m),bool); keep[order[:MAXM]]=True
+    order=np.argsort(-(E[14]+E[9]*4+E[4]*10)*np.where(tag>0,12*np.maximum(1,3/np.maximum(m[:,1],.3)),1)); keep=np.zeros(len(m),bool); keep[order[:MAXM]]=True
     keep&=(E[14]>E[14].max()*1e-7)
     # layer levels: a partial's modes move together; soundboard modes by band of an octave third
     rel={}
