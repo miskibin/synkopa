@@ -885,3 +885,97 @@ video {
   .repo-actions { gap: 5px; }
   .repo-actions .sponsor-badge img { width: 76px; height: auto; }
 }
+
+#download-options {
+  width: min(440px, 92vw);
+  background: #1c1916;
+  color: #fffaf1;
+  border: 1px solid #fff3;
+  border-radius: 14px;
+  box-shadow: 0 24px 70px #0008;
+}
+#download-options::backdrop {
+  background: #0c090799;
+  backdrop-filter: blur(3px);
+}
+#download-options > div {
+  padding: clamp(22px, 5vw, 32px);
+}
+#download-options form {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+#download-options .eyebrow {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+#download-options h2 {
+  font-size: clamp(24px, 5vw, 31px);
+}
+#download-options p {
+  font-size: 15px;
+  color: #d3cdc6;
+  margin-bottom: 14px;
+}
+#download-options a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 14px 8px;
+  border-radius: 7px;
+  border: 1px solid #fff5;
+}
+#download-options a svg {
+  display: block;
+  position: static;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  filter: none;
+}
+#download-options.direct .packages {
+  display: inline-block;
+  padding: 3px 0;
+  border: none;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  font-size: 14px;
+}
+#download-options.direct .packages:hover {
+  color: white;
+}
+#download-options.direct #download-note {
+  margin-bottom: 5px;
+}
+.contribution {
+  border-top: 1px solid #fff2;
+  margin-top: 24px;
+  padding-top: 22px;
+}
+.contribution h3 {
+  font-size: 20px;
+  letter-spacing: -.03em;
+  margin: 0 0 8px;
+}
+#download-options:not(.direct) .packages {
+  color: #171614;
+  background: #fffcf3;
+}
+#download-options.direct .contribution a,
+#download-options:not(.direct) a:hover {
+  color: #22170d;
+  background: var(--accent);
+}
+#download-options.direct .contribution a:hover {
+  background: #ffebcf;
+}

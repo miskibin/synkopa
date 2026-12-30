@@ -28,3 +28,9 @@ The MP3s use Synkopa’s offline renderer at 48 kHz, 88 BPM, 47 beats plus tail.
 - Celesta uses [Celeste Samples](https://freesound.org/people/stamperadam/packs/6166/) by stamperadam, CC0.
 
 Run `npm run build && node tests/audition.mjs` from this directory with the UI dependencies and Playwright Chromium installed to check playback, instrument switching and retry.
+
+## Downloads
+
+In GoatCounter, filter events by `download` for header and footer clicks on the homepage. `download-docs` tracks the docs header, `download-packages` opens GitHub releases from the dialog, and `download-support` opens the contribution page. These are clicks. They do not confirm an install or payment. Blocked analytics can undercount them.
+
+Run `npm run build && node tests/download.mjs` with the UI Playwright dependencies installed. The test intercepts all external requests.

@@ -5,12 +5,35 @@ import { initExplore } from './explore'
 import { listenTo, preview } from './motion'
 import { initSheets } from './sheets'
 import { showRepoStars } from '../repo-stars'
-import { installer } from '../installer'
+import { installer, platform } from '../installer'
 showRepoStars(document.querySelector('.repo-star'))
+const downloads = document.querySelectorAll('a.download')
+const options = document.querySelector('#download-options')
+const releases = options.querySelector('.packages').href
 installer().then((url) => {
-  if (url)
-    for (const link of document.querySelectorAll('a.download')) link.href = url
+  if (url) for (const link of downloads) link.href = url
 })
+// Keep the native installer link. Neither support nor analytics gates the download.
+if (options.showModal) {
+  for (const link of downloads) {
+    link.addEventListener('click', (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return
+      const direct = link.href !== releases
+      options.querySelector('h2').textContent = direct
+        ? 'Thanks for downloading!'
+        : 'Download Synkopa'
+      options.querySelector('#download-note').textContent = direct
+        ? `Your ${platform.name} download should start automatically.`
+        : 'Choose your free installer under Assets on GitHub.'
+      options.classList.toggle('direct', direct)
+      options.showModal()
+      if (!direct) event.preventDefault()
+    })
+  }
+  options.addEventListener('click', (event) => {
+    if (event.target === options) options.close()
+  })
+}
 const $ = (q) => document.querySelector(q),
   scene = $('#scene'),
   pins = $('#pins'),
@@ -153,7 +176,7 @@ const groups = [
 ]
 const stage = $('#stage'),
   main = $('main'),
-  dialog = $('dialog'),
+  dialog = $('#video-dialog'),
   listen = $('#listen'),
   parts = $('#parts')
 const focusAreas = { 1: 'mic', 2: 'keys', 5: 'scarlett', 7: 'mic', 9: 'sheet' }
@@ -514,7 +537,7 @@ stage.onclick = (e) => {
   if (current >= 0 && !pins.contains(e.target)) reset()
 }
 document.addEventListener('keydown', (e) => {
-  if (dialog.open || current < 0 || document.activeElement?.closest('#explore'))
+  if (dialog.open || options.open || current < 0 || document.activeElement?.closest('#explore'))
     return
   if (e.key === 'Escape') reset()
   if (['ArrowLeft', 'ArrowRight'].includes(e.key))
