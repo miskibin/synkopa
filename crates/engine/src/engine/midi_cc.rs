@@ -284,6 +284,11 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
                 let i = crate::piano::params::index_of(param).filter(|i| crate::piano::params::KNOBS[*i].live)?;
                 crate::piano::params::KNOBS[i].norm(piano.values()[i])
             }
+            AutoTarget::Choir { chan_id, param } => {
+                let ChannelSrc::Choir { choir } = &channel(*chan_id)?.src else { return None };
+                let i = crate::choir::params::index_of(param).filter(|i| crate::choir::params::KNOBS[*i].live)?;
+                crate::choir::params::KNOBS[i].norm(choir.values()[i])
+            }
             AutoTarget::Resonator { chan_id, param } => {
                 let ChannelSrc::Resonator { resonator: r } = &channel(*chan_id)?.src else { return None };
                 match param.as_str() {
@@ -484,6 +489,11 @@ pub(super) fn resend_unbound(c: &mut Core) -> bool {
                     send(c, Cmd::PianoKnobs { chan: chan_id, knobs });
                 }
             }
+            AutoTarget::Choir { chan_id, .. } => {
+                if let Some((knobs, _)) = c.choirs.get(&chan_id).copied() {
+                    send(c, Cmd::ChoirKnobs { chan: chan_id, knobs });
+                }
+            }
             // the rest live in the timeline, rebuilt from the project with the bindings; a
             // hosted plugin keeps its parameters itself (editor, slider and saved state agree)
             _ => {}
@@ -624,6 +634,17 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
             let res = put(piano.get_mut(k.id)?, k.denorm(v), params_d);
             if res.is_some() {
                 piano.preset = None;
+            }
+            res
+        }
+        AutoTarget::Choir { chan_id, param } => {
+            let ChannelSrc::Choir { choir } = &mut p.channels.iter_mut().find(|c| c.id == *chan_id)?.src else {
+                return None;
+            };
+            let k = crate::choir::params::KNOBS.iter().find(|k| k.id == param && k.live)?;
+            let res = put(choir.get_mut(k.id)?, k.denorm(v), params_d);
+            if res.is_some() {
+                choir.preset = None;
             }
             res
         }

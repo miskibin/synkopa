@@ -246,12 +246,14 @@ fn telemetry_shows_the_strings_that_move() {
     bank.publish(&s.pianos);
     let f = telemetry::frame(2, &s, &[], None, None, &[], None);
     assert_eq!(f.len(), none.len() + 8 + 2 * KEYS);
-    let own = &f[f.len() - 2 * KEYS..f.len() - KEYS];
+    // the count of choirs follows
+    let end = f.len() - 4;
+    let own = &f[end - 2 * KEYS..end - KEYS];
     let loudest = (0..KEYS).max_by_key(|i| own[*i]).unwrap();
     assert_eq!(loudest, 60 - 21);
     assert!(own[loudest] > 100 && own.iter().filter(|x| **x > 0).count() == 1);
-    assert!(f[f.len() - KEYS..].iter().any(|x| *x > 0), "nothing rings along with the pedal down");
-    assert_eq!(f32::from_le_bytes(f[f.len() - 2 * KEYS - 4..f.len() - 2 * KEYS].try_into().unwrap()), 1.0);
+    assert!(f[end - KEYS..end].iter().any(|x| *x > 0), "nothing rings along with the pedal down");
+    assert_eq!(f32::from_le_bytes(f[end - 2 * KEYS - 4..end - 2 * KEYS].try_into().unwrap()), 1.0);
 }
 
 #[test]

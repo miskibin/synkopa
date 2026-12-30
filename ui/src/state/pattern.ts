@@ -12,6 +12,7 @@ import { inFilter, liveFilter, type RackFilter } from '../lib/rackGroups';
 import { topFloating } from './winOrder';
 import { t, tName } from '../lib/i18n';
 import { HYBRID_DEFAULT_INSTRUMENT, hybridLayerName, hybridView, newHybridChannel, newSynthChannel } from '../lib/synth';
+import { CHOIR } from '../lib/choir';
 import { pianoDefault, pianoPreset } from '../lib/piano';
 import { RES_PRESETS, resonatorDefault } from '../lib/resonator';
 import { nextRoleColor } from '../lib/color';
@@ -623,6 +624,12 @@ const resonatorChannel = (id: Id): Channel => ({
   resonator: resonatorDefault(),
   vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60,
 });
+/** A new Synkopa Choir channel, or one with factory preset `name`. */
+const choirChannel = (id: Id, name?: string): Channel => ({
+  id, name: 'Synkopa Choir', color: '#e58f7b', kind: 'choir',
+  choir: (name ? CHOIR.preset(name) : null) ?? CHOIR.defaults(),
+  vol: 0.7937, pan: 0, mute: false, solo: false, insert: null, root: 60,
+});
 /** A new Synkopa Piano channel, or one with factory preset `name`. */
 const pianoChannel = (id: Id, name?: string): Channel => ({
   id, name: 'Synkopa Piano', color: '#d8a657', kind: 'piano',
@@ -645,7 +652,7 @@ const pluginChannel = (id: Id, p: PluginInfo): Channel => ({
  */
 export type InstrumentPick =
   | { kind: 'synth'; preset: string | null } | { kind: 'hybrid'; preset: string | null } | { kind: 'keys'; instrument?: string } | { kind: 'musicbox' }
-  | { kind: 'resonator'; preset?: string } | { kind: 'piano'; preset?: string } | { kind: 'sample'; source: Id; root?: number }
+  | { kind: 'resonator'; preset?: string } | { kind: 'piano' | 'choir'; preset?: string } | { kind: 'sample'; source: Id; root?: number }
   | { kind: 'plugin'; plugin: PluginInfo };
 function makeChannel(id: Id, pick: InstrumentPick): Channel | null {
   switch (pick.kind) {
@@ -655,6 +662,7 @@ function makeChannel(id: Id, pick: InstrumentPick): Channel | null {
     case 'musicbox': return musicBoxChannel(id);
     case 'resonator': return pick.preset ? resonatorPresetChannel(id, pick.preset) : resonatorChannel(id);
     case 'piano': return pianoChannel(id, pick.preset);
+    case 'choir': return choirChannel(id, pick.preset);
     case 'sample': { const src = S.project.sources.find(x => x.id === pick.source); return src ? samplerChannel(id, src, pick.root) : null; }
     case 'plugin': return pluginChannel(id, pick.plugin);
   }
@@ -753,7 +761,7 @@ export function addPicked(pick: InstrumentPick, index?: number): Id | null {
   return c.id;
 }
 const AUTO_FAMILY: Partial<Record<AutoTarget['kind'], Channel['kind'][]>> = {
-  synth: ['synth', 'hybrid'], keys: ['keys'], musicBox: ['musicbox'], resonator: ['resonator'], piano: ['piano'], pluginInst: [],
+  synth: ['synth', 'hybrid'], keys: ['keys'], musicBox: ['musicbox'], resonator: ['resonator'], piano: ['piano'], choir: ['choir'], pluginInst: [],
 };
 /** Automation lanes and MIDI-controller links on `c`'s instrument knobs that `made` (the channel Replace
  *  would build) cannot follow: another instrument has other knobs, so they would point at nothing. Synth and
@@ -1146,6 +1154,7 @@ export const chanKindLabel = (c: Channel) => {
     case 'keys': return t('b.st.kindKeys');
     case 'musicbox': return t('b.st.kindMusicBox');
     case 'piano': return t('d.gp.kind', { name: c.piano.preset ?? t('b.st.kindCustom') });
+    case 'choir': return t('d.ch.kind', { name: c.choir.preset ?? t('b.st.kindCustom') });
     case 'resonator': return t('b.st.kindResonator', { name: c.resonator.preset ?? t('b.st.kindCustom') });
     case 'plugin': return t('b.st.kindPlugin', { name: [c.plugin.name, c.plugin.vendor].filter(Boolean).join(' · ') });
     case 'sample': return t('b.st.kindSample', { name: chanSource(c) ? baseName(chanSource(c)!.path) : t('b.cw.noFile') });

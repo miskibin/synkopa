@@ -114,6 +114,8 @@ pub struct Shared {
     out_latency: AtomicU32,
     /// How the strings of every sounding piano move.
     pub pianos: crate::piano::bank::Views,
+    /// Who sings in every sounding choir.
+    pub choirs: crate::choir::bank::Views,
     /// What the times in `keys` count from.
     born: Instant,
 }
@@ -322,6 +324,7 @@ impl Shared {
             keys: KeyClockCell::new(),
             out_latency: AtomicU32::new(u32::MAX),
             pianos: Default::default(),
+            choirs: Default::default(),
             born: Instant::now(),
         }
     }
@@ -1147,6 +1150,11 @@ pub enum TargetRt {
     ResKnob(usize, ResKnob),
     /// A piano channel's knob (index into `piano::params::KNOBS`).
     Piano {
+        chan: Id,
+        idx: usize,
+    },
+    /// A choir channel's knob (index into `choir::params::KNOBS`).
+    Choir {
         chan: Id,
         idx: usize,
     },
@@ -2128,6 +2136,18 @@ pub enum Cmd {
         ir: Arc<crate::piano::hall::Ir>,
     },
     PianoRemove(Id),
+    /// A choir channel's instrument, made off the audio thread (replaces one of the same channel).
+    ChoirAdd(Box<crate::choir::ChoirInst>),
+    ChoirKnobs {
+        chan: Id,
+        knobs: [f32; crate::choir::params::N],
+    },
+    /// The room a choir channel stands in, worked out off the audio thread.
+    ChoirRoom {
+        chan: Id,
+        ir: Arc<crate::piano::hall::Ir>,
+    },
+    ChoirRemove(Id),
     /// A plugin-instrument channel's instance, made off the audio thread (replaces one of the
     /// same channel).
     PlugAdd(Box<PlugInst>),
@@ -2142,7 +2162,8 @@ pub enum Garbage {
     Preview(Box<Preview>),
     Synth(Box<SynthInst>),
     Piano(Box<crate::piano::PianoInst>),
-    PianoRoom(Arc<crate::piano::hall::Ir>),
+    Room(Arc<crate::piano::hall::Ir>),
+    Choir(Box<crate::choir::ChoirInst>),
     ResFx(Vec<crate::resonator::FxSlot>),
     Plug(Box<PlugInst>),
     Patch(Box<Patch>),
@@ -2945,6 +2966,9 @@ impl Rt {
                             if let Some(s) = self.synths.pianos.get(c.id) {
                                 s.all_notes_off();
                             }
+                            if let Some(s) = self.synths.choirs.get(c.id) {
+                                s.all_notes_off();
+                            }
                             if let Some(s) = self.plugs.get(c.id) {
                                 s.all_notes_off();
                             }
@@ -3246,6 +3270,10 @@ impl Rt {
                                 if let Some(s) = self.synths.pianos.get(chan) {
                                     s.key_down(key, vel, Dest::Insert(ins));
                                 }
+                            } else if ch.kind == VoiceKind::Choir {
+                                if let Some(s) = self.synths.choirs.get(chan) {
+                                    s.key_down(key, vel, Dest::Insert(ins));
+                                }
                             } else if ch.kind == VoiceKind::Plugin {
                                 if let Some(s) = self.plugs.get(chan) {
                                     s.key_down(key, vel, Dest::Insert(ins));
@@ -3361,12 +3389,32 @@ impl Rt {
                 }
                 Cmd::PianoRoom { chan, ir } => {
                     for old in self.synths.pianos.set_hall(chan, ir).into_iter().flatten() {
-                        self.trash(Garbage::PianoRoom(old));
+                        self.trash(Garbage::Room(old));
                     }
                 }
                 Cmd::PianoRemove(id) => {
                     if let Some(old) = self.synths.pianos.remove(id) {
                         self.trash(Garbage::Piano(old));
+                    }
+                }
+                Cmd::ChoirAdd(s) => {
+                    if let Some(old) = self.synths.choirs.add(s) {
+                        self.trash(Garbage::Choir(old));
+                    }
+                }
+                Cmd::ChoirKnobs { chan, knobs } => {
+                    if let Some(s) = self.synths.choirs.get(chan) {
+                        s.set_knobs(&knobs);
+                    }
+                }
+                Cmd::ChoirRoom { chan, ir } => {
+                    for old in self.synths.choirs.set_hall(chan, ir).into_iter().flatten() {
+                        self.trash(Garbage::Room(old));
+                    }
+                }
+                Cmd::ChoirRemove(id) => {
+                    if let Some(old) = self.synths.choirs.remove(id) {
+                        self.trash(Garbage::Choir(old));
                     }
                 }
                 Cmd::ResFx(fx) => {
@@ -4216,6 +4264,8 @@ impl Rt {
         let g = &mut *self.graph;
         self.synths.pianos.render(n, &mut g.track_bufs, &mut g.inserts, &mut g.track_dirty, &self.timeline.chans, self.pool.as_ref());
         self.synths.pianos.publish(&self.shared.pianos);
+        self.synths.choirs.render(n, &mut g.track_bufs, &mut g.inserts, &mut g.track_dirty, &self.timeline.chans, self.pool.as_ref());
+        self.synths.choirs.publish(&self.shared.choirs);
         if !self.plugs.is_empty() {
             let ctx = match pat_ctx {
                 Some(b) => ProcessCtx { sample_rate: sr, bpm: ctx_bpm, beat: b, playing: true },
@@ -4926,6 +4976,10 @@ pub(crate) fn play(
         if let Some(s) = synths.pianos.get(ch.id) {
             s.note(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel, dest, pan, gain, fine);
         }
+    } else if ch.kind == VoiceKind::Choir {
+        if let Some(s) = synths.choirs.get(ch.id) {
+            s.note(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel, dest, pan, gain, fine);
+        }
     } else if ch.kind == VoiceKind::Plugin {
         // the level on top goes to the instance's output, not into the velocity (a plugin's
         // velocity changes its timbre)
@@ -4948,6 +5002,11 @@ fn slide(voices: &mut VoicePool, synths: &mut SynthBank, ch: &ChanRt, delay: u32
         }
         VoiceKind::Sample | VoiceKind::Keys | VoiceKind::MusicBox | VoiceKind::Resonator => {
             voices.slide(ch.id, delay, key, len.max(0.0) as u32)
+        }
+        VoiceKind::Choir => {
+            if let Some(s) = synths.choirs.get(ch.id) {
+                s.slide(delay, key, len.max(0.0) as u32);
+            }
         }
         // (a piano has no way to bend a sounding string)
         VoiceKind::Piano | VoiceKind::Plugin | VoiceKind::Click { .. } => {}
@@ -6015,6 +6074,11 @@ fn write_target(
         }
         TargetRt::Piano { chan, idx } => {
             if let (Some(s), Some(k)) = (synths.pianos.get(chan), crate::piano::params::KNOBS.get(idx)) {
+                s.set_knob(idx, k.denorm(v));
+            }
+        }
+        TargetRt::Choir { chan, idx } => {
+            if let (Some(s), Some(k)) = (synths.choirs.get(chan), crate::choir::params::KNOBS.get(idx)) {
                 s.set_knob(idx, k.denorm(v));
             }
         }

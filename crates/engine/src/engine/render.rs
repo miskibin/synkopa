@@ -586,6 +586,13 @@ impl Engine {
                 let _ = cmd_tx.push(Cmd::PianoAdd(Box::new(crate::piano::PianoInst::from_knobs(ch.id, &knobs, sr, ir))));
                 continue;
             }
+            if let ChannelSrc::Choir { choir } = &ch.src {
+                let knobs = choir.values();
+                let ir = crate::piano::hall::ir(sr, crate::choir::params::resolve(&knobs).room);
+                let shapes = crate::choir::table::shapes(sr);
+                let _ = cmd_tx.push(Cmd::ChoirAdd(Box::new(crate::choir::ChoirInst::from_knobs(ch.id, &knobs, shapes, ir))));
+                continue;
+            }
             let patch = match &ch.src {
                 ChannelSrc::Synth { synth } => crate::poly::params::resolve(synth),
                 ChannelSrc::Hybrid { hybrid } => crate::poly::params::resolve_hybrid(hybrid),

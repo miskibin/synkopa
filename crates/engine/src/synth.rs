@@ -68,6 +68,8 @@ pub enum VoiceKind {
     Resonator,
     /// A piano channel: its notes go to the channel's `piano::PianoInst`.
     Piano,
+    /// A choir channel: its notes go to the channel's `choir::ChoirInst`.
+    Choir,
     /// A plugin-instrument channel: its notes go to the channel's `plug::PlugInst`.
     Plugin,
     Click {
@@ -1315,7 +1317,7 @@ impl VoicePool {
                 v.pan = (pan + res_pan).clamp(-1.0, 1.0);
                 Some(i)
             }
-            VoiceKind::Synth | VoiceKind::Piano | VoiceKind::Plugin | VoiceKind::Click { .. } => None,
+            VoiceKind::Synth | VoiceKind::Piano | VoiceKind::Choir | VoiceKind::Plugin | VoiceKind::Click { .. } => None,
         }
     }
 

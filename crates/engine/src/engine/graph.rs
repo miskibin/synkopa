@@ -151,7 +151,7 @@ impl Engine {
         d.params |= std::mem::take(&mut c.mix_retry);
         // synth & resonator instances first, so a new timeline never plays a channel without one
         sync_synths(c, sr);
-        sync_pianos(c, sr);
+        sync_insts(c, sr);
         // a timeline the full queue dropped last time goes out again with this sync
         let retry_timeline = std::mem::take(&mut c.timeline_retry);
         let routes_held = sync_resonators(c, sr, max_block, d.timeline || retry_timeline);
@@ -511,6 +511,7 @@ pub(crate) fn sample_audio(store: &SourceStore, chans: &[Channel]) -> HashMap<Id
             | ChannelSrc::MusicBox { .. }
             | ChannelSrc::Resonator { .. }
             | ChannelSrc::Piano { .. }
+            | ChannelSrc::Choir { .. }
             | ChannelSrc::Hybrid { .. }
             | ChannelSrc::Plugin { .. } => None,
         })
@@ -618,55 +619,92 @@ fn sync_synths(c: &mut Core, sr: f32) {
     }
 }
 
-/// One [`crate::piano::PianoInst`] per piano channel, its knobs, and the room it stands in: that
-/// takes a moment to work out, so a thread does and the next housekeeping sends it.
-fn sync_pianos(c: &mut Core, sr: f32) {
-    use crate::piano::{hall, params, PianoInst};
-    c.piano_retry = false;
-    let gone: Vec<Id> = c
-        .pianos
-        .keys()
-        .filter(|id| !c.project.channel(**id).is_some_and(|ch| matches!(ch.src, ChannelSrc::Piano { .. })))
-        .copied()
-        .collect();
-    let Some(w) = c.wires.as_mut() else { return };
+/// One instrument per piano and choir channel, its knobs, and the room it stands in: that takes a
+/// moment to work out (as the choir's voices do), so a thread does and the next housekeeping sends it.
+fn sync_insts(c: &mut Core, sr: f32) {
+    use crate::{choir, piano, piano::hall};
+    c.inst_retry = false;
+    let Core { wires, project, pianos, choirs, inst_retry, .. } = c;
+    let Some(w) = wires.as_mut() else { return };
     let mut push = |cmd: Cmd| w.cmds.push(cmd).is_ok();
-    for id in gone {
-        if push(Cmd::PianoRemove(id)) {
-            c.pianos.remove(&id);
-        } else {
-            c.piano_retry = true;
-        }
+    let piano_of = |ch: &Channel| match &ch.src {
+        ChannelSrc::Piano { piano } => Some((piano.values(), piano::params::resolve(&piano.values()).room)),
+        _ => None,
+    };
+    let choir_of = |ch: &Channel| match &ch.src {
+        ChannelSrc::Choir { choir } => Some((choir.values(), choir::params::resolve(&choir.values()).room)),
+        _ => None,
+    };
+    *inst_retry |= sync_kind(project, pianos, sr, piano::bank::MAX_PIANOS, piano_of, |x| {
+        push(match x {
+            Send::Add(chan, knobs, ir) => Cmd::PianoAdd(Box::new(piano::PianoInst::from_knobs(chan, &knobs, sr, ir))),
+            Send::Knobs(chan, knobs) => Cmd::PianoKnobs { chan, knobs },
+            Send::Room(chan, ir) => Cmd::PianoRoom { chan, ir },
+            Send::Remove(chan) => Cmd::PianoRemove(chan),
+        })
+    });
+    *inst_retry |= sync_kind(project, choirs, sr, choir::bank::MAX_CHOIRS, choir_of, |x| {
+        push(match x {
+            Send::Add(chan, knobs, ir) => match choir::table::ready(sr) {
+                Some(shapes) => Cmd::ChoirAdd(Box::new(choir::ChoirInst::from_knobs(chan, &knobs, shapes, ir))),
+                None => return false,
+            },
+            Send::Knobs(chan, knobs) => Cmd::ChoirKnobs { chan, knobs },
+            Send::Room(chan, ir) => Cmd::ChoirRoom { chan, ir },
+            Send::Remove(chan) => Cmd::ChoirRemove(chan),
+        })
+    });
+
+    enum Send<const N: usize> {
+        Add(Id, [f32; N], Arc<hall::Ir>),
+        Knobs(Id, [f32; N]),
+        Room(Id, Arc<hall::Ir>),
+        Remove(Id),
     }
-    for ch in &c.project.channels {
-        let ChannelSrc::Piano { piano } = &ch.src else { continue };
-        let (chan, knobs) = (ch.id, piano.values());
-        let room = params::resolve(&knobs).room;
-        let key = hall::key(sr, room);
-        let have = c.pianos.get(&chan).copied();
-        let mut now = have;
-        if have.is_none() && c.pianos.len() >= crate::piano::bank::MAX_PIANOS {
-            continue;
-        }
-        if have.is_none() {
-            let ir = hall::ready(sr, room);
-            let at = ir.as_ref().map_or((0, 0), |_| key);
-            let inst = PianoInst::from_knobs(chan, &knobs, sr, ir.unwrap_or_else(hall::Ir::none));
-            now = push(Cmd::PianoAdd(Box::new(inst))).then_some((knobs, at));
-        } else if have.is_some_and(|h| h.0 != knobs) && push(Cmd::PianoKnobs { chan, knobs }) {
-            now = have.map(|h| (knobs, h.1));
-        }
-        if let Some(n) = now.as_mut().filter(|n| n.1 != key) {
-            if let Some(ir) = hall::ready(sr, room) {
-                if push(Cmd::PianoRoom { chan, ir }) {
-                    n.1 = key;
+
+    /// `of`: a channel's knobs and room when it is of this kind; `send`: false when it has to wait.
+    /// Returns whether anything does.
+    fn sync_kind<const N: usize>(
+        project: &Project,
+        sent: &mut HashMap<Id, ([f32; N], (u32, u16))>,
+        sr: f32,
+        max: usize,
+        of: impl Fn(&Channel) -> Option<([f32; N], f32)>,
+        mut send: impl FnMut(Send<N>) -> bool,
+    ) -> bool {
+        let mut retry = false;
+        sent.retain(|id, _| {
+            let gone = project.channel(*id).and_then(&of).is_none() && send(Send::Remove(*id));
+            !gone
+        });
+        for ch in &project.channels {
+            let Some((knobs, room)) = of(ch) else { continue };
+            let key = hall::key(sr, room);
+            let have = sent.get(&ch.id).copied();
+            let mut now = have;
+            if have.is_none() && sent.len() >= max {
+                continue;
+            }
+            if have.is_none() {
+                let ir = hall::ready(sr, room);
+                let at = ir.as_ref().map_or((0, 0), |_| key);
+                now = send(Send::Add(ch.id, knobs, ir.unwrap_or_else(hall::Ir::none))).then_some((knobs, at));
+            } else if have.is_some_and(|h| h.0 != knobs) && send(Send::Knobs(ch.id, knobs)) {
+                now = have.map(|h| (knobs, h.1));
+            }
+            if let Some(n) = now.as_mut().filter(|n| n.1 != key) {
+                if let Some(ir) = hall::ready(sr, room) {
+                    if send(Send::Room(ch.id, ir)) {
+                        n.1 = key;
+                    }
                 }
             }
+            retry |= now != Some((knobs, key));
+            if let Some(n) = now {
+                sent.insert(ch.id, n);
+            }
         }
-        c.piano_retry |= now != Some((knobs, key));
-        if let Some(n) = now {
-            c.pianos.insert(chan, n);
-        }
+        retry | sent.keys().any(|id| project.channel(*id).and_then(&of).is_none())
     }
 }
 
@@ -1121,6 +1159,7 @@ fn build_patterns(
                 ChannelSrc::MusicBox { .. } => (crate::synth::VoiceKind::MusicBox, None),
                 ChannelSrc::Resonator { .. } => (crate::synth::VoiceKind::Resonator, None),
                 ChannelSrc::Piano { .. } => (crate::synth::VoiceKind::Piano, None),
+                ChannelSrc::Choir { .. } => (crate::synth::VoiceKind::Choir, None),
                 // a Hybrid is a synth instance that also reads its instrument's recordings
                 ChannelSrc::Hybrid { .. } => (crate::synth::VoiceKind::Synth, None),
                 ChannelSrc::Plugin { .. } => (crate::synth::VoiceKind::Plugin, None),
@@ -2086,6 +2125,11 @@ pub(super) fn resolve_target_with(p: &Project, t: &AutoTarget, factory: &dyn Plu
             p.channels.iter().find(|c| c.id == *chan_id && matches!(c.src, ChannelSrc::Piano { .. }))?;
             let idx = crate::piano::params::index_of(param).filter(|i| crate::piano::params::KNOBS[*i].live)?;
             TargetRt::Piano { chan: *chan_id, idx }
+        }
+        AutoTarget::Choir { chan_id, param } => {
+            p.channels.iter().find(|c| c.id == *chan_id && matches!(c.src, ChannelSrc::Choir { .. }))?;
+            let idx = crate::choir::params::index_of(param).filter(|i| crate::choir::params::KNOBS[*i].live)?;
+            TargetRt::Choir { chan: *chan_id, idx }
         }
         AutoTarget::Resonator { chan_id, param } => {
             let i = p.channels.iter().position(|c| c.id == *chan_id && matches!(c.src, ChannelSrc::Resonator { .. }))?;

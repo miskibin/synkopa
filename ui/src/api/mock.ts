@@ -18,6 +18,7 @@ import { loopPos, loopSpan, type BeatRange } from '../lib/patLoop';
 import { endNote, heldNotes, patTakeNotes, type PlayedNote } from '../lib/patTake';
 import { transitionNames, variationNames, type TransitionArgs, type VariationArgs, type VariationReply } from './backend';
 import type { Backend, EventMap, OsDropEvent, PluginChan, PluginStrip } from './backend';
+import { MockChoirs } from './mockChoirs';
 import { MockPianos } from './mockPianos';
 import { encodeFrame, SCOPE_LEN, SPEC_BANDS, type EncFx } from './telemetry';
 import { BUILTIN, demoProject, emptyProject, mockCatalog, sketchProject } from './mockData';
@@ -511,6 +512,7 @@ export class MockBackend implements Backend {
   private keysDown: PlayedNote[] = [];
   private flash = new Map<Id, number>();
   private pianos = new MockPianos();
+  private choirs = new MockChoirs();
   private srcMeta = new Map<Id, MockSource>();
   private takeN = 0;
   private kits = [
@@ -1019,7 +1021,9 @@ export class MockBackend implements Backend {
       const off = r.sent - p0; r.sent = r.peaks.length / 2;
       rec = { track: r.track, clipStart: pass ? r.lap![0] : r.clipStart, seconds: (r.peaks.length / 2 - p0) / 100, peakOffset: off, peaks: r.peaks.slice((off + p0) * 2) };
     }
-    this.pianos.step(this.p, playing ? beat : null, this.patPlay && patBeat >= 0 ? { id: this.patPlay.id, beat: patBeat } : null, this.keysDown);
+    for (const shown of [this.pianos, this.choirs]) {
+      shown.step(this.p, playing ? beat : null, this.patPlay && patBeat >= 0 ? { id: this.patPlay.id, beat: patBeat } : null, this.keysDown);
+    }
     let previewPos = -1;
     if (this.preview) {
       const el = (performance.now() - this.preview.t0) / 1000;
@@ -1031,7 +1035,7 @@ export class MockBackend implements Backend {
     if (playing && this.assist) this.assistHeard += 1 / 60;
     this.teleCb(encodeFrame({ seq, beat, playing, recording: !!this.rec && this.rawBeat() >= (this.rec?.clipStart ?? 0), previewing: !!this.preview,
       inLevel, previewPos, cpu: playing ? 0.12 + 0.03 * Math.random() : 0.02, ins, fx, rec, patBeat, underruns: this.underrunTotal,
-      collisions: this.fakeCollisions(), patCount: this.patPlay ? this.patCount() : 0, patRec: this.patRecFrame(), pianos: this.pianos.frame(),
+      collisions: this.fakeCollisions(), patCount: this.patPlay ? this.patCount() : 0, patRec: this.patRecFrame(), pianos: this.pianos.frame(), choirs: this.choirs.frame(),
       chordAuditionId: this.chordAuditionId, chordAuditionPos: this.chordAudition ? previewPos : -1 }));
   }
   /** The pattern recording's notes for this frame (engine `pat_rec_frame`): finished ones once, held ones growing. */
@@ -3741,7 +3745,7 @@ export class MockBackend implements Backend {
     // over a pattern loop it goes where the loop goes (rt.rs `Cmd::Audition`)
     const ins = this.patPlay ? c.insert ?? 0 : c.insert ?? (a.pattern != null ? this.patHome(a.pattern) : null) ?? (heard ? this.patHome(heard.id) : null) ?? 0;
     this.flash.set(ins, performance.now());
-    if (c.kind === 'piano') this.pianos.strike(c.id, a.key ?? c.root, a.vel ?? 0.8, this.keysDown.some(n => n.ch === a.ch && n.key === a.key) ? Infinity : 0.35);
+    if (c.kind === 'piano' || c.kind === 'choir') (c.kind === 'piano' ? this.pianos : this.choirs).strike(c.id, a.key ?? c.root, a.vel ?? 0.8, this.keysDown.some(n => n.ch === a.ch && n.key === a.key) ? Infinity : 0.35);
   }
   async typingNote(a: { ch: Id; key: number; vel?: number; on: boolean }) {
     // like the engine: while a pattern recording runs, the computer keyboard plays into it

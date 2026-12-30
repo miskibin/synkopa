@@ -1,0 +1,53 @@
+/* Synkopa Choir: the piano's dark room (`.gp-panel`, styles.css) in evening light, a colour per part. */
+.chanwin:has(.ch-panel), .ch-panel { --gp-black: #100f16; --gp-brass: #f0a58e; --gp-ink: #f1eaec; --gp-dim: #a59eab; }
+.ch-panel { --ch-line: rgba(241, 234, 236, .09); --ch-part0: #ffc98a; --ch-part1: #f0978a; --ch-part2: #7fb4f2; --ch-part3: #9b8cf0; }
+.ch-top { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 250px) minmax(0, 1fr); gap: 18px; padding: 10px 20px 6px; }
+.ch-top > section { position: relative; display: flex; flex-direction: column; min-width: 0; height: 292px; }
+.ch-mouth .gp-over { top: 0; left: -8px; }
+.ch-tract { overflow: visible; flex: 1; min-height: 0; margin-top: 30px; }
+.ch-tract .flesh { fill: #231f2b; stroke: #847a90; stroke-width: 1.25; stroke-linejoin: round; }
+.ch-tract .faint { fill: none; stroke: #5b5366; }
+.ch-tract .nose { fill: #14121a; stroke: #5b5366; }
+.ch-tract .lip { fill: #7c4650; stroke: #d99a96; }
+.ch-tract .tongue { fill: #8f4a55; stroke: #f0a58e; }
+.ch-tract .rings { fill: none; stroke: #5b5366; stroke-linecap: round; }
+.ch-tract .folds, .ch-tract .air, .ch-tract .out { fill: none; stroke: #ffd9b8; stroke-linecap: round; }
+.ch-tract .air { stroke-width: 2.5; stroke-dasharray: 2 11; opacity: .14; }
+.ch-tract .out { stroke-width: 2; opacity: 0; }
+.ch-plane { flex: 1; min-height: 0; padding: 16px 18px 20px; }
+.ch-pad { position: relative; height: 100%; cursor: crosshair; touch-action: none; border-radius: 4px; }
+.ch-pad:focus-visible { outline: 1px solid var(--gp-brass); outline-offset: 16px; }
+.ch-pad svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: none; }
+.ch-pad path { stroke: var(--ch-line); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.ch-pad path:first-child { fill: rgba(240, 165, 142, .05); stroke: rgba(241, 234, 236, .2); }
+.ch-vowel, .ch-at, .ch-live { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none; }
+.ch-vowel { display: grid; place-items: center; width: 24px; height: 24px; font: 500 13px var(--sans); color: var(--gp-dim); background: var(--gp-black); }
+.ch-vowel.main { width: 30px; height: 30px; font-size: 18px; color: var(--gp-ink); }
+.ch-vowel.on { color: var(--gp-black); background: transparent; }
+.ch-at { width: 32px; height: 32px; background: var(--gp-brass); box-shadow: 0 0 0 9px rgba(240, 165, 142, .16); z-index: 0; }
+.ch-pad > .ch-vowel { z-index: 1; }
+.ch-pad > .ch-vowel.on { z-index: 3; }
+.ch-pad:has(.on) .ch-at { z-index: 1; }
+.ch-live { width: 9px; height: 9px; z-index: 2; opacity: 0; background: var(--part); box-shadow: 0 0 0 2px var(--gp-black); }
+.ch-seg { display: flex; gap: 2px; justify-content: space-between; }
+.ch-seg button, .ch-line, .ch-step button { border: 0; border-radius: 4px; background: transparent; color: var(--gp-dim); font: 500 12px/24px var(--sans); cursor: pointer; white-space: nowrap; }
+.ch-seg button { flex: 1 1 auto; padding: 0 7px; }
+.ch-seg button:hover, .ch-line:hover, .ch-step button:hover:not(:disabled) { color: var(--gp-ink); background: rgba(241, 234, 236, .07); }
+.ch-seg button[aria-checked=true], .ch-line[aria-checked=true] { color: var(--gp-black); background: var(--gp-brass); }
+.ch-panel :is(.ch-seg button, .ch-line, .ch-step):focus-visible { outline: 1px solid var(--gp-brass); outline-offset: 1px; }
+.ch-stage { flex: 1; min-height: 0; width: 100%; margin: 4px 0; cursor: ew-resize; touch-action: none; }
+.ch-cast { display: flex; align-items: center; gap: 18px; min-height: 26px; }
+.ch-step { display: flex; align-items: center; border-radius: 4px; font: 500 12px/24px var(--sans); color: var(--gp-dim); }
+.ch-step b { min-width: 20px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--gp-ink); }
+.ch-step span { margin-left: 6px; }
+.ch-step button { width: 22px; padding: 0; font-size: 15px; }
+.ch-step button:disabled { opacity: .35; cursor: default; }
+.ch-line { margin-left: auto; padding: 0 10px; }
+@media (max-width: 760px) {
+  .ch-top { grid-template-columns: 1fr 1fr; }
+  .ch-room { grid-column: span 2; }
+  .ch-panel .gp-knobs { flex-wrap: wrap; }
+  .ch-panel .gp-group { flex: 1 1 auto; }
+  .ch-panel .gp-row .knob { flex: 0 0 62px; }
+  .ch-panel .gp-row { justify-content: space-around; }
+}
