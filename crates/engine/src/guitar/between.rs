@@ -52,7 +52,6 @@ fn gaps() -> &'static [Gap] {
         let mut b: &[u8] = include_bytes!("hands.bin");
         while let [ms0, ms1, high, low, notes, nh, nl, len, rest @ ..] = b {
             let n = *len as usize;
-            let amp = |v: u8| if v == 0 { 0.0 } else { 10f32.powf((v as f32 * 0.5 - 130.0) / 20.0) };
             let col = |c: &[u8]| std::array::from_fn(|q| f32x4::from_array(std::array::from_fn(|j| amp(c[q * 4 + j]))));
             out.push(Gap {
                 secs: u16::from_le_bytes([*ms0, *ms1]) as f32 * 1e-3,
@@ -65,6 +64,54 @@ fn gaps() -> &'static [Gap] {
         }
         out
     })
+}
+
+/// The nail or fingertip on the string as it is plucked: it rubs for some milliseconds before the
+/// string goes, and that rub is half of what makes a pluck sound like a finger.
+struct Stroke {
+    high: f32,
+    low: f32,
+    notes: f32,
+    bands: Vec<[f32x4; Q]>,
+}
+
+/// The first band a stroke has anything in, seconds between its columns, and where the string goes.
+const NAIL: usize = 10;
+const TICK: f32 = 0.002;
+const RUB: f32 = 0.012;
+
+fn strokes() -> &'static [Stroke] {
+    static STROKES: OnceLock<Vec<Stroke>> = OnceLock::new();
+    STROKES.get_or_init(|| {
+        let mut out = Vec::new();
+        let mut b: &[u8] = include_bytes!("nails.bin");
+        const W: usize = BANDS - NAIL;
+        while let [high, low, notes, len, rest @ ..] = b {
+            let n = *len as usize;
+            let col = |c: &[u8]| {
+                std::array::from_fn(|q| {
+                    f32x4::from_array(std::array::from_fn(|j| if q * 4 + j < NAIL { 0.0 } else { amp(c[q * 4 + j - NAIL]) }))
+                })
+            };
+            out.push(Stroke {
+                high: *high as f32,
+                low: *low as f32,
+                notes: *notes as f32,
+                bands: rest[..n * W].chunks_exact(W).map(col).collect(),
+            });
+            b = &rest[n * W..];
+        }
+        out
+    })
+}
+
+/// Half decibels in the tables, 0 for nothing.
+fn amp(v: u8) -> f32 {
+    if v == 0 {
+        0.0
+    } else {
+        10f32.powf((v as f32 * 0.5 - 130.0) / 20.0)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -84,6 +131,9 @@ pub struct Between {
     play: Option<Play>,
     done: bool,
     used: [usize; 3],
+    /// The stroke under way: which, the moment the string goes, how strong.
+    nail: Option<(usize, u64, f32)>,
+    before: [usize; 4],
     f: [f32x4; Q],
     k: [f32x4; Q],
     unit: [f32x4; Q],
@@ -96,7 +146,7 @@ pub struct Between {
 
 impl Between {
     pub fn new(sr: f32) -> Self {
-        let _ = gaps();
+        let _ = (gaps(), strokes());
         let hz = |i: usize| LOW * (HIGH / LOW).powf((i as f32 + 0.5) / BANDS as f32);
         let lane = |f: &dyn Fn(usize) -> f32| std::array::from_fn(|q| f32x4::from_array(std::array::from_fn(|j| f(q * 4 + j))));
         // a little wider than the bands are apart: two in a row are narrower than one
@@ -110,6 +160,8 @@ impl Between {
             play: None,
             done: true,
             used: [usize::MAX; 3],
+            nail: None,
+            before: [usize::MAX; 4],
             f: lane(&|i| (PI * hz(i).min(0.42 * sr) / sr).tan()),
             k: lane(&|_| 1.0 / sharp),
             // noise from -1 to 1 comes out of the pair at this level: brought to one
@@ -121,7 +173,7 @@ impl Between {
     }
 
     pub fn reset(&mut self) {
-        (self.last, self.next, self.play, self.done) = (None, None, None, true);
+        (self.last, self.next, self.play, self.done, self.nail) = (None, None, None, true, None);
         self.s = [[[f32x4::ZERO; 2]; Q]; 4];
         self.now = [f32x4::ZERO; Q];
     }
@@ -137,12 +189,37 @@ impl Between {
             }
             _ => {
                 self.last = Some((a, loud));
+                let g = (loud / 0.67).powf(0.8);
+                match &mut self.nail {
+                    // it was seen coming, and has been rubbing the string already
+                    Some((_, at, gain)) if a.at.abs_diff(*at) < (0.01 * self.sr) as u64 => (*at, *gain) = (a.at, g),
+                    _ => self.stroke(a, g),
+                }
                 (self.play, self.done) = (None, false);
             }
         }
         if self.next.is_some_and(|n| n.at <= a.at) {
             self.next = None;
         }
+    }
+
+    fn stroke(&mut self, a: Attack, gain: f32) {
+        let mut rng = self.rng;
+        let miss = |(i, s): (usize, &Stroke)| {
+            let far = 0.05 * ((s.high - a.high as f32).abs() + (s.low - a.low as f32).abs()) + 0.5 * (s.notes - a.notes as f32).abs();
+            far + 1.2 * rng.next().abs() + if self.before.contains(&i) { 2.0 } else { 0.0 }
+        };
+        let mut best = (f32::MAX, 0);
+        let mut miss = miss;
+        for (i, s) in strokes().iter().enumerate() {
+            let m = miss((i, s));
+            if m < best.0 {
+                best = (m, i);
+            }
+        }
+        self.rng = rng;
+        self.before = [best.1, self.before[0], self.before[1], self.before[2]];
+        self.nail = Some((best.1, a.at, gain));
     }
 
     /// The next attack, as soon as the sequencer knows it.
@@ -191,6 +268,14 @@ impl Between {
     pub fn run(&mut self, now: u64, m: usize, level: f32, l: &mut [f32; CHUNK], r: &mut [f32; CHUNK]) {
         let mut rng = self.rng;
         self.plan(now, &mut rng);
+        self.rng = rng;
+        if let Some(n) = self.next.filter(|n| now + (RUB * self.sr) as u64 >= n.at) {
+            if !self.nail.is_some_and(|x| x.1 == n.at) {
+                let g = self.last.map_or(0.8, |l| (l.1 / 0.67).powf(0.8));
+                self.stroke(n, 0.8 * g);
+            }
+        }
+        rng = self.rng;
         let quiet = self.now.iter().all(|x| x.reduce_add() < 1e-7);
         let mut goal = [f32x4::ZERO; Q];
         if let Some(p) = self.play {
@@ -207,9 +292,23 @@ impl Between {
                 let e = edge(p.from, t).min(edge(t, p.to)) * p.gain * level;
                 goal = std::array::from_fn(|q| (g[i][q] * (1.0 - u) + g[j][q] * u) * e);
             }
-        } else if quiet {
+        } else if quiet && self.nail.is_none() {
             self.rng = rng;
             return;
+        }
+        if let Some((i, at, gain)) = self.nail {
+            let b = &strokes()[i].bands;
+            let x = ((now + m as u64) as f64 - at as f64) as f32 / self.sr;
+            let x = (x + RUB) / TICK;
+            if x >= b.len() as f32 - 1.0 {
+                self.nail = None;
+            } else if x >= 0.0 && level > 0.0 {
+                let (i, u, g) = (x as usize, x.fract(), gain * level * 1.2);
+                for (q, o) in goal.iter_mut().enumerate() {
+                    let v = (b[i][q] * (1.0 - u) + b[i + 1][q] * u) * g;
+                    *o = (*o * *o + v * v).sqrt();
+                }
+            }
         }
         let inv = 1.0 / m as f32;
         let (from, step): ([f32x4; Q], [f32x4; Q]) = (self.now, std::array::from_fn(|q| (goal[q] - self.now[q]) * inv));
@@ -217,7 +316,7 @@ impl Between {
         for i in 0..m {
             let c = rng.next();
             // two microphones hear mostly the same thing
-            let x = [0.837 * c + 0.548 * rng.next(), 0.837 * c + 0.548 * rng.next()];
+            let x = [0.97 * c + 0.243 * rng.next(), 0.97 * c + 0.243 * rng.next()];
             let mut y = [f32x4::ZERO; 2];
             for q in 0..Q {
                 let (f, k) = (self.f[q], self.k[q]);
@@ -246,4 +345,3 @@ impl Between {
         }
     }
 }
-

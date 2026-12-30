@@ -116,7 +116,11 @@ pub struct Str {
 }
 
 fn sinc(x: f32) -> f32 {
-    if x.abs() < 1e-4 { 1.0 } else { (PI * x).sin() / (PI * x) }
+    if x.abs() < 1e-4 {
+        1.0
+    } else {
+        (PI * x).sin() / (PI * x)
+    }
 }
 
 impl Str {
@@ -190,7 +194,8 @@ impl Str {
             let uneven = ((n * 12.9898 + self.make.key as f32 * 78.233 + (semi + 0.5).floor() * 3.17).sin() * 43758.547).fract();
             // the player tunes the note, so the wood pulls only what lies above it
             let (pull, uneven) = if n < 1.5 { (0.0, uneven - 0.5) } else { (pull, uneven) };
-            let hz = if along { hz + 0.35 * uneven * (1.0 + 0.5 * k).min(6.0) } else { hz + (pull * self.make.grip / TAU).clamp(-1.2, 1.2) };
+            let hz =
+                if along { hz + 0.35 * uneven * (1.0 + 0.5 * k).min(6.0) } else { hz + (pull * self.make.grip / TAU).clamp(-1.2, 1.2) };
             let k = hz * 1e-3;
             let own = (l0 + l1 * k + l2 * k * k) * stop;
             let body = eat * self.make.grip * if along { 0.05 } else { 1.0 };
@@ -308,10 +313,11 @@ impl Str {
     /// new contact gives the string a small kick.
     pub fn cross(&mut self, kick: f32) {
         let mut sum = 0.0;
+        let top = 3500.0;
         self.each(|i, hz, re, im| {
             let k = 1.0 / (1.0 + (hz / 5200.0).powi(2) * 0.5);
             (*re, *im) = (*re * k, *im * k);
-            let x = hz / 1500.0;
+            let x = hz / top;
             let a = kick * if i & 1 == 0 { 1.0 } else { -1.0 } / (1.0 + x * x);
             *re += a;
             sum += a;

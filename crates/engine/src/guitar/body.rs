@@ -33,12 +33,17 @@ pub struct Body {
 
 impl Body {
     pub fn new(sr: f32) -> Self {
-        let mut b = Self { re: [f32x4::ZERO; Q], im: [f32x4::ZERO; Q], cr: [f32x4::ZERO; Q], ci: [f32x4::ZERO; Q], c: [[f32x4::ZERO; Q]; 4] };
+        let mut b =
+            Self { re: [f32x4::ZERO; Q], im: [f32x4::ZERO; Q], cr: [f32x4::ZERO; Q], ci: [f32x4::ZERO; Q], c: [[f32x4::ZERO; Q]; 4] };
         for q in 0..Q {
             let lane = |f: &dyn Fn(usize) -> f32| f32x4::from_array(std::array::from_fn(|j| f(q * 4 + j)));
             let pole = |i: usize| {
                 let (hz, qf) = (at(i, 0), at(i, 1));
-                if hz <= 0.0 || hz > sr * 0.45 { (0.0, 0.0, false) } else { ((-PI * hz / qf / sr).exp(), TAU * hz / sr, true) }
+                if hz <= 0.0 || hz > sr * 0.45 {
+                    (0.0, 0.0, false)
+                } else {
+                    ((-PI * hz / qf / sr).exp(), TAU * hz / sr, true)
+                }
             };
             b.cr[q] = lane(&|i| pole(i).0 * pole(i).1.cos());
             b.ci[q] = lane(&|i| pole(i).0 * pole(i).1.sin());
