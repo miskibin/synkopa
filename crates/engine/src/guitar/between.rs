@@ -180,7 +180,9 @@ impl Between {
         let to = next.map_or(now + len, |n| n.at.saturating_sub((BEFORE * self.sr) as u64));
         let from = now.max(to.saturating_sub(len + (0.1 * self.sr) as u64));
         if to > from + (0.012 * self.sr) as u64 {
-            let gain = LEVEL * (loud / 0.67).powf(0.8) * if next.is_some() { 1.0 } else { 0.6 };
+            let gain = LEVEL * (loud / 0.67).powf(0.8) * if next.is_some() { 1.0 } else { 0.6 }
+                // over a silence the same sounds would stand alone and be heard as noise
+                * (2.0 - secs / 0.8).clamp(0.0, 1.0);
             self.play = Some(Play { gap, from, to, gain });
         }
     }
