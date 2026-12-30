@@ -173,11 +173,25 @@ fn rms(x: &[Frame]) -> f32 {
 }
 
 /// How loud the music is while it plays: the 80th percentile of 100 ms blocks, so that the rests
-/// of a sparse part do not make a fill timid.
+/// of a sparse part do not make a fill timid. A part that mostly rests is judged by its loudest
+/// block instead, so a single hit does not count as silence.
 fn loudness(x: &[Frame], sr: f32) -> f32 {
     let mut blocks: Vec<f32> = x.chunks((sr * 0.1) as usize).map(rms).collect();
     blocks.sort_by(f32::total_cmp);
-    blocks.get(blocks.len() * 4 / 5).copied().unwrap_or(0.)
+    let loudest = blocks.last().copied().unwrap_or(0.);
+    let usual = blocks.get(blocks.len() * 4 / 5).copied().unwrap_or(0.);
+    if usual < loudest * 0.05 {
+        loudest
+    } else {
+        usual
+    }
+}
+
+/// How loud the ending in `from..end` and the phrase before it are.
+pub(super) fn heard(data: &[f32], from: usize, end: usize, rate: u32) -> f32 {
+    let all = data.as_chunks::<2>().0;
+    let end = end.min(all.len());
+    loudness(&all[from.saturating_sub(end.saturating_sub(from)).min(end)..end], rate as f32)
 }
 
 /// Cubic read at a fractional frame; silent outside the audio.
@@ -268,7 +282,11 @@ impl Transition {
         let end = end.min(all.len());
         let n = end.saturating_sub(from);
         // Judge the level on the phrase before the ending too: a last held note may already be fading.
-        let level = loudness(&all[from.saturating_sub(n)..end], sr);
+        let mut level = heard(data, from, end, rate);
+        // Little or nothing is left without the drums: play as loud as they did.
+        if level < around.level * 0.3 {
+            level = around.level;
+        }
         if n < 128 || !level.is_finite() || level < 1e-6 {
             return Err(EngineError::Msg("Choose an ending with audible material".into()));
         }
@@ -320,6 +338,8 @@ pub(super) struct Around<'a> {
     pub next: Option<&'a [f32]>,
     /// The selection's own kick plays on under a fill.
     pub kick: bool,
+    /// How loud the selection is with its drums, which may already rest in the audio.
+    pub level: f32,
 }
 
 /// One ending being written.
@@ -706,6 +726,18 @@ mod tests {
     }
 
     #[test]
+    fn one_short_hit_is_not_silence() {
+        let map = tempo::TempoMap::compile(&[], 120.);
+        for kind in [TransitionKind::EchoOut, TransitionKind::DrumFill, TransitionKind::Gate] {
+            let mut audio = vec![0.; 2 * 48000];
+            audio[..2 * 4000].fill(0.25);
+            job(kind, 2.).process(&mut audio, 0, 48000, 48000, &map, 0., Around::default()).unwrap();
+            let mut silence = vec![0.; 2 * 48000];
+            assert!(job(kind, 2.).process(&mut silence, 0, 48000, 48000, &map, 0., Around::default()).is_err());
+        }
+    }
+
+    #[test]
     fn stutter_follows_tempo_changes_within_the_window() {
         let map = tempo::TempoMap::compile(&[TempoPoint { beat: 5., bpm: 60., ramp: false }], 120.);
         let mut audio = vec![0.25; 2 * 72000];
@@ -740,7 +772,7 @@ mod tests {
                 let from = end - (sr as f64 * 0.6 * beats) as usize;
                 let mut x = dry.clone();
                 job(kind, beats)
-                    .process(&mut x, from, end, sr, &map, 8. - beats, Around { next: Some(&dry[..96000]), kick: false })
+                    .process(&mut x, from, end, sr, &map, 8. - beats, Around { next: Some(&dry[..96000]), ..Around::default() })
                     .unwrap();
                 assert_eq!(x[..from * 2], dry[..from * 2], "{kind:?}");
                 assert!(x.iter().all(|v| v.is_finite() && v.abs() <= 1.), "{kind:?}");

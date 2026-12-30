@@ -1486,6 +1486,7 @@ impl Engine {
         if let Some(t) = transition.filter(|t| t.mode != TransitionMode::Original) {
             let start = (to - t.beats).max(from);
             let frame = |beat: f64| ((tempo.seconds_at(beat) - tempo.seconds_at(from)) * f64::from(sample_rate)).round() as usize;
+            let level = super::transition::heard(&data, frame(start), frame(to), sample_rate);
             if t.kind == TransitionKind::SnareRoll || (t.kind.rests_drums() && has_drums(&self.project(), &ids)) {
                 // Hand over to the pass without the beat in 10 ms, so held notes sing on through the fill.
                 let fill = render(&|p| scope(p, true), from, to, RenderTail::Decay { max })?;
@@ -1520,7 +1521,7 @@ impl Engine {
             } else {
                 None
             };
-            let around = super::transition::Around { next: next.as_deref(), kick: kick_plays(&self.project(), &ids, start, to) };
+            let around = super::transition::Around { next: next.as_deref(), kick: kick_plays(&self.project(), &ids, start, to), level };
             t.process(&mut data, frame(start), frame(to), sample_rate, &tempo, start, around)?;
         }
         // the render's own tempo turns its length into beats: the span plus the tail, laid

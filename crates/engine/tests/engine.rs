@@ -1326,6 +1326,40 @@ fn smart_transition_previews_and_only_changes_the_ending() {
 }
 
 #[test]
+fn smart_transition_fills_a_pattern_of_hats_alone() {
+    use wave_engine::engine::{FillStyle, Transition, TransitionKind, TransitionMode, TransitionResult};
+    let mut p = Project::sketch();
+    p.clips.clear();
+    let hat = p.factory_channel("hat-studio-closed.flac").unwrap();
+    let (pattern, clip) = (p.alloc_id(), p.alloc_id());
+    let notes: Vec<_> = (0..4).map(|i| wave_engine::model::Note::trigger(hat, i as f32 * 2., None)).collect();
+    p.patterns.push(
+        serde_json::from_value(serde_json::json!({"id": pattern, "name": "Hats", "color": "#55cbb2", "bar": 4., "len": 2., "minLen": 2., "notes": notes, "swing": 0.}))
+            .unwrap(),
+    );
+    p.clips.push(
+        serde_json::from_value(
+            serde_json::json!({"id": clip, "track": 0, "start": 0., "len": 2., "offset": 0., "kind": "pat", "ref": pattern, "muted": false,
+            "gain": 0., "fadeIn": 0., "fadeOut": 0., "stretch": 1.}),
+        )
+        .unwrap(),
+    );
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    let hats = rms(&e.render(0., 2., 0., 48000).unwrap());
+    let t = Transition {
+        roll_channel: None,
+        kind: TransitionKind::DrumFill,
+        style: FillStyle::Toms,
+        beats: 2.,
+        amount: 0.85,
+        mode: TransitionMode::Apply,
+        revision: e.revision(),
+    };
+    let TransitionResult::Applied(_) = e.smart_transition(&[clip], &t, &AtomicBool::new(false)).unwrap() else { panic!() };
+    assert!(rms(&e.render(0., 2., 0., 48000).unwrap()) > hats, "the fill takes over from the hats");
+}
+
+#[test]
 fn smart_transition_preview_includes_a_bar_of_the_next_clip() {
     use wave_engine::engine::{Transition, TransitionKind, TransitionMode, TransitionResult};
     let (e, c) = one_bar_through(FxKind::Eq, &[]);
