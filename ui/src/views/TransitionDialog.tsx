@@ -1,6 +1,6 @@
 import './TransitionDialog.css';
 import { For, Show, untrack } from 'solid-js';
-import { be, transitionNames, type TransitionKind } from '../api/backend';
+import { be, fillNames, transitionNames, type FillStyle } from '../api/backend';
 import type { Clip } from '../api/types';
 import { t } from '../lib/i18n';
 import { createSignal } from '../lib/reactive';
@@ -9,25 +9,29 @@ import { createAudition } from './SmartAudition';
 import { projectRevision } from '../state/edit';
 import { S, srcOf } from '../state/store';
 import { channelSoloActive } from '../lib/audibility';
+import { ChannelIcon } from '../ui/ChannelIcon';
+import { Glyph } from '../ui/Glyph';
+import { Knob } from '../ui/Knob';
 import { modal } from '../ui/modal';
+import { ENDINGS, FILL_GLYPH, type Ending } from '../ui/transitionArt';
+import { TransitionStage } from './TransitionStage';
 
-const art: Record<Exclude<TransitionKind, 'snareRoll'>, string> = {
-  tapeStop: 'M3 5 C42 5 54 6 62 14 S70 27 81 27',
-  stutter: 'M3 25V6H12V25 M17 25V6H26V25 M31 25V6H40V25 M45 25V7H49V25 M54 25V9H58V25 M63 25V12H67V25 M72 25V16H76V25',
-  reverseReverb: 'M4 16h1 M10 15v2 M16 14v4 M22 15v2 M28 13v6 M34 12v8 M40 13v6 M46 10v12 M52 8v16 M58 10v12 M64 5v22 M70 2v28 M76 8v16',
-  filterSweep: 'M3 26H16C48 26 37 6 68 6H81 M64 11L69 6L64 1',
-  drumFill: 'M4 26V9 M10 26V21 M22 26V14 M28 26V20 M40 26V8 M52 26V14 M64 26V9 M76 26V3',
+/** Length an ending sounds natural at, until the user picks one. */
+const natural: Record<Ending, number> = {
+  tapeStop: 2, spinback: 2, stutter: 2, gate: 2, echoOut: 4, washOut: 4, reverseReverb: 4, filterSweep: 4,
+  riser: 4, cymbalSwell: 4, dropOut: 4, drumFill: 2,
 };
+const fills = ['snareRoll', ...Object.keys(fillNames)] as ('snareRoll' | FillStyle)[];
 
 export function TransitionDialog(props: { clips: Clip[]; close: () => void }) {
   // The host validates this snapshot again before printing the selection.
-  const { clipIds, title, start, end, revision, invalid, samples, suggested } = untrack(() => {
+  const { clipIds, title, start, end, revision, invalid, samples, suggested, clock } = untrack(() => {
     const clips = props.clips;
     const clipIds = clips.map(c => c.id);
     const title = clips.map(c => srcOf(c)?.name).join(' + ');
     const start = Math.min(...clips.map(c => c.start));
     const end = Math.max(...clips.map(c => c.start + c.len));
-    const { secondsAt } = tempoClock(S.project.tempoPoints, S.project.bpm);
+    const clock = tempoClock(S.project.tempoPoints, S.project.bpm), { secondsAt } = clock;
     const revision = projectRevision();
     const invalid = end - start < 1 - 1e-6 || secondsAt(end) - secondsAt(start) > 120 || clips.some(c => c.muted);
     const p = S.project, channels = p.channels ?? [];
@@ -44,58 +48,81 @@ export function TransitionDialog(props: { clips: Clip[]; close: () => void }) {
         score: rank && (used.has(ch.id) ? rank + 2 : rank) }];
     }).sort((a,b) => b.score - a.score);
     const suggested = samples.find(s => s.score)?.id;
-    return { clipIds, title, start, end, revision, invalid, samples, suggested };
+    return { clipIds, title, start, end, revision, invalid, samples, suggested, clock };
   });
   const lengths = [1, 2, 4, 8];
   const fits = (n: number) => end - start >= n - 1e-6;
-  const [kind, setKind] = createSignal<TransitionKind>('tapeStop');
-  const [beats, setBeats] = createSignal(fits(2) ? 2 : 1);
+  const [kind, setKind] = createSignal<Ending>('tapeStop');
+  const [picked, setPicked] = createSignal<number | null>(null);
+  const beats = () => picked() ?? Math.max(1, ...lengths.filter(n => n <= natural[kind()] && fits(n)));
   const [amount, setAmount] = createSignal(85);
-  const [fill, setFill] = createSignal<TransitionKind>(suggested ? 'snareRoll' : 'drumFill');
+  const [fill, setFill] = createSignal<'snareRoll' | FillStyle>('toms');
   const [rollChannel, setRollChannel] = createSignal(suggested);
+  const channel = () => S.project.channels?.find(c => c.id === rollChannel());
   const roll = () => kind() === 'drumFill' && fill() === 'snareRoll';
-  const { busy, error, silence, close, Actions } = createAudition(props.close, () => !invalid && (!roll() || rollChannel() != null), mode =>
-    be().smartTransition({ clipIds, revision, rollChannel: roll() ? rollChannel() : undefined, kind: kind() === 'drumFill' ? fill() : kind(), beats: beats(), amount: amount() / 100, mode }));
+  const style = () => { const f = fill(); return kind() === 'drumFill' && f !== 'snareRoll' ? f : undefined; };
+  const { busy, playing, position, error, silence, close, Actions } = createAudition(props.close, () => !invalid && (!roll() || rollChannel() != null), mode =>
+    be().smartTransition({ clipIds, revision, rollChannel: roll() ? rollChannel() : undefined, style: style(), kind: roll() ? 'snareRoll' : kind(), beats: beats(), amount: amount() / 100, mode }));
+  // The audition starts up to two beats before the window (the engine's lead-in).
+  const playhead = () => {
+    const s = position();
+    return s == null ? null : clock.beatAt(clock.secondsAt(Math.max(start, end - beats() - 2)) + s);
+  };
+  const setLevel = (v: number) => { silence(); setAmount(Math.max(1, Math.round(v * 100))); };
+  const nudge = (e: KeyboardEvent) => {
+    const step = { ArrowUp: 0.01, ArrowRight: 0.01, ArrowDown: -0.01, ArrowLeft: -0.01, PageUp: 0.1, PageDown: -0.1 }[e.key];
+    if (step == null || busy()) return;
+    e.preventDefault();
+    setLevel(Math.min(1, amount() / 100 + step));
+  };
   return <div class="overlay" onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div class="dialog transition-dlg" role="dialog" aria-modal="true" aria-label="Smart Transitions"
+    <div class="dialog transition-dlg endings-dlg" role="dialog" aria-modal="true" aria-label="Smart Transitions" style={{ '--tr-c': ENDINGS[kind()].color }}
       ref={el => { modal(el, { close }, document.activeElement as HTMLElement); }}>
       <div class="hd"><strong>Smart Transitions</strong><span title={title}>{title}</span>
         <button aria-label={t('b.cw.close')} onClick={close}>×</button></div>
-      <div class="tr-options">
-        <For each={Object.keys(art) as (keyof typeof art)[]}>{k =>
+      <TransitionStage clips={untrack(() => props.clips)} end={end} kind={kind()} beats={beats()} lengths={lengths.filter(fits)}
+        busy={busy()} playhead={() => (playing() ? playhead() : null)} onBeats={n => { silence(); setPicked(n); }} />
+      <div class="tr-grid">
+        <For each={Object.keys(ENDINGS) as Ending[]}>{k =>
           <button aria-pressed={kind() === k ? 'true' : 'false'} disabled={busy()} onClick={() => { silence(); setKind(k); }}>
-            <svg viewBox="0 0 84 32" aria-hidden="true"><path d={art[k]} /></svg>{transitionNames[k]}
+            <span class="fxart" innerHTML={ENDINGS[k].svg} />{transitionNames[k]}
           </button>}
         </For>
       </div>
-      <Show when={kind() === 'drumFill'}>
-        <div class="tr-kit">
-          <div class="tr-fill seg"><For each={['snareRoll', 'drumFill'] as const}>{k =>
-            <button class={fill() === k ? 'on' : ''} disabled={busy() || (k === 'snareRoll' && !samples.length)}
-              aria-pressed={fill() === k ? 'true' : 'false'}
-              onClick={() => { silence(); setFill(k); }}>{k === 'drumFill' ? 'Factory Toms' : transitionNames[k]}</button>}
-          </For></div>
-          <Show when={roll()}>
-            <select aria-label={t('b.var.to')} value={rollChannel() ?? ''} disabled={busy()}
-              onChange={e => { silence(); setRollChannel(Number(e.currentTarget.value)); }}>
-              <option value="" disabled>{t('b.var.to')}…</option>
-              <For each={samples}>{s => <option value={s.id}>{s.label}</option>}</For>
-            </select>
+      <div class="tr-panel">
+        <div class="tr-about">
+          <p>{t(`b.tr.${kind()}`)}</p>
+          <Show when={kind() === 'drumFill'}>
+            <div class="tr-players">
+              <For each={fills}>{k =>
+              <button disabled={busy() || (k === 'snareRoll' && !samples.length)} aria-pressed={fill() === k ? 'true' : 'false'}
+                onClick={() => { silence(); setFill(k); }}><Glyph g={FILL_GLYPH[k]} size={13} />{k === 'snareRoll' ? transitionNames[k] : fillNames[k]}</button>}
+              </For>
+              <Show when={roll()}><div class="tr-channel" style={{ '--ch-c': channel()?.color }}>
+                <Show when={channel()}>{c => <ChannelIcon c={c()} size={15} />}</Show>
+                <select aria-label={t('b.var.to')} value={rollChannel() ?? ''} disabled={busy()}
+                  onChange={e => { silence(); setRollChannel(Number(e.currentTarget.value)); }}>
+                  <option value="" disabled>{t('b.var.to')}…</option>
+                  <For each={samples}>{s => <option value={s.id}>{s.label}</option>}</For>
+                </select>
+              </div></Show>
+            </div>
           </Show>
         </div>
-      </Show>
-      <div class="tr-settings">
-        <div>{t('d.sl.beatsMode')}</div>
-        <div class="seg"><For each={lengths}>{n =>
+        <div class="tr-length"><div class="seg"><For each={lengths}>{n =>
           <button class={beats() === n ? 'on' : ''} disabled={busy() || !fits(n)} aria-pressed={beats() === n ? 'true' : 'false'}
-            onClick={() => { silence(); setBeats(n); }}>{n}</button>}
-        </For></div>
-        <label>{t('b.fn.amount')}<input type="range" min="1" max="100" value={amount()} disabled={busy()}
-          onInput={e => { silence(); setAmount(e.currentTarget.valueAsNumber); }} /><output>{amount()}%</output></label>
+            onClick={() => { silence(); setPicked(n); }}>{n}</button>}
+        </For></div><span>{t('d.sl.beatsMode')}</span></div>
+        <div class="tr-amount" role="slider" tabindex="0" aria-label={t('b.fn.amount')} aria-valuemin="1" aria-valuemax="100"
+          aria-valuenow={amount()} aria-valuetext={amount() + '%'} aria-disabled={busy() ? 'true' : 'false'} onKeyDown={nudge}>
+          <Knob t={() => amount() / 100} text={() => amount() + '%'} label={t('b.fn.amount')} key="transition-amount" color="var(--tr-c)"
+            onStart={() => {}} onEnd={() => {}} onChange={v => { if (!busy()) setLevel(v); }} onWheel={v => { if (!busy()) setLevel(v); }}
+            onReset={() => { if (!busy()) setLevel(0.85); }} />
+        </div>
       </div>
-      <p class="tr-note">{t('b.tr.info')}</p>
       <Show when={invalid || error()}><p role="alert">{invalid ? t('b.tr.invalid') : error()}</p></Show>
       <Actions />
+      <p class="tr-note">{t('b.tr.info')}</p>
     </div>
   </div>;
 }

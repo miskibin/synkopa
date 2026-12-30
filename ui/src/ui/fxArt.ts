@@ -1,7 +1,7 @@
 // Two stroke colours, transparent background. Static paths only, shared by every FxTile.
 import type { FxKind } from '../api/types';
 
-function mark(ink: string, light: string, main: string, accent: string) {
+export function mark(ink: string, light: string, main: string, accent: string) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke="${ink}" d="${main}"/><path stroke="${light}" d="${accent}"/></svg>`;
 }
 

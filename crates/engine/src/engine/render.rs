@@ -1284,7 +1284,8 @@ impl Engine {
         let tempo = p.tempo_map();
         let from = (rendered.to - settings.beats - 2.).max(rendered.from);
         let selected: HashSet<_> = ids.iter().copied().collect();
-        let end = (rendered.to + 2.).min(TOTAL_BEATS);
+        // A bar of the next section: an ending is judged by how its downbeat lands.
+        let end = (rendered.to + 4.).min(TOTAL_BEATS);
         let mut to = rendered.to;
         let mut backing = false;
         for clip in &p.clips {
@@ -1301,19 +1302,15 @@ impl Engine {
         }
         let offset = ((tempo.seconds_at(from) - tempo.seconds_at(rendered.from)) * f64::from(rendered.sample_rate)).round() as usize;
         let mut data = rendered.data[(offset * 2).min(rendered.data.len())..].to_vec();
+        let frames = ((tempo.seconds_at(end) - tempo.seconds_at(from)) * f64::from(rendered.sample_rate)).round() as usize;
+        data.truncate(frames * 2);
         if backing {
             let (rest, _) = self.render_scoped(
                 &|mut p| {
                     for clip in &mut p.clips {
                         clip.muted |= selected.contains(&clip.id);
                     }
-                    if let Some(master) = p.inserts.iter_mut().find(|m| m.id == 0) {
-                        master.fx.clear();
-                        master.vol = VOL_UNITY;
-                        master.pan = 0.;
-                        master.width = 1.;
-                        master.muted = false;
-                    }
+                    flat_master(&mut p);
                     p
                 },
                 from,
@@ -1329,6 +1326,11 @@ impl Engine {
             for (dst, s) in data.iter_mut().zip(rest) {
                 *dst += s;
             }
+        }
+        // The audition stops here even if an echo or the song goes on.
+        let fade = (rendered.sample_rate / 20) as usize;
+        for (i, v) in data.as_chunks_mut::<2>().0.iter_mut().rev().take(fade).enumerate() {
+            *v = v.map(|s| s * i as f32 / fade as f32);
         }
         if cancel.load(Relaxed) {
             return Err(EngineError::Cancelled);
@@ -1430,17 +1432,21 @@ impl Engine {
                 roll = Some((id, track, t.beats, t.amount));
             }
         }
-        let scope = |mut p: Project| {
+        // `ending`: the pass a fill plays over, without the selection's own drums.
+        let scope = |mut p: Project, ending: bool| {
             // only the selection sounds (automation keeps moving its targets), and the sidechain
             // keys its effects listen to; what the user muted or soloed elsewhere does not
             // decide what an explicit selection renders
-            if let Some((id, track, beats, amount)) = roll {
-                let hits = [(0., 0.42), (4., 0.55), (8., 0.66), (10., 0.57), (12., 0.82), (13., 0.54), (14., 1.)];
-                let notes = hits
+            if ending {
+                rest_drums(&mut p, &ids, true);
+            }
+            if let Some((id, track, beats, amount)) = roll.filter(|_| ending) {
+                let notes = super::transition::roll_hits(beats)
                     .into_iter()
-                    .map(|(step, velocity)| {
-                        let mut n = Note::trigger(id, step * beats as f32 / 4., None);
+                    .map(|(beat, velocity, cents)| {
+                        let mut n = Note::trigger(id, beat as f32 * 4., None);
                         n.v = velocity * amount;
+                        n.fine = cents;
                         n
                     })
                     .collect();
@@ -1475,29 +1481,59 @@ impl Engine {
             // the result plays into the master: rendering the master's chain too would apply it twice
             for m in p.inserts.iter_mut() {
                 m.solo = false;
-                if m.id == 0 {
-                    m.fx.clear();
-                    m.vol = crate::model::VOL_UNITY;
-                    m.pan = 0.0;
-                    m.width = 1.0;
-                    m.muted = false;
-                }
             }
+            flat_master(&mut p);
             p
         };
-        let tail = if transition.is_some() { RenderTail::Seconds(0.) } else { RenderTail::Decay { max: IN_PLACE_MAX_TAIL_S } };
-        let mut data = self.render_scoped(&scope, from, to, tail, sample_rate, cancel, progress, None, None)?.0;
-        let len = if let Some(t) = transition {
-            let start = (to - t.beats).max(from);
-            let frame = ((tempo.seconds_at(start) - tempo.seconds_at(from)) * f64::from(sample_rate)).round() as usize;
-            if t.mode != TransitionMode::Original {
-                let offset = (frame * 2).min(data.len());
-                t.process(&mut data[offset..], sample_rate, &tempo, start)?;
-            }
-            to - from
-        } else {
-            (tempo.beat_at(tempo.seconds_at(from) + (data.len() / 2) as f64 / f64::from(sample_rate)) - from).max(to - from)
+        let max = if transition.is_some() { super::transition::MAX_TAIL_S } else { IN_PLACE_MAX_TAIL_S };
+        let mut render = |scope: &dyn Fn(Project) -> Project, from: f64, to: f64, tail: RenderTail| {
+            self.render_scoped(scope, from, to, tail, sample_rate, cancel, progress, None, None).map(|r| r.0)
         };
+        let mut data = render(&|p| scope(p, false), from, to, RenderTail::Decay { max })?;
+        if let Some(t) = transition.filter(|t| t.mode != TransitionMode::Original) {
+            let start = (to - t.beats).max(from);
+            let frame = |beat: f64| ((tempo.seconds_at(beat) - tempo.seconds_at(from)) * f64::from(sample_rate)).round() as usize;
+            let level = super::transition::heard(&data, frame(start), frame(to), sample_rate);
+            if t.kind == TransitionKind::SnareRoll || (t.kind.rests_drums() && has_drums(&self.project(), &ids)) {
+                // Hand over to the pass without the beat in 10 ms, so held notes sing on through the fill.
+                let fill = render(&|p| scope(p, true), from, to, RenderTail::Decay { max })?;
+                data.resize(data.len().max(fill.len()), 0.);
+                let fade = (sample_rate / 100) as f32;
+                for (i, v) in data.as_chunks_mut::<2>().0.iter_mut().enumerate().skip(frame(start)) {
+                    let k = ((i - frame(start)) as f32 / fade).min(1.);
+                    for (c, s) in v.iter_mut().enumerate() {
+                        *s += (fill.get(2 * i + c).copied().unwrap_or(0.) - *s) * k;
+                    }
+                }
+            }
+            let next = if t.kind.wants_next() && to + 2. <= TOTAL_BEATS {
+                let next = render(
+                    &|mut p| {
+                        let all = p.clips.iter().map(|x| x.id).collect();
+                        rest_drums(&mut p, &all, false);
+                        for x in &mut p.clips {
+                            x.muted |= ids.contains(&x.id);
+                        }
+                        flat_master(&mut p);
+                        p
+                    },
+                    to,
+                    to + 2.,
+                    RenderTail::Seconds(0.),
+                );
+                match next {
+                    Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
+                    other => other.ok(),
+                }
+            } else {
+                None
+            };
+            let around = super::transition::Around { next: next.as_deref(), kick: kick_plays(&self.project(), &ids, start, to), level };
+            t.process(&mut data, frame(start), frame(to), sample_rate, &tempo, start, around)?;
+        }
+        // the render's own tempo turns its length into beats: the span plus the tail, laid
+        // on the map from where the selection plays (not the base tempo)
+        let len = (tempo.beat_at(tempo.seconds_at(from) + (data.len() / 2) as f64 / f64::from(sample_rate)) - from).max(to - from);
         Ok(InPlaceRender { picked, from, to, len, data, sample_rate, at_rev, split: range.is_some() })
     }
 
@@ -1640,6 +1676,80 @@ impl Engine {
         self.sync(&mut c, Dirty { timeline: true, mixer: true, ..Default::default() });
         self.changed(c);
         Ok(InPlace { source_id, clip_id, track: at, frozen })
+    }
+}
+
+/// The master as a plain bus: what is rendered plays into it again later.
+fn flat_master(p: &mut Project) {
+    for m in p.inserts.iter_mut().filter(|m| m.id == 0) {
+        m.fx.clear();
+        m.vol = VOL_UNITY;
+        m.pan = 0.0;
+        m.width = 1.0;
+        m.muted = false;
+    }
+}
+
+/// Whether channel `id` plays drums in `pat`: an unpitched library sound, or the user's own sample
+/// struck on one key only (a one-note 808 or sub bass is named as such).
+fn is_drum(p: &Project, id: Id, pat: &crate::model::Pattern) -> bool {
+    let Some(ch) = p.channel(id) else { return false };
+    let Some(source) = ch.sample_source().and_then(|s| p.sources.iter().find(|x| x.id == s)) else { return false };
+    if let Some(f) = crate::factory::embedded(&source.path) {
+        return !f.pitched;
+    }
+    let name = format!("{} {}", ch.name, source.name).to_lowercase();
+    let mut keys = pat.notes.iter().filter(|n| n.ch == id).map(|n| n.p.unwrap_or(ch.root));
+    let first = keys.next();
+    !name.contains("bass") && !name.contains("sub") && keys.all(|k| Some(k) == first)
+}
+
+fn has_drums(p: &Project, clips: &HashSet<Id>) -> bool {
+    p.clips
+        .iter()
+        .filter(|c| c.kind == ClipKind::Pat && clips.contains(&c.id))
+        .filter_map(|c| p.patterns.iter().find(|pat| pat.id == c.source))
+        .any(|pat| pat.notes.iter().any(|n| !n.muted && is_drum(p, n.ch, pat)))
+}
+
+/// Whether a drum channel is the kick: a drummer's foot keeps the pulse while the hands fill.
+fn is_kick(p: &Project, id: Id) -> bool {
+    let Some(ch) = p.channel(id) else { return false };
+    let Some(source) = ch.sample_source().and_then(|s| p.sources.iter().find(|x| x.id == s)) else { return false };
+    if let Some(f) = crate::factory::embedded(&source.path) {
+        return f.group == "Kicks";
+    }
+    let name = format!("{} {}", ch.name, source.name).to_lowercase();
+    ["kick", "stopa", "bombo", "grosse caisse", "bass drum"].iter().any(|k| name.contains(k))
+}
+
+/// Whether a kick sounds in these clips between two beats.
+fn kick_plays(p: &Project, clips: &HashSet<Id>, from: f64, to: f64) -> bool {
+    p.clips.iter().filter(|c| c.kind == ClipKind::Pat && clips.contains(&c.id)).any(|c| {
+        let Some(pat) = p.patterns.iter().find(|pat| pat.id == c.source) else { return false };
+        crate::model::played_notes(pat).iter().filter(|n| !n.muted && is_kick(p, n.ch)).any(|n| {
+            let beat = f64::from(n.step) / 4. - c.offset;
+            let len = pat.len.max(0.25);
+            // the first repeat at or after `from`
+            let at = c.start + beat + ((from - c.start - beat) / len).ceil().max(0.) * len;
+            at < to.min(c.start + c.len)
+        })
+    })
+}
+
+/// Takes the drum notes out of the patterns these clips play, the kick's too unless `keep_kick`.
+fn rest_drums(p: &mut Project, clips: &HashSet<Id>, keep_kick: bool) {
+    let used: HashSet<Id> = p.clips.iter().filter(|c| c.kind == ClipKind::Pat && clips.contains(&c.id)).map(|c| c.source).collect();
+    for i in 0..p.patterns.len() {
+        if !used.contains(&p.patterns[i].id) {
+            continue;
+        }
+        let pat = &p.patterns[i];
+        let channels: HashSet<Id> = pat.notes.iter().map(|n| n.ch).collect();
+        let drums: HashSet<Id> = channels.into_iter().filter(|&ch| is_drum(p, ch, pat) && !(keep_kick && is_kick(p, ch))).collect();
+        for n in p.patterns[i].notes.iter_mut().filter(|n| drums.contains(&n.ch)) {
+            n.muted = true;
+        }
     }
 }
 

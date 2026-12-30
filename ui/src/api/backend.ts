@@ -98,11 +98,18 @@ export interface EventMap {
 }
 
 export const transitionNames = {
-  tapeStop: 'Tape Stop', stutter: 'Stutter', reverseReverb: 'Reverse Reverb', filterSweep: 'Filter Sweep', drumFill: 'Drum Fill', snareRoll: 'Snare Roll',
+  tapeStop: 'Tape Stop', spinback: 'Spinback', stutter: 'Stutter', gate: 'Gate Chop',
+  echoOut: 'Echo Out', washOut: 'Wash Out', reverseReverb: 'Reverse Reverb', filterSweep: 'Filter Sweep',
+  riser: 'Riser', cymbalSwell: 'Cymbal Swell', dropOut: 'Drop Out', drumFill: 'Drum Fill', snareRoll: 'Snare Roll',
 } as const;
 export type TransitionKind = keyof typeof transitionNames;
+/** The factory drummer that plays a Drum Fill. */
+export const fillNames = {
+  toms: 'Live Toms', breakbeat: 'Breakbeat', ballad: 'Ballad', electro: 'Electro 808', trap: 'Trap', latin: 'Latin',
+} as const;
+export type FillStyle = keyof typeof fillNames;
 export interface TransitionArgs {
-  clipIds: Id[]; revision: number; kind: TransitionKind; rollChannel?: Id; beats: number; amount: number; mode: 'original' | 'preview' | 'apply';
+  clipIds: Id[]; revision: number; kind: TransitionKind; style?: FillStyle; rollChannel?: Id; beats: number; amount: number; mode: 'original' | 'preview' | 'apply';
 }
 
 export const variationNames = {answer: 'Answer', shadow: 'Shadow', arpeggio: 'Arpeggio'} as const;

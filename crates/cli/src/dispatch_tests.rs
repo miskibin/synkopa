@@ -572,3 +572,10 @@ fn smart_transition_roll_forwards_the_sampler_id() {
     assert_eq!(cmd, "smart_transition");
     assert_eq!(a["rollChannel"], 101);
 }
+
+#[test]
+fn smart_transition_forwards_the_fill_style() {
+    let (cmd, a) = sent_for(&["transition", "--clip", "9", "--kind", "drumFill", "--style", "ballad"]);
+    assert_eq!(cmd, "smart_transition");
+    assert_eq!(a, json!({"clipIds":[9],"kind":"drumFill","style":"ballad","amount":1.0,"beats":2.0}));
+}

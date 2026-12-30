@@ -38,7 +38,7 @@ mod project_files;
 mod render;
 mod transition;
 mod variation;
-pub use transition::{Transition, TransitionKind, TransitionMode, TransitionResult};
+pub use transition::{FillStyle, Transition, TransitionKind, TransitionMode, TransitionResult};
 pub use variation::{Variation, VariationKind, VariationMode, VariationResult};
 mod takes;
 

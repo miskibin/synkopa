@@ -1,4 +1,4 @@
-import { test, expect, engine, pollEngine, MOD } from './fixtures';
+import { test, expect, engine, pollEngine, drag, MOD } from './fixtures';
 import type { MockBackend } from '../src/api/mock';
 
 for (const kind of ['pattern', 'audio']) {
@@ -17,8 +17,9 @@ for (const kind of ['pattern', 'audio']) {
     const dlg = app.getByRole('dialog', { name: 'Smart Transitions' });
     await dlg.getByRole('button', { name: 'Drum Fill' }).click();
     await expect(dlg.getByRole('button', { name: 'Pickup' })).toHaveCount(0);
-    await dlg.getByRole('button', { name: 'Factory Toms' }).click();
-    await expect(dlg.getByRole('combobox')).toBeHidden();
+    await expect(dlg.getByRole('button', { name: 'Live Toms' })).toHaveAttribute('aria-pressed', 'true');
+    await dlg.getByRole('button', { name: 'Ballad' }).click();
+    await expect(dlg.getByRole('combobox')).toHaveCount(0);
     await dlg.getByRole('button', { name: 'Snare Roll' }).click();
     const channel = dlg.getByRole('combobox');
     await expect(channel.locator('option:checked')).toContainText(kind === 'audio' ? 'Snare' : 'Clap');
@@ -61,4 +62,22 @@ test('cancelling while Apply waits for another edit never submits a render', asy
   await app.evaluate(() => window.dispatchEvent(new Event('release-edit')));
   await expect(apply).toBeEnabled();
   expect((await engine(app)).revision).toBe(before.revision);
+});
+
+test('the ending’s window drags on the timeline and Amount answers the keyboard', async ({ app }) => {
+  const grid = (await app.locator('.gridArea').boundingBox())!;
+  await app.mouse.click(grid.x + 30, grid.y + 8, { button: 'right' });
+  await app.getByRole('menuitem', { name: 'Smart Transitions…' }).click();
+  const dlg = app.getByRole('dialog', { name: 'Smart Transitions' });
+  const beats = (n: string) => dlg.getByRole('button', { name: n, exact: true });
+  await expect(beats('2')).toHaveAttribute('aria-pressed', 'true');
+  // 8 beats and 2 of lead-in before the boundary, 4 after it
+  const view = (await dlg.locator('.tr-view').boundingBox())!;
+  const at = (beatsBefore: number) => ({ x: view.x + view.width * (10 - beatsBefore) / 14, y: view.y + 40 });
+  await drag(app, at(2), at(4.2));
+  await expect(beats('4')).toHaveAttribute('aria-pressed', 'true');
+  const amount = dlg.getByRole('slider', { name: 'Amount' });
+  await amount.focus();
+  await app.keyboard.press('ArrowDown');
+  await expect(amount).toHaveAttribute('aria-valuenow', '84');
 });

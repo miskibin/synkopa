@@ -7,6 +7,7 @@ body {
   color: #fffaf1;
   font:
     16px Arial,
+    'DejaVu Sans',
     sans-serif;
   --accent: #ffd498;
 }
@@ -58,24 +59,6 @@ nav {
   gap: 3vw;
   pointer-events: auto;
   font-size: 0.94em;
-}
-.repo-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  flex-shrink: 0;
-}
-.repo-actions .sponsor-badge {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 6px;
-  pointer-events: auto;
-}
-.repo-actions .sponsor-badge img {
-  display: block;
-  width: 103px;
-  height: 29px;
-  color-scheme: dark;
 }
 .repo-star {
   display: inline-flex;
@@ -288,7 +271,8 @@ dialog button {
 @media (max-width: 860px) {
   header {
     position: relative;
-    padding: 15px 4%;
+    padding: 10px 4%;
+    background: #151210;
     font-size: 14px;
   }
   header > span {
@@ -625,10 +609,8 @@ aside {
   display: none !important;
 }
 #mode {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
+  margin-left: auto;
   gap: 1.55em;
   pointer-events: auto;
   font-size: 0.9em;
@@ -697,26 +679,6 @@ video {
 }
 #shot {
   color: #ddd;
-}
-@media (max-width: 860px) {
-  header {
-    flex-wrap: wrap;
-    row-gap: 5px;
-  }
-  #mode {
-    position: static;
-    transform: none;
-    order: 3;
-    width: 100%;
-    justify-content: center;
-    font-size: 15px;
-  }
-  nav {
-    gap: 12px;
-  }
-  .download {
-    padding: 0.55em 0.75em;
-  }
 }
 /* Small motion on the gear. It shares the coordinates of the photo. */
 #scene .fx {
@@ -840,50 +802,82 @@ video {
   }
 }
 
-/* Let the centre controls share the space between the brand and navigation;
-   an absolutely centred group could cover the count as it grows. */
-@media (min-width: 861px) {
-  #mode {
-    position: static;
-    transform: none;
-    margin-left: auto;
-  }
-}
 @media (min-width: 861px) and (max-width: 1240px) {
   header > span { display: none; }
 }
 @media (max-width: 860px) {
-  .repo-star, .repo-actions .sponsor-badge { min-height: 44px; }
-}
-@media (max-width: 600px) {
-  .repo-actions .sponsor-badge img { width: 89px; height: 25px; }
-}
-@media (max-width: 520px) {
-  header {
-    display: grid;
-    grid-template-columns: auto 1fr;
+  header .repo-star,
+  header nav a,
+  #mode button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  header nav a {
+    display: inline-flex;
     align-items: center;
-    gap: 4px 8px;
-  }
-  .repo-actions { justify-self: end; }
-  #mode {
-    order: 0;
-    justify-content: flex-start;
-    gap: 10px;
-    font-size: 13px;
-  }
-  header nav {
-    justify-self: end;
-    gap: 8px;
-    font-size: 13px;
     white-space: nowrap;
   }
+  header .download {
+    padding: 0 1em;
+    border-radius: 7px;
+    font-weight: 600;
+  }
+  #mode {
+    font-size: 14px;
+    gap: 1.3em;
+  }
+  #mode button[aria-pressed='true'] {
+    color: var(--accent);
+    box-shadow: inset 0 -1px;
+  }
 }
-
-@media (max-width: 360px) {
-  header h1 { font-size: 23px; }
-  .repo-actions { gap: 5px; }
-  .repo-actions .sponsor-badge img { width: 76px; height: auto; }
+@media (max-width: 639px) {
+  header {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      "brand stars download"
+      "modes modes browser";
+    gap: 4px 10px;
+    padding-bottom: 0;
+  }
+  header nav {
+    display: contents;
+    font-size: 14px;
+  }
+  header h1 { grid-area: brand; }
+  .repo-star {
+    grid-area: stars;
+    justify-self: end;
+    padding-inline: .65em;
+  }
+  .repo-star:has(.star-count:not([hidden])) .star-label {
+    display: none;
+  }
+  .star-count {
+    padding: 0;
+    border: 0;
+  }
+  header .download {
+    grid-area: download;
+    justify-content: center;
+  }
+  #mode {
+    grid-area: modes;
+    margin-left: 0;
+  }
+  header nav a:first-child {
+    grid-area: browser;
+    justify-self: end;
+  }
+}
+@media (max-width: 359px) {
+  header {
+    column-gap: 6px;
+  }
+  header h1 { font-size: 22px; }
+  header nav, #mode { font-size: 13px; }
+  header .download { padding-inline: .8em; }
 }
 
 #download-options {
