@@ -318,3 +318,24 @@ fn stopping_ringing_strings_does_not_click() {
     assert!(after < before * 1.5, "a jump of {after} after steps of {before}");
     assert!(rms(secs(&b, 0.05, 0.1)) < 1e-4, "still ringing");
 }
+
+#[test]
+fn a_note_is_struck_with_the_settings_of_its_own_block() {
+    let soft = PianoState { space: 0.0, hammer: 0.0, ..Default::default() }.values();
+    let first = |early: bool| {
+        let mut p = dry(|_| {});
+        if early {
+            p.set_knobs(&soft);
+        }
+        p.note(0, SR, 48, 0.6, DEST, 0.0, 1.0, 0.0);
+        run(&mut p, 0.5);
+        p.note(0, SR, 72, 0.8, DEST, 0.0, 1.0, 0.0);
+        p.set_knobs(&soft);
+        run(&mut p, 0.3);
+        let mut m = [[0.0; KEYS]; 2];
+        p.motion(&mut m);
+        m[0][72 - 21]
+    };
+    let (late, early) = (first(false), first(true));
+    assert!((late / early - 1.0).abs() < 1e-3, "struck with the old hammer: {late} vs {early}");
+}

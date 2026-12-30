@@ -410,6 +410,13 @@ impl PianoInst {
         self.voices[slot].pan = pan;
     }
 
+    /// The settings a note takes when it is struck, and those that have nothing to glide.
+    fn strike_params(&mut self) {
+        let (p, t) = (&mut self.p, &self.target);
+        (p.hammer, p.dynamics, p.tilt, p.unison, p.sustain, p.knock_db, p.soft, p.room, p.tune, p.pedal) =
+            (t.hammer, t.dynamics, t.tilt, t.unison, t.sustain, t.knock_db, t.soft, t.room, t.tune, t.pedal);
+    }
+
     fn glide(&mut self, m: usize) {
         let k = 1.0 - (-(m as f32) / (0.02 * self.sr)).exp();
         let (p, t) = (&mut self.p, &self.target);
@@ -423,8 +430,6 @@ impl PianoInst {
         ] {
             *a += (b - *a) * k;
         }
-        (p.hammer, p.dynamics, p.tilt, p.unison, p.sustain, p.knock_db, p.soft, p.room, p.tune, p.pedal) =
-            (t.hammer, t.dynamics, t.tilt, t.unison, t.sustain, t.knock_db, t.soft, t.room, t.tune, t.pedal);
         self.strings.tune(p.tune);
         let was = self.pedal;
         let want = if self.footed { 1.0 } else { t.pedal };
@@ -445,6 +450,8 @@ impl PianoInst {
     pub fn process(&mut self, n: usize, gl: f32, gr: f32, mut sink: impl FnMut(usize, &[f32], &[f32])) {
         let sr = self.sr;
         let mut done = 0;
+        // a note struck in this block has this block's touch: only what sounds on glides
+        self.strike_params();
         while done < n {
             self.apply_due();
             let mut m = (n - done).min(CHUNK);
