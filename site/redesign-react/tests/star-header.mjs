@@ -21,18 +21,26 @@ try {
   assert.equal(await star.getAttribute('href'), 'https://github.com/miskibin/synkopa')
   await page.keyboard.press('Tab')
   assert.ok(await star.evaluate(el => el.matches(':focus-visible')))
-  const sponsor = page.getByRole('link', {name: 'Sponsor Synkopa'})
-  assert.equal(await sponsor.getAttribute('href'), 'https://github.com/sponsors/miskibin')
-  assert.equal(await sponsor.count(), 1)
+  assert.equal(await page.locator('header a[href*="/sponsors/"]').count(), 0)
+  const modes = page.locator('#mode button')
   await page.keyboard.press('Tab')
-  assert.ok(await sponsor.evaluate(el => el.matches(':focus-visible')))
-  for (const [width, height] of [[320,568],[375,812],[520,780],[521,780],[768,1024],[860,500],[861,500],[1024,768],[1240,768],[1241,768],[1440,900],[1920,1080]]) {
-    await page.setViewportSize({width,height})
-    assert.ok(await sponsor.isVisible(), 'Sponsor at ' + width)
-    const sponsorBox = await sponsor.boundingBox()
-    assert.ok(sponsorBox?.width >= 70 && sponsorBox.height >= 20, 'Sponsor bounds at ' + width)
-    assert.ok(await sponsor.evaluate(el => getComputedStyle(el).pointerEvents === 'auto'))
-    await sponsor.click({trial: true})
+  assert.ok(await modes.first().evaluate(el => el.matches(':focus-visible')))
+  const widths = [320, 359, 360, 375, 390, 430, 520, 540, 639, 640, 768, 860, 861, 1024, 1240, 1241, 1440, 1920]
+  for (const width of widths) {
+    await page.setViewportSize({width, height: 800})
+    const controls = page.locator('header a, #mode button')
+    const targets = await controls.evaluateAll(els => els.map(el => {
+      const {x, y, width, height} = el.getBoundingClientRect()
+      return {width, height, center: Math.round(y + height / 2),
+        reachable: el.contains(document.elementFromPoint(x + width / 2, y + height / 2))}
+    }))
+    assert.equal(targets.length, 5)
+    assert.ok(targets.every(t => t.reachable), 'clickable header at ' + width)
+    if (width <= 860) {
+      assert.ok(targets.every(t => t.width >= 44 && t.height >= 44), 'touch targets at ' + width)
+      assert.equal(new Set(targets.map(t => t.center)).size, width < 640 ? 2 : 1, 'rows at ' + width)
+      assert.equal(targets[0].center, targets.at(-1).center, 'Star and Download at ' + width)
+    }
     const icon = await star.locator('svg').boundingBox()
     assert.ok(icon?.width >= 12 && icon.height >= 12, 'visible GitHub mark at ' + width)
     const boxes = await page.locator('header h1, header > span, header a, header button').evaluateAll(els =>
@@ -45,6 +53,13 @@ try {
       }
     }
   }
+  await page.setViewportSize({width: 320, height: 568})
+  const features = page.locator('#mobile button:visible')
+  const basics = await features.allTextContents()
+  await modes.last().click()
+  assert.notDeepEqual(await features.allTextContents(), basics)
+  await modes.first().click()
+  assert.deepEqual(await features.allTextContents(), basics)
   await page.unroute(feed)
   // Blocked or malformed data must not display a fabricated count or hide the link.
   for (const malformed of [false,true]) {
@@ -54,7 +69,7 @@ try {
     assert.ok(await badge.isHidden(), 'fallback: ' + await star.innerText())
     assert.equal(await star.getAttribute('aria-label'), 'Star Synkopa on GitHub')
   }
-  console.log('Star and Sponsor links, icon, keyboard focus, 12 layouts and both feed failure paths passed.')
+  console.log('Star, navigation, touch targets, mode switching, keyboard and both feed failure paths passed.')
 } finally {
   await browser.close()
   await new Promise(resolve => server.httpServer.close(resolve))
