@@ -10,7 +10,7 @@ const CHATGPT_URL = 'https://chatgpt.com/?q=';
 const CHATGPT_HOME = 'https://chatgpt.com/';
 export const DEEPWIKI_URL = 'https://deepwiki.com/miskibin/synkopa';
 /** The community server (Help ▸ Join the Discord); `links::DISCORD_URL` in the engine. */
-export const DISCORD_URL = 'https://discord.gg/zHMjE3fCY';
+export const DISCORD_URL = 'https://discord.gg/w7q2HPxmZP';
 /** The source repository (Help ▸ About Synkopa ▸ Source code); `links::REPO_URL` in the engine. */
 export const REPO_URL = 'https://github.com/miskibin/synkopa';
 
