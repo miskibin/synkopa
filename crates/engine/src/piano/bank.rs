@@ -9,7 +9,7 @@ use crate::rt::{ChanRt, InsertRt};
 use crate::synth::{pan_gains, Dest};
 
 /// Piano channels the audio thread can hold.
-pub const MAX_PIANOS: usize = 32;
+pub const MAX_PIANOS: usize = 128;
 
 pub struct PianoBank {
     insts: Vec<Box<PianoInst>>,

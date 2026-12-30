@@ -253,3 +253,68 @@ fn telemetry_shows_the_strings_that_move() {
     assert!(f[f.len() - KEYS..].iter().any(|x| *x > 0), "nothing rings along with the pedal down");
     assert_eq!(f32::from_le_bytes(f[f.len() - 2 * KEYS - 4..f.len() - 2 * KEYS].try_into().unwrap()), 1.0);
 }
+
+#[test]
+fn a_tap_within_one_block_ends() {
+    let mut p = dry(|_| {});
+    p.key_down(33, 0.8, DEST);
+    p.key_up(33);
+    let x = run(&mut p, 3.0);
+    let end = db(rms(secs(&x, 2.5, 3.0)), rms(secs(&x, 0.0, 0.2)));
+    assert!(end < -35.0, "the tapped note still rings at {end:.1} dB");
+}
+
+#[test]
+fn ringing_strings_follow_the_tuning() {
+    // a struck C4 in tune with the open strings, or with them left behind
+    let answer = |tune: f32| {
+        let mut p = dry(|s| {
+            s.pedal = 100.0;
+            s.tune = tune;
+        });
+        p.note(0, SR / 5, 60, 0.9, DEST, 0.0, 1.0, 0.0);
+        run(&mut p, 1.0);
+        let mut m = [[0.0; KEYS]; 2];
+        p.motion(&mut m);
+        rms(&m[1])
+    };
+    let (plain, tuned) = (answer(0.0), answer(50.0));
+    assert!(db(tuned, plain).abs() < 2.0, "tuned strings answer {:.1} dB apart", db(tuned, plain));
+}
+
+#[test]
+fn the_foot_pedal_belongs_to_the_piano_being_played() {
+    let tail = |live: bool| {
+        let mut p = dry(|s| s.resonance = 0.0);
+        p.sustain(true);
+        if live {
+            p.key_down(60, 0.8, DEST);
+            run(&mut p, 0.4);
+            p.key_up(60);
+        } else {
+            p.note(0, SR * 2 / 5, 60, 0.8, DEST, 0.0, 1.0, 0.0);
+            run(&mut p, 0.4);
+        }
+        rms(secs(&run(&mut p, 1.5), 1.0, 1.5))
+    };
+    let (played, sequenced) = (tail(true), tail(false));
+    assert!(db(sequenced, played) < -20.0, "the pedal held a sequenced note: {:.1} dB", db(sequenced, played));
+}
+
+#[test]
+fn stopping_ringing_strings_does_not_click() {
+    let mut p = dry(|s| {
+        s.pedal = 100.0;
+        s.resonance = 200.0;
+    });
+    for k in [36, 48, 55, 60] {
+        p.note(0, SR / 5, k, 1.0, DEST, 0.0, 1.0, 0.0);
+    }
+    let a = run(&mut p, 1.0);
+    p.stop_all();
+    let b = run(&mut p, 0.1);
+    let step = |x: &[f32]| x.windows(2).fold(0f32, |m, w| m.max((w[1] - w[0]).abs()));
+    let (before, after) = (step(secs(&a, 0.8, 1.0)), (b[0] - a[a.len() - 1]).abs().max(step(&b)));
+    assert!(after < before * 1.5, "a jump of {after} after steps of {before}");
+    assert!(rms(secs(&b, 0.05, 0.1)) < 1e-4, "still ringing");
+}

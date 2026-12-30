@@ -645,6 +645,9 @@ fn sync_pianos(c: &mut Core, sr: f32) {
         let key = hall::key(sr, room);
         let have = c.pianos.get(&chan).copied();
         let mut now = have;
+        if have.is_none() && c.pianos.len() >= crate::piano::bank::MAX_PIANOS {
+            continue;
+        }
         if have.is_none() {
             let ir = hall::ready(sr, room);
             let at = ir.as_ref().map_or((0, 0), |_| key);

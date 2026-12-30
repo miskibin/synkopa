@@ -894,10 +894,11 @@ function Roll(props: { z: number; docked?: boolean }) {
     setPop(null); setPropsFor(null); setRollView(v); backToRoll(el); };
   // a note's own pan is played by sampler and Synkopa Instruments channels; a synth or plugin channel has the lane on velocity only
   const panPlays = () => ch().kind !== 'plugin';
-  /** Slide notes bend the built-in instruments; a plugin is never told (as in FL). */
-  const slidePlays = () => ch().kind !== 'plugin';
+  /** Slide notes bend the built-in instruments; a plugin is never told (as in FL), a piano has one pitch per string. */
+  const slidePlays = () => ch().kind !== 'plugin' && ch().kind !== 'piano';
+  const noSlide = () => t(ch().kind === 'piano' ? 'b.pr.slideNoPiano' : 'b.pr.slideNoPlugin');
   const toggleSlide = () => {
-    if (!slidePlays()) return say(t('b.pr.slideNoPlugin'));
+    if (!slidePlays()) return say(noSlide());
     const on = !slideMode(); setSlideMode(on);
     say(t(on ? 'b.pr.slideOn' : 'b.pr.slideOff'));
   };
@@ -1368,7 +1369,7 @@ function Roll(props: { z: number; docked?: boolean }) {
             tools={TOOLS.map(tl => ({ id: tl.id, icon: tl.icon, title: t(tl.label) + ' (' + tl.key.toUpperCase() + ') — ' + t(tl.tip) }))} />
           <div class="seg tools">
             <button class={['slidetog', { on: slideMode() && slidePlays() }]} aria-pressed={slideMode() && slidePlays() ? 'true' : 'false'} disabled={!slidePlays()}
-              title={slidePlays() ? t('b.pr.slideTip') : t('b.pr.slideNoPlugin')} onClick={e => { toggleSlide(); backToRoll(e.currentTarget); }}>
+              title={slidePlays() ? t('b.pr.slideTip') : noSlide()} onClick={e => { toggleSlide(); backToRoll(e.currentTarget); }}>
               <Icon d={SLIDE_ICON} size={14} />
             </button>
           </div>

@@ -150,6 +150,8 @@ pub struct PianoInst {
     live: [u32; 128],
     /// The live sustain pedal (MIDI CC 64).
     foot: bool,
+    /// It is this piano being played while the pedal is down: other pianos keep their dampers.
+    footed: bool,
     lift: [f32; KEYS],
     /// The pedal as the dampers follow it, 0..1.
     pedal: f32,
@@ -172,9 +174,10 @@ fn stretch(key: f32) -> f32 {
     let x = (key - 64.0) / 44.0;
     STRETCH.iter().fold(0.0, |a, c| a * x + c)
 }
+const STRETCH: [f32; 5] = [-11.1, 12.86, 12.48, 5.94, -0.85];
+
 /// How strongly the open strings answer at 100 %.
 const RESONANCE: f32 = 1.7;
-const STRETCH: [f32; 5] = [-11.1, 12.86, 12.48, 5.94, -0.85];
 
 /// A key's fundamental, Hz.
 pub fn key_hz(key: u8) -> f32 {
@@ -211,6 +214,7 @@ impl PianoInst {
             age: 0,
             live: [0; 128],
             foot: false,
+            footed: false,
             lift: [0.0; KEYS],
             pedal: 0.0,
             dest: None,
@@ -256,7 +260,7 @@ impl PianoInst {
 
     /// The room's response changed (made off the audio thread by [`hall::ir`]); returns the ones to drop there.
     pub fn set_hall(&mut self, ir: std::sync::Arc<hall::Ir>) -> [Option<std::sync::Arc<hall::Ir>>; 2] {
-        self.hall.set(ir)
+        self.hall.set(ir, self.idle)
     }
 
     fn new_id(&mut self) -> u32 {
@@ -300,6 +304,7 @@ impl PianoInst {
         }
         let id = self.new_id();
         self.live[k] = id;
+        self.footed = self.foot;
         self.dest = Some(dest);
         self.push(Event { at: self.now, ev: Ev::On { key, vel, id, live: true, pan: pan_gains(0.0), fine: 0.0 } });
     }
@@ -308,18 +313,22 @@ impl PianoInst {
     pub fn key_up(&mut self, key: u8) {
         let id = std::mem::take(&mut self.live[key as usize & 127]);
         if id != 0 {
-            self.push(Event { at: self.now, ev: Ev::Off { id } });
+            // pressed and let go before the same block: the note is still to come, and is a short one
+            let waits = self.events.iter().any(|e| matches!(e.ev, Ev::On { id: on, .. } if on == id));
+            let at = self.now + if waits { (0.02 * self.sr) as u64 } else { 0 };
+            self.push(Event { at, ev: Ev::Off { id } });
         }
     }
 
     pub fn sustain(&mut self, down: bool) {
         self.foot = down;
-        self.idle &= !down;
+        self.footed = down && (self.footed || self.live.iter().any(|id| *id != 0));
+        self.idle &= !self.footed;
     }
 
     /// Releases every live note and the pedal.
     pub fn all_notes_off(&mut self) {
-        self.foot = false;
+        (self.foot, self.footed) = (false, false);
         for k in 0..128 {
             self.key_up(k);
         }
@@ -329,18 +338,19 @@ impl PianoInst {
     pub fn stop_all(&mut self) {
         self.events.clear();
         self.live = [0; 128];
-        self.foot = false;
+        (self.foot, self.footed) = (false, false);
         for v in self.voices.iter_mut().filter(|v| v.on) {
             v.held = false;
             v.fade_step = v.fade_step.max(1.0 / (0.012 * self.sr));
         }
-        self.strings.reset();
+        self.strings.stop();
     }
 
     /// Panic: nothing is heard any more, tails included.
     pub fn silence(&mut self) {
         self.stop_all();
         self.voices.iter_mut().for_each(|v| v.on = false);
+        self.strings.reset();
         self.hall.reset();
         self.tone = Tone::default();
         self.thump = (0.0, 0.0, [0.0; 2]);
@@ -415,8 +425,9 @@ impl PianoInst {
         }
         (p.hammer, p.dynamics, p.tilt, p.unison, p.sustain, p.knock_db, p.soft, p.room, p.tune, p.pedal) =
             (t.hammer, t.dynamics, t.tilt, t.unison, t.sustain, t.knock_db, t.soft, t.room, t.tune, t.pedal);
+        self.strings.tune(p.tune);
         let was = self.pedal;
-        let want = if self.foot { 1.0 } else { t.pedal };
+        let want = if self.footed { 1.0 } else { t.pedal };
         self.pedal += (want - self.pedal) * (1.0 - (-(m as f32) / (0.025 * self.sr)).exp());
         if (self.pedal - want).abs() < 1e-3 {
             self.pedal = want;
@@ -511,7 +522,7 @@ impl PianoInst {
                 self.quiet = 0;
             } else {
                 self.quiet += m;
-                if self.quiet > (0.4 * sr) as usize && self.pedal == self.target.pedal && !self.foot {
+                if self.quiet > (0.4 * sr) as usize && self.pedal == self.target.pedal && !self.footed {
                     self.idle = true;
                     self.hall.reset();
                 }

@@ -342,14 +342,20 @@ impl Hall {
         }
     }
 
-    /// Another room: the wet sound dips for a moment and comes back in it. Returns the responses
+    /// Another room: the wet sound dips for a moment and comes back in it, or, when nothing sounds
+    /// (`still`, after a reset), it is there at once. Returns the responses
     /// no longer needed, to be dropped off the audio thread.
-    pub fn set(&mut self, ir: Arc<Ir>) -> [Option<Arc<Ir>>; 2] {
+    pub fn set(&mut self, ir: Arc<Ir>, still: bool) -> [Option<Arc<Ir>>; 2] {
         if ir.key == self.ir.key {
             return [self.next.take(), Some(ir)];
         }
         if ir.ntail > self.ch[0].big.len() / (BIG + 1) {
             return [Some(ir), None];
+        }
+        if still {
+            (self.gate, self.hold) = (1.0, 0);
+            let was = std::mem::replace(&mut self.ir, ir);
+            return [self.next.take(), self.old.replace(was)];
         }
         [self.next.replace(ir), self.old.take()]
     }
@@ -365,6 +371,15 @@ impl Hall {
             c.out = [0.0; HOP];
         }
         (self.at, self.slice, self.h, self.t) = (0, 0, 0, 0);
+        // nothing of the old room is left to fade
+        if self.old.is_none() {
+            if let Some(x) = self.next.take() {
+                self.old = Some(std::mem::replace(&mut self.ir, x));
+            }
+        }
+        if self.next.is_none() {
+            (self.gate, self.hold) = (1.0, 0);
+        }
     }
 
     /// Replaces the input by what the room gives back.
@@ -510,6 +525,21 @@ mod tests {
         for i in 0..n {
             assert!((l[i] - want(0, i)).abs() < 2e-5, "L {i}: {} vs {}", l[i], want(0, i));
             assert!((r[i] - want(1, i)).abs() < 2e-5, "R {i}: {} vs {}", r[i], want(1, i));
+        }
+    }
+
+    /// A room that arrives while nothing sounds is there for the first note.
+    #[test]
+    fn a_room_set_in_silence_answers_at_once() {
+        let sr = 48_000.0;
+        let y = response(sr, 0.1);
+        let mut h = Hall::new(sr, Ir::none());
+        h.set(ir(sr, 0.1), true);
+        let (mut l, mut r) = (vec![0f32; 4000], vec![0f32; 4000]);
+        l[0] = 1.0;
+        h.process(&mut l, &mut r);
+        for (i, (a, b)) in l.iter().zip(&y[0]).enumerate() {
+            assert!((a - b).abs() < 2e-5, "{i}: {a} vs {b}");
         }
     }
 }

@@ -53,17 +53,19 @@ export function PianoPanel(props: { c: PianoChannel }) {
     const k = pianoKnob(param), gest = () => t('d.gp.gest', { name: t(PIANO_LABEL_KEY[param]) }), key = 'gp:' + param + ':' + props.c.id;
     const text = () => pianoText(param, val(param)), op = (v: number) => set(param, pianoDenorm(param, v));
     const reset = () => commit(set(param, k.def), gest());
+    // only a live knob can be automated
+    const auto = () => (k.live ? target(param) : null);
     let g: Tweak | null = null;
     return (
       <Knob key={key} label={t(PIANO_LABEL_KEY[param])} title={t('d.gp.knobTitle', { title: t(TIP[param]) })}
         t={() => pianoNorm(param, val(param))} zero={param === 'tune' ? () => 0.5 : undefined} text={text} color="var(--gp-brass)"
         automated={() => k.live && isAutomated(target(param))} overridden={() => k.live && isOverridden(target(param))} locate={() => locateMatches(target(param))}
         onMenu={k.live ? (x, y) => paramMenu(x, y, target(param), reset, props.c.color) : undefined}
-        onStart={() => { g = autoTweak(target(param), gest(), op); }}
+        onStart={() => { g = autoTweak(auto(), gest(), op); }}
         onChange={v => { g?.move(v); say(props.c.name + ' · ' + t(PIANO_LABEL_KEY[param]).toLowerCase() + ' ' + text()); }}
         onEnd={() => { g?.end(); g = null; }}
         onReset={reset}
-        onWheel={v => autoWheel(target(param), key, gest(), v, op)} />
+        onWheel={v => autoWheel(auto(), key, gest(), v, op)} />
     );
   };
 
