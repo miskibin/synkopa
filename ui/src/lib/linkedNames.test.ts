@@ -60,6 +60,17 @@ describe('shared things keep their names', () => {
     const mixed = project({ tracks: [track(10)], channels: [chan(20)], patterns: [pat(30, 20)], clips: [clip(40, 0, 'pat', 30), clip(41, 0, 'audio', 50)] });
     expect(ids(mixed, 'track', 10)).toEqual([10, undefined, undefined]);
   });
+  it('a track with more on it than the channel routed to its insert', () => {
+    const base = { tracks: [track(10, 1)], inserts: [insert(0), insert(1)] };
+    // 20 is routed to the track's insert itself, 21 gets there through the track
+    const two = project({ ...base, channels: [chan(20, 1), chan(21)], patterns: [pat(30, 20, 21)], clips: [clip(40, 0, 'pat', 30)] });
+    const audio = project({ ...base, channels: [chan(20, 1)], clips: [clip(40, 0, 'audio', 50)] });
+    for (const p of [two, audio]) {
+      expect(ids(p, 'channel', 20)).toEqual([undefined, 20, undefined]);
+      expect(ids(p, 'track', 10)).toEqual([10, undefined, undefined]);
+      expect(ids(p, 'insert', 1)).toEqual([undefined, undefined, 1]);
+    }
+  });
   it('the Master is only itself, and what is gone is nothing', () => {
     const p = project({ tracks: [track(10)], channels: [chan(20, 0)] });
     expect(ids(p, 'insert', 0)).toEqual([undefined, undefined, 0]);

@@ -32,7 +32,7 @@ import { isDefaultInsertName } from '../lib/mixer';
 import { deletePoints } from '../lib/envEdit';
 import { MASTER_TARGETS } from '../lib/master';
 import { acceptReply, commit, editsPending, endWheelGestures, enqueue, enqueueFile, enqueueProject, inGesture, onProjectLanded, projectRevision, resync } from './edit';
-import { stopPreviewSound } from './previewWave';
+import { previewLoading, stopPreviewSound } from './previewWave';
 import { linkedNames, type Named } from '../lib/linkedNames';
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
@@ -81,7 +81,7 @@ export async function play(from = songFrom()) {
 export async function stop(rewind = false): Promise<boolean> {
   // Stop while nothing plays (the second press) also cuts what still rings: reverb and delay tails, held notes
   // (after a pause the first Stop only goes back to the start marker)
-  const held = !!U.paused, again = !U.playing && !U.patPlaying && !U.previewing && !held;
+  const held = !!U.paused, again = !U.playing && !U.patPlaying && !U.previewing && !previewLoading() && !held;
   stopPreviewSound();
   if (held) setU('paused', null);
   if (U.patPlaying) await stopPreview();
@@ -119,7 +119,7 @@ export async function pause() {
 /** The Play button, Ctrl+Space and a controller's Play / Pause: pause what plays, else play. */
 export const togglePause = () => (U.playing || U.patPlaying ? pause() : togglePlay());
 /** The Stop button: the first press stops (a sample preview too, or leaves a pause), one while stopped rewinds the song. */
-export const pressStop = () => stop(!(U.playing || U.patPlaying || U.previewing || U.paused));
+export const pressStop = () => stop(!(U.playing || U.patPlaying || U.previewing || previewLoading() || U.paused));
 /** Ctrl+H / the second Stop (FL's "Stop sound"): silence every tail still ringing. Not an edit. */
 export async function silence(rewound = false) {
   if (U.patPlaying) await stopPreview();

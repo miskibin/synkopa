@@ -387,7 +387,7 @@ function pressSource(s: Source, order: readonly Id[], e: PointerEvent) {
   const refs = order.filter(id => sel.includes(id));
   dragGhost(e, t('d.br.srcsDrag', { n: refs.length }), s.color,
     () => { setU('srcSel', []); setU('cur', { kind: 'audio', ref: s.id, clipId: null }); previewSource(s); },
-    (x, y, alt) => { dropPatternsAt(x, y, refs, alt, 'audio'); });
+    (x, y, alt) => { stopPreviewSound(); dropPatternsAt(x, y, refs, alt, 'audio'); });
 }
 
 /**

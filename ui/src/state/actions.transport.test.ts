@@ -340,6 +340,38 @@ describe('a Browser preview', () => {
     await playing;
     expect(stop).toHaveBeenCalledTimes(2);
   });
+  it('one stopped while loading cannot replace the one picked after it', async () => {
+    const order: string[] = [];
+    let loaded!: (w: Awaited<ReturnType<typeof mock.previewFile>>) => void;
+    const wave = await mock.previewFile('C:/x/A.wav');
+    vi.spyOn(mock, 'previewStop').mockImplementation(async () => { order.push('stop'); });
+    const a = PW.playPreview('C:/x/A.wav', 'A.wav', () => new Promise(r => { loaded = r; }));
+    PW.stopPreviewSound();
+    const skipped = PW.playPreview('C:/x/B.wav', 'B.wav', async () => { order.push('B'); return wave; });
+    const c = PW.playPreview('C:/x/C.wav', 'C.wav', async () => { order.push('C'); return wave; });
+    loaded(wave);
+    await Promise.all([a, skipped, c]);
+    expect(order).toEqual(['stop', 'stop', 'C']); // A is silenced before C starts; B was never asked for
+    expect(ui.U.previewPath).toBe('C:/x/C.wav');
+  });
+  it('a file that fails to load does not hold up the next', async () => {
+    await expect(PW.playPreview('C:/x/Bad.wav', 'Bad.wav', () => Promise.reject(new Error('bad')))).rejects.toThrow('bad');
+    expect(PW.previewLoading()).toBe(false);
+    const start = vi.fn(() => mock.previewFile('C:/x/A.wav'));
+    await PW.playPreview('C:/x/A.wav', 'A.wav', start);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+  it('Stop while one is loading does not rewind the song', async () => {
+    ui.setU({ start: 8, previewing: false });
+    let loaded!: (w: Awaited<ReturnType<typeof mock.previewFile>>) => void;
+    const playing = PW.playPreview('C:/x/Long.wav', 'Long.wav', () => new Promise(r => { loaded = r; }));
+    await A.pressStop();
+    expect(ui.U.start).toBe(8);
+    loaded(await mock.previewFile('C:/x/Long.wav'));
+    await playing;
+    await A.pressStop(); // nothing sounds or loads now
+    expect(ui.U.start).toBe(0);
+  });
 });
 
 describe('renaming what is one sound', () => {

@@ -34,11 +34,12 @@ function trackOf(p: Project, c: Channel): Track | undefined {
   const [lane] = lanes;
   const free = (t: Track | undefined) => (t && t.instrumentChannel == null ? t : undefined);
   if (lane != null && playsOnly(p, lane, c.id)) return free(p.tracks[lane]);
-  // routed together: alone with one track on an insert, and not heard on any other track
+  // routed together: alone with one track on an insert, and nothing else heard on that track
   if (!c.insert) return;
   const on = p.tracks.filter(t => t.insert === c.insert);
   if (on.length !== 1 || (p.channels ?? []).some(x => x.id !== c.id && x.insert === c.insert)) return;
-  return lane == null || p.tracks[lane] === on[0] ? free(on[0]) : undefined;
+  const at = p.tracks.indexOf(on[0]);
+  return (lane == null || lane === at) && playsOnly(p, at, c.id) ? free(on[0]) : undefined;
 }
 
 /** The insert that carries only this track and / or channel. */
