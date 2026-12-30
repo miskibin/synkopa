@@ -5639,5 +5639,5 @@ export const de: Record<keyof typeof en, string> = {
   "d.ch.left": "L",
   "d.ch.right": "R",
   "d.ch.stageLabel": "Die Bühne: {n} Sänger pro Note; {parts}",
-  "d.ch.stageTip": "Jeder Sänger dort, wo man ihn hört, von links nach rechts. Leuchtend = singt, höher = höherer Ton, gestrichelt = holt Atem. Seitlich ziehen ändert die Breite",
+  "d.ch.stageTip": "Jeder Sänger hat einen festen Platz, die Stimmen von links nach rechts, wie man sie hört. Leuchtend = singt. Vorn im eigenen Licht: Solisten, die Chorkanäle mit einer Stimme. Seitlich ziehen ändert die Breite",
 };

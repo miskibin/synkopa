@@ -8,7 +8,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
-- **Synkopa Choir**, soloists and a whole choir with no samples in them (**+ Channel → Synkopa Choir**). Every singer is computed: drag the vowel, let them sing *ma*, *la* or a line of words, and choose one voice or sixteen on every note. Voices pass from chord to chord as a choir does, and **One line** makes a soloist. The window shows the singing mouth and every singer where you hear them. Presets: soprano, alto, tenor, baritone, bass, quartet, chamber choir, humming and more.
+- **Synkopa Choir**, soloists and a whole choir with no samples in them (**+ Channel → Synkopa Choir**). Every singer is computed: drag the vowel, let them sing *ma*, *la* or a line of words, and choose one voice or sixteen on every note. Voices pass from chord to chord as a choir does, and **One line** makes a soloist. The window shows the singing mouth and the choir on its risers: every singer lights up as they sing, and soloists stand in front in a light of their own. Presets: soprano, alto, tenor, baritone, bass, quartet, chamber choir, humming and more.
 - **Synkopa Piano**, a concert grand with no samples in it (**+ Channel → Synkopa Piano**). Every string is computed as you play: strings you hold open answer the ones you strike, the pedal can be half down, and the lid, the microphones and the hall are yours to set. The window shows the whole open piano, with struck strings in orange and the ones ringing along in blue, and you can play on its keys. Ten presets, from Concert Grand to Felt.
 - **More Smart Transitions.** Seven new endings: Spinback, Gate Chop, Echo Out, Wash Out, Riser, Cymbal Swell and Drop Out. Drum Fill has six players: Live Toms, Breakbeat, Ballad, Electro 808, Trap and Latin.
 
@@ -26,6 +26,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Fixed
 
+- **Smooth pictures in the browser demo.** Strings, singers, meters and the playhead no longer stop for a moment when the network delivers in bursts.
 - **A sample goes quiet once you add it to the song.** The preview that starts when you pick a sample used to play on to its end after you dropped it. Stop and Play end a preview too, and so does the new ■ beside its waveform under the menus.
 
 ## 0.9.70 — 2026-12-28

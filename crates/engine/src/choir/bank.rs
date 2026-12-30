@@ -13,7 +13,7 @@ pub const CAST: usize = POLY * PER_NOTE;
 
 pub type ChoirBank = InstBank<ChoirInst>;
 
-/// One singer as shown: who (row of the table, and 16 while drawing breath), place in the mix, level
+/// One singer as shown: who (row of the table, and 16 while drawing breath), number within the note, level
 /// (0.35 dB a step, 255 full scale), pitch (cents above MIDI 0, two bytes), tongue, mouth, and how
 /// far a consonant or humming shuts it.
 pub type Seen = [u8; 8];

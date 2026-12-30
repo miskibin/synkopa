@@ -5638,5 +5638,5 @@ export const fr: Record<keyof typeof en, string> = {
   "d.ch.left": "G",
   "d.ch.right": "D",
   "d.ch.stageLabel": "La scène : {n} chanteurs par note ; {parts}",
-  "d.ch.stageTip": "Chaque chanteur là où on l’entend, de gauche à droite. Allumé = chante, plus haut = plus aigu, pointillé = reprend son souffle. Glisser de côté règle la largeur",
+  "d.ch.stageTip": "Chaque chanteur a une place fixe, les pupitres de gauche à droite comme on les entend. Allumé = chante. Devant, dans leur propre lumière : les solistes, les canaux de chœur à une seule voix. Glisser de côté règle la largeur",
 };

@@ -83,28 +83,49 @@ export function partOf(section: number, key: number): Part {
   if (s === 2) return key < 54 ? 3 : 2;
   return (s - 3) as Part;
 }
-/** Where singer `i` of a part stands between the speakers, −1 left .. 1 right (`ChoirInst::begin`). */
-export function choirSeat(c: Pick<ChoirState, 'voices' | 'width'>, part: Part, i: number): number {
-  const n = Math.round(c.voices), middle = [-0.55, 0.3, -0.2, 0.55][part] * (n === 1 ? 0.3 : 1);
-  const spread = n > 1 ? ((i / (n - 1)) * 2 - 1) * 0.42 : 0;
-  return Math.max(-1, Math.min(1, middle + spread)) * (c.width / 100);
-}
 
+/** One voice of one part: a soloist. (One voice in every part is a quartet.) */
+export const isSoloist = (c: Pick<ChoirState, 'voices' | 'section'>) => Math.round(c.voices) === 1 && Math.round(c.section) >= 3;
+
+/** One singer's place on the stage: `row` 0 is the front; `size` is about a head's height. */
+export interface Place { part: Part; i: number; row: number; x: number; y: number; size: number }
+/** The parts as the mix has them, left to right. */
+const ORDER: Part[] = [0, 2, 1, 3];
+/**
+ * Where a choir of `n` a part stands in a picture `W` × `H`: a block per part, singers left to right
+ * as they are heard, on up to four risers so that no head hides another. The places depend on the
+ * settings alone, never on what is sung.
+ */
+export function choirPlaces(parts: Part[], n: number, width: number, W: number, H: number): Place[] {
+  const spread = 0.6 + 0.4 * Math.min(1, width / 100), block = ((W - 12) * spread) / parts.length, bend = n * parts.length > 1 ? H * 0.08 : 0;
+  // heads of one row apart, and every row inside the picture
+  const fits = (rows: number) => Math.min((block * 0.94 * rows) / n / 1.9, (H - bend - 6) / (2.1 + 1.05 * (rows - 1)), n === 1 ? 42 : 26);
+  // as few risers as still give the largest singers
+  let rows = 1;
+  for (let r = 2; r <= Math.min(4, n); r++) if (fits(r) > fits(rows) * 1.05) rows = r;
+  const size = fits(rows), base = (H + size * (2.1 + 1.05 * (rows - 1)) + bend) / 2;
+  // shoulders of the outermost stay inside
+  const reach = (parts.length / 2 - 0.03 - 0.47 / n) * block, fit = reach > 0 ? Math.min(1, (W / 2 - 1 - size) / reach) : 1;
+  return ORDER.filter(p => parts.includes(p)).flatMap((part, b) => Array.from({ length: n }, (_, i) => {
+    const x = W / 2 + (b - parts.length / 2 + 0.03 + (0.94 * (i + 0.5)) / n) * block * fit, row = (b * n + i) % rows, off = (x - W / 2) / (W / 2);
+    return { part, i, row, x, y: base - bend - size * (0.95 + 1.05 * row) + bend * off * off, size };
+  }));
+}
 /** One singer of the telemetry (`choir::bank::Seen`). */
-export interface Singer { part: Part; inhales: boolean; seat: number; level: number; key: number; front: number; open: number; shut: number }
+export interface Singer { part: Part; inhales: boolean; i: number; level: number; key: number; front: number; open: number; shut: number }
 export const SINGER_BYTES = 8;
 export function singerAt(cast: Uint8Array, i: number, out: Singer): Singer {
   const o = i * SINGER_BYTES;
   out.part = ((cast[o] & 15) >> 2) as Part;
   out.inhales = (cast[o] & 16) !== 0;
-  out.seat = cast[o + 1] / 127.5 - 1;
+  out.i = cast[o + 1]; // of those who sing the note, so the place of theirs in the part
   // −40 dB .. full
   out.level = Math.max(0, (cast[o + 2] - 140) / 115);
   out.key = (cast[o + 3] | (cast[o + 4] << 8)) / 100;
   out.front = cast[o + 5] / 255; out.open = cast[o + 6] / 255; out.shut = cast[o + 7] / 255;
   return out;
 }
-export const newSinger = (): Singer => ({ part: 0, inhales: false, seat: 0, level: 0, key: 0, front: 0, open: 0, shut: 0 });
+export const newSinger = (): Singer => ({ part: 0, inhales: false, i: 0, level: 0, key: 0, front: 0, open: 0, shut: 0 });
 
 /** The mouths of a choir as one, each singer counting by how loud they are; `part`: only that part's. */
 export interface Mouth { level: number; front: number; open: number; shut: number; inhales: boolean }

@@ -5638,5 +5638,5 @@ export const es: Record<keyof typeof en, string> = {
   "d.ch.left": "I",
   "d.ch.right": "D",
   "d.ch.stageLabel": "El escenario: {n} cantantes por nota; {parts}",
-  "d.ch.stageTip": "Cada cantante donde se le oye, de izquierda a derecha. Encendido = canta, más arriba = más agudo, discontinuo = toma aire. Arrastra hacia los lados para la anchura",
+  "d.ch.stageTip": "Cada cantante tiene un lugar fijo, y las voces van de izquierda a derecha como se oyen. Encendido = canta. Delante, con luz propia: los solistas, los canales de coro con una sola voz. Arrastra hacia los lados para la anchura",
 };
