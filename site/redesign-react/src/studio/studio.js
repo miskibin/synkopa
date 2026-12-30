@@ -23,7 +23,7 @@ if (options.showModal) {
         ? 'Thanks for downloading!'
         : 'Download Synkopa'
       options.querySelector('#download-note').textContent = direct
-        ? `Your ${platform.name} download should start shortly. If it doesn’t, choose your installer below.`
+        ? `Your ${platform.name} download should start automatically.`
         : 'Choose your free installer under Assets on GitHub.'
       options.classList.toggle('direct', direct)
       options.showModal()
