@@ -94,7 +94,7 @@ export function sampleIcon(s: { name: string; path?: string | null }): string | 
   return libIcon(s.path) ?? guessIcon(s.name);
 }
 
-type ChannelKind = 'sample' | 'synth' | 'hybrid' | 'keys' | 'musicbox' | 'resonator' | 'piano' | 'plugin';
+type ChannelKind = 'sample' | 'synth' | 'hybrid' | 'keys' | 'musicbox' | 'resonator' | 'piano' | 'choir' | 'plugin';
 type ChannelLike = { name: string; kind: ChannelKind; source?: number };
 /** A source by id (a sample channel's sample), for icons read from what the sample is. */
 export type SourceOf = (id: number) => { name: string; path: string } | undefined;
@@ -114,6 +114,7 @@ export function channelIcon(c: ChannelLike, src?: SourceOf): string {
   const i = channelHint(c, src);
   if (i) return i;
   if (c.kind === 'keys' || c.kind === 'piano') return 'piano';
+  if (c.kind === 'choir') return 'vocal';
   if (c.kind === 'musicbox' || c.kind === 'resonator') return 'synth';
   return c.kind === 'synth' || c.kind === 'hybrid' || c.kind === 'plugin' ? 'synth' : 'sample';
 }

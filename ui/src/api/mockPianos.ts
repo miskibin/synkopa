@@ -1,7 +1,8 @@
 // The browser mock's Synkopa Pianos: no sound, only how the strings move (telemetry `pianos`), from
 // the notes that play. Struck strings decay as real ones do, longer in the bass; undamped strings
 // that share partials with them ring along.
-import type { Channel, Id, Note, Project } from './types';
+import { MockNotes } from './mockNotes';
+import type { Channel, Id, Project } from './types';
 
 const LOW = 21, N = 88;
 interface Piano { own: Float32Array; along: Float32Array; until: Float64Array; strings: Uint8Array; pedal: number }
@@ -12,8 +13,7 @@ const SHARED: [number, number][] = [[12, 0.16], [19, 0.1], [24, 0.09], [7, 0.05]
 export class MockPianos {
   private all = new Map<Id, Piano>();
   private last = 0;
-  private songAt: number | null = null;
-  private patAt: { id: Id; beat: number } | null = null;
+  private notes = new MockNotes();
 
   strike(ch: Id, key: number, vel: number, seconds: number) {
     const i = key - LOW; if (i < 0 || i >= N) return;
@@ -26,8 +26,7 @@ export class MockPianos {
   /** `song`, `pat`: where playback is, null when it is not. */
   step(project: Project, song: number | null, pat: { id: Id; beat: number } | null, keys: { ch: Id; key: number }[]) {
     const chans = new Map((project.channels ?? []).filter((c): c is Extract<Channel, { kind: 'piano' }> => c.kind === 'piano').map(c => [c.id, c]));
-    if (chans.size) this.schedule(project, chans, song, pat);
-    this.songAt = song; this.patAt = pat;
+    this.notes.step(project, new Map([...chans].map(([id, c]) => [id, c.root])), song, pat, (ch, key, vel, secs) => this.strike(ch, key, vel, secs));
     const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     for (const [id, p] of this.all) {
@@ -51,25 +50,4 @@ export class MockPianos {
   }
 
   frame() { return [...this.all].map(([chan, p]) => ({ chan, pedal: p.pedal, strings: p.strings })); }
-
-  private schedule(project: Project, chans: Map<Id, Channel>, song: number | null, pat: { id: Id; beat: number } | null) {
-    const spb = 60 / project.bpm;
-    const notes = (list: Note[], from: number, to: number) => {
-      for (const n of list) {
-        if (!chans.has(n.ch) || n.step / 4 < from || n.step / 4 >= to) continue;
-        this.strike(n.ch, n.p ?? chans.get(n.ch)!.root, n.v ?? 0.8, (n.len / 4) * spb);
-      }
-    };
-    if (song != null && this.songAt != null && song > this.songAt && song - this.songAt < 1) for (const c of project.clips) {
-      if (c.kind !== 'pat' || c.muted || project.tracks[c.track]?.muted || song < c.start || this.songAt >= c.start + c.len) continue;
-      const pt = project.patterns.find(x => x.id === c.ref); if (!pt) continue;
-      const a = Math.max(this.songAt, c.start) - c.start + c.offset, len = song - Math.max(this.songAt, c.start), at = a % pt.len;
-      notes(pt.notes, at, at + len);
-      if (at + len > pt.len) notes(pt.notes, 0, at + len - pt.len);
-    }
-    if (pat && this.patAt?.id === pat.id) {
-      const pt = project.patterns.find(x => x.id === pat.id);
-      if (pt) { if (pat.beat >= this.patAt.beat) notes(pt.notes, this.patAt.beat, pat.beat); else notes(pt.notes, 0, pat.beat); }
-    } else if (pat) notes(project.patterns.find(x => x.id === pat.id)?.notes ?? [], 0, pat.beat);
-  }
 }

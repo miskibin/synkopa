@@ -16,8 +16,11 @@
 //   u32 chordAuditionId · f32 chordAuditionPos (last audition to reach audio, seconds or -1)
 //   u32 nPianos × {u32 channel, f32 pedal 0..1, u8 struck[88], u8 along[88]} (the sounding Synkopa Pianos: every
 //       note's strings from A0, 0 still .. 255 full scale, 0.35 dB a step; absent = none)
+//   u32 nChoirs × {u32 channel, u32 nSingers × 8 bytes} (the sounding Synkopa Choirs; one singer: lib/choir.ts `singerAt`)
 //
 // The decoder writes into long-lived objects so a 60 Hz stream does not allocate per frame.
+
+import { SINGER_BYTES } from '../lib/choir';
 
 export const MAGIC = 0x54564157;
 export const SPEC_BANDS = 128;
@@ -56,6 +59,8 @@ export interface Collision { masker: number; protect: number; lo: number; hi: nu
 /** How a sounding Synkopa Piano's strings move: bytes 0..87 after their own hammers, 88..175 along with the others. */
 export interface PianoFrame { pedal: number; strings: Uint8Array }
 const PIANO_BYTES = 8 + 176;
+/** Who sings in a sounding Synkopa Choir: the first `n` singers of `cast` (lib/choir.ts `singerAt`). */
+export interface ChoirFrame { n: number; cast: Uint8Array }
 
 export interface Frame {
   seq: number; beat: number;
@@ -77,6 +82,8 @@ export interface Frame {
   ins: Map<number, { l: number; r: number; rl: number; rr: number }>;
   /** The Synkopa Pianos sounding now, by channel. */
   pianos: Map<number, PianoFrame>;
+  /** The Synkopa Choirs sounding now, by channel. */
+  choirs: Map<number, ChoirFrame>;
   /** fx present in *this* frame (analysis frames only). */
   fxIds: number[];
   rec: RecFrame | null;
@@ -86,7 +93,7 @@ export class TelemetryDecoder {
   frame: Frame = {
     seq: 0, beat: 0, playing: false, recording: false, previewing: false,
     inLevel: 0, previewPos: -1, cpu: 0, chordAuditionId: 0, chordAuditionPos: -1,
-    patBeat: -1, underruns: 0, collisions: [], patCount: 0, patRec: null, ins: new Map(), pianos: new Map(), fxIds: [], rec: null,
+    patBeat: -1, underruns: 0, collisions: [], patCount: 0, patRec: null, ins: new Map(), pianos: new Map(), choirs: new Map(), fxIds: [], rec: null,
   };
   /** Latest analysis per fx id (persists across frames that carry no fx). */
   fx = new Map<number, FxFrame>();
@@ -229,6 +236,21 @@ export class TelemetryDecoder {
       }
       if (f.pianos.size > nPianos) for (const id of [...f.pianos.keys()]) if (!this.seen.has(id)) f.pianos.delete(id);
       this.seen.clear();
+      const nChoirs = o + 4 <= buf.byteLength ? v.getUint32(o, true) : 0; o += 4;
+      for (let i = 0; i < nChoirs; i++) {
+        if (o + 8 > buf.byteLength) return false;
+        const id = v.getUint32(o, true), n = v.getUint32(o + 4, true); o += 8;
+        if (o + n * SINGER_BYTES > buf.byteLength) return false;
+        let e = f.choirs.get(id);
+        if (!e) f.choirs.set(id, e = { n: 0, cast: new Uint8Array(0) });
+        if (e.cast.length < n * SINGER_BYTES) e.cast = new Uint8Array(n * 2 * SINGER_BYTES);
+        e.n = n;
+        e.cast.set(new Uint8Array(buf, o, n * SINGER_BYTES));
+        o += n * SINGER_BYTES;
+        this.seen.add(id);
+      }
+      if (f.choirs.size > nChoirs) for (const id of [...f.choirs.keys()]) if (!this.seen.has(id)) f.choirs.delete(id);
+      this.seen.clear();
     } catch {
       return false;
     }
@@ -259,6 +281,7 @@ export interface EncFrame {
   patCount?: number;
   patRec?: PatRecF | null;
   pianos?: { chan: number; pedal: number; strings: Uint8Array }[];
+  choirs?: { chan: number; cast: Uint8Array }[];
   ins: { id: number; l: number; r: number; rl?: number; rr?: number }[];
   fx: EncFx[];
   rec: null | { track: number; clipStart: number; seconds: number; peakOffset: number; peaks: ArrayLike<number> };
@@ -269,7 +292,8 @@ export function encodeFrame(f: EncFrame): ArrayBuffer {
   const xyBytes = f.fx.reduce((a, e) => a + (e.xy?.length ?? 0) * 4, 0);
   const nCol = f.collisions?.length ?? 0;
   const prBytes = f.patRec ? 12 + 8 + (f.patRec.done.length + f.patRec.held.length) * 20 : 0;
-  const size = 36 + f.ins.length * 20 + 4 + f.fx.length * FX_BYTES + xyBytes + 4 + recBytes + 8 + 4 + 4 + nCol * 28 + 8 + 4 + prBytes + 8 + 4 + (f.pianos?.length ?? 0) * PIANO_BYTES;
+  const size = 36 + f.ins.length * 20 + 4 + f.fx.length * FX_BYTES + xyBytes + 4 + recBytes + 8 + 4 + 4 + nCol * 28 + 8 + 4 + prBytes + 8 + 4 + (f.pianos?.length ?? 0) * PIANO_BYTES
+    + 4 + (f.choirs ?? []).reduce((a, e) => a + 8 + e.cast.length, 0);
   const buf = new ArrayBuffer(size);
   const v = new DataView(buf);
   v.setUint32(0, MAGIC, true);
@@ -337,6 +361,12 @@ export function encodeFrame(f: EncFrame): ArrayBuffer {
     v.setUint32(o, e.chan, true); v.setFloat32(o + 4, e.pedal, true);
     new Uint8Array(buf, o + 8, 176).set(e.strings);
     o += PIANO_BYTES;
+  }
+  v.setUint32(o, f.choirs?.length ?? 0, true); o += 4;
+  for (const e of f.choirs ?? []) {
+    v.setUint32(o, e.chan, true); v.setUint32(o + 4, e.cast.length / SINGER_BYTES, true);
+    new Uint8Array(buf, o + 8, e.cast.length).set(e.cast);
+    o += 8 + e.cast.length;
   }
   return buf;
 }

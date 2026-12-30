@@ -42,8 +42,8 @@ const isBlack = (k: number) => [1, 3, 6, 8, 10].includes(k % 12);
 export function FunctionsPage(props: { channel: () => Channel; cut?: JSX.Element }) {
   const c = props.channel;
   const f = () => funcOf(c());
-  /** A plugin glides by itself or not at all; a piano's strings have one pitch each. */
-  const glides = () => c().kind !== 'plugin' && c().kind !== 'piano';
+  /** A plugin glides by itself or not at all, and so do singers; a piano's strings have one pitch each. */
+  const glides = () => c().kind !== 'plugin' && c().kind !== 'piano' && c().kind !== 'choir';
   const op = (patch: Partial<ChanFunc>) => chanOp(c(), { func: { ...f(), ...patch } });
   const set = (patch: Partial<ChanFunc>, label: TranslationKey, heard?: string) => {
     commit([op(patch)], t(label));
@@ -100,7 +100,7 @@ export function FunctionsPage(props: { channel: () => Channel; cut?: JSX.Element
           <div class="fnct">{t('b.fn.monoCard')}{power(() => f().mono, () => set({ mono: !f().mono }, 'b.fn.notes', t(f().mono ? 'b.fn.poly' : 'b.fn.mono')), 'b.fn.monoCard')}</div>
           <div class="fnbody">
             <SlidePic glide={() => (glides() ? f().glide : 0)} />
-            <Show when={glides()} fallback={<span class="fnhint">{t(c().kind === 'piano' ? 'b.fn.noGlidePiano' : 'b.fn.noGlidePlugin')}</span>}>
+            <Show when={glides()} fallback={<span class="fnhint">{t(c().kind === 'piano' ? 'b.fn.noGlidePiano' : c().kind === 'choir' ? 'b.fn.noGlideChoir' : 'b.fn.noGlidePlugin')}</span>}>
               {knob({ key: 'glide', label: 'b.fn.glide', title: 'b.fn.glideTip', position: () => Math.sqrt(f().glide / 2000), text: () => Math.round(f().glide) + ' ms',
                 patch: v => ({ glide: Math.round(clamp(v, 0, 1) ** 2 * 2000) }), def: 0 })}
             </Show>
