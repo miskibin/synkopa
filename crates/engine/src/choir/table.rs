@@ -231,7 +231,7 @@ impl Shapes {
                     let e: f32 = (1..=(12_000.0 / f0) as usize)
                         .map(|k| {
                             let f = k as f32 * f0;
-                            (10f32.powf((blended(s, step, kind, f) + edge(f)) / 20.0) * weight(f)).powi(2)
+                            (10f32.powf((blended(s, step, kind, f) + rise(f) + edge(f)) / 20.0) * weight(f)).powi(2)
                         })
                         .sum();
                     let open = if step == HUM { -7.0 } else { share(step).iter().zip(CARRY).map(|(w, c)| w * c).sum() };
