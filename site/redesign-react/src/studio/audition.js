@@ -1,5 +1,5 @@
 // Every take has the same 34 s timeline. Keep the requested position even if a
-// second instrument is picked before the browser has loaded the first one.
+// second effect is picked before the browser has loaded the first one.
 const duration = 34
 const clock = (s) => '0:' + String(Math.floor(s)).padStart(2, '0')
 
@@ -14,7 +14,6 @@ export function choices(group, initial, select) {
 
 export function audition(section, initial, display, beforePlay) {
   const group = section.querySelector('.variants')
-  const ensemble = section.querySelector('.ensemble input')
   const box = section.querySelector('.transport')
   box.innerHTML = `
     <button class="listen"><span aria-hidden="true"></span></button>
@@ -92,34 +91,19 @@ export function audition(section, initial, display, beforePlay) {
     sync()
   }
   function select(id, name) {
-    const label = ensemble?.checked ? name + ' with ensemble' : name
-    if (selected === label) return
+    if (selected === name) return
     const resume = !player.paused
     if (resume && player.readyState >= 1)
       position = Math.min(duration, player.currentTime)
-    selected = label
+    selected = name
     player.pause()
-    const take = ensemble?.checked ? 'ensemble-' + id : id
-    player.src = 'studio/prelude-' + take + '.mp3'
-    if (ensemble) {
-      const midi = section.querySelector('a[download]')
-      midi.href = ensemble.checked
-        ? 'studio/prelude-' + take + '.mid'
-        : 'studio/prelude.mid'
-      midi.textContent = ensemble.checked ? 'Ensemble MIDI ↓' : 'Solo MIDI ↓'
-    }
+    player.src = 'studio/prelude-' + id + '.mp3'
     status.textContent = ''
     display(id, name)
     sync()
     if (resume) play()
   }
   choices(group, initial, select)
-  if (ensemble) {
-    ensemble.onchange = () => {
-      const lead = group.querySelector('[aria-pressed=true]')
-      select(lead.value, lead.textContent)
-    }
-  }
   new IntersectionObserver(([entry]) => {
     if (!entry.isIntersecting) player.pause()
   }).observe(section.querySelector('.spread'))

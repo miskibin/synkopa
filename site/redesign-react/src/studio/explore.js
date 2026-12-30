@@ -1,9 +1,6 @@
 import { audition, choices } from './audition'
 import { catalog } from './catalog'
-import { initPiano } from './piano'
-import grand from '../../../../ui/src/art/keys/grand-piano.webp'
-import harp from '../../../../ui/src/art/keys/harp.webp'
-import celesta from '../../../../ui/src/art/keys/celesta.webp'
+import { initLuna } from './luna'
 import bloom from '../../../docs/images/plugin-bloom.webp'
 import patina from '../../../docs/images/plugin-patina.webp'
 import half from '../../../docs/images/plugin-half-speed.webp'
@@ -11,11 +8,6 @@ import score from '../../../docs/images/full-score.webp'
 import tab from '../../../docs/images/compose-tab.webp'
 import roll from '../../../docs/images/compose-piano-after.webp'
 
-const instruments = {
-  'grand-piano': [grand, 'Yamaha C5 · Four dynamic layers'],
-  harp: [harp, 'Plucked strings · Natural decay'],
-  celesta: [celesta, 'Two dynamic layers · One octave up'],
-}
 const effects = {
   'grand-piano': [
     'docs/images/instrument-grand-piano.webp',
@@ -36,25 +28,10 @@ const effects = {
 }
 
 export function initExplore({ $, main, movie, audio, silence }) {
-  const nocturne = initPiano($('#piano'), () => {
+  const luna = initLuna($('#luna'), () => {
     silence()
-    piano.pause()
     fx.pause()
   })
-  const piano = audition(
-    $('#numbers'),
-    'harp',
-    (id, name) => {
-      const [image, detail] = instruments[id]
-      $('.portrait img').src = image
-      $('.portrait figcaption').textContent = name + ' · ' + detail
-    },
-    () => {
-      silence()
-      nocturne.pause()
-      fx.pause()
-    },
-  )
   const fx = audition(
     $('#tools'),
     'bloom',
@@ -67,13 +44,11 @@ export function initExplore({ $, main, movie, audio, silence }) {
     },
     () => {
       silence()
-      nocturne.pause()
-      piano.pause()
+      luna.pause()
     },
   )
   function pause() {
-    nocturne.pause()
-    piano.pause()
+    luna.pause()
     fx.pause()
   }
   audio.addEventListener('play', () => {
