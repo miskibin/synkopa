@@ -3365,8 +3365,8 @@ export class MockBackend implements Backend {
     if (a.mode !== 'apply') {
       const end = Math.max(...cs.map(c => c.start + c.len));
       const after = this.p.clips.reduce((last, c) =>
-        !c.muted && c.kind !== 'auto' && c.start < end + 2 ? Math.max(last, c.start + c.len - end) : last, 0);
-      return { seconds: (Math.min(span, a.beats + 2) + Math.min(after, 2)) * this.spb() };
+        !c.muted && c.kind !== 'auto' && c.start < end + 4 ? Math.max(last, c.start + c.len - end) : last, 0);
+      return { seconds: (Math.min(span, a.beats + 2) + Math.min(after, 4)) * this.spb() };
     }
     return this.bounceInPlace(a.clipIds, undefined, undefined, transitionNames[a.kind]);
   }

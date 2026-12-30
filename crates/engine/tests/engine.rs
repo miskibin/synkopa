@@ -1290,19 +1290,28 @@ fn smart_transition_previews_and_only_changes_the_ending() {
     let never = AtomicBool::new(false);
     let hear = || e.render(c.start, c.start + c.len, 0., 48000).unwrap();
     let dry = hear();
-    for kind in [TapeStop, Stutter, ReverseReverb, FilterSweep, DrumFill] {
-        let mut t =
-            Transition { roll_channel: None, kind, beats: 2., amount: 0.85, mode: TransitionMode::Original, revision: e.revision() };
+    for kind in [TapeStop, Spinback, Stutter, Gate, EchoOut, WashOut, ReverseReverb, FilterSweep, Riser, CymbalSwell, DropOut, DrumFill] {
+        let mut t = Transition {
+            roll_channel: None,
+            kind,
+            style: Default::default(),
+            beats: 2.,
+            amount: 0.85,
+            mode: TransitionMode::Original,
+            revision: e.revision(),
+        };
         for mode in [TransitionMode::Original, TransitionMode::Preview] {
             t.mode = mode;
             let TransitionResult::Preview { seconds } = e.smart_transition(&[c.id], &t, &never).unwrap() else { panic!() };
-            assert!((seconds - dry.len() as f64 / 96000.).abs() < 0.001);
+            // the ending, and at most four beats of its ring-out
+            let (ending, ring) = (dry.len() as f64 / 96000., 4. * 60. / e.project().bpm);
+            assert!(seconds > ending - 0.001 && seconds < ending + ring + 0.001, "{kind:?} {seconds}");
             assert_eq!(e.revision(), t.revision);
         }
         t.mode = TransitionMode::Apply;
         let TransitionResult::Applied(r) = e.smart_transition(&[c.id], &t, &never).unwrap() else { panic!() };
         let p = e.project();
-        assert!(p.clips.iter().any(|a| a.id == r.clip_id && a.len == c.len && a.start == c.start));
+        assert!(p.clips.iter().any(|a| a.id == r.clip_id && a.len >= c.len - 1e-6 && a.start == c.start));
         assert!(p.clips.iter().any(|a| a.id == c.id && a.muted));
         let wet = hear();
         assert_eq!(dry.len(), wet.len());
@@ -1317,16 +1326,24 @@ fn smart_transition_previews_and_only_changes_the_ending() {
 }
 
 #[test]
-fn smart_transition_preview_includes_two_beats_of_the_next_clip() {
+fn smart_transition_preview_includes_a_bar_of_the_next_clip() {
     use wave_engine::engine::{Transition, TransitionKind, TransitionMode, TransitionResult};
     let (e, c) = one_bar_through(FxKind::Eq, &[]);
     let mut p = e.project();
     let next = Clip { id: p.alloc_id(), start: c.start + c.len, ..c.clone() };
     e.apply(&[Op::PutClips { clips: vec![next] }], false, None).unwrap();
     for mode in [TransitionMode::Original, TransitionMode::Preview] {
-        let t = Transition { roll_channel: None, kind: TransitionKind::Stutter, beats: 2., amount: 0.85, mode, revision: e.revision() };
+        let t = Transition {
+            roll_channel: None,
+            kind: TransitionKind::Stutter,
+            style: Default::default(),
+            beats: 2.,
+            amount: 0.85,
+            mode,
+            revision: e.revision(),
+        };
         let TransitionResult::Preview { seconds } = e.smart_transition(&[c.id], &t, &AtomicBool::new(false)).unwrap() else { panic!() };
-        assert!((seconds - 6. * 60. / p.bpm).abs() < 0.001);
+        assert!((seconds - 8. * 60. / p.bpm).abs() < 0.001);
         assert_eq!(e.revision(), t.revision);
     }
 }
@@ -1338,6 +1355,7 @@ fn smart_transition_rejects_bad_windows_and_cancellation_without_mutating() {
     let mut t = Transition {
         roll_channel: None,
         kind: TransitionKind::TapeStop,
+        style: Default::default(),
         beats: 8.,
         amount: 1.,
         mode: TransitionMode::Apply,
@@ -1439,6 +1457,7 @@ fn smart_transition_roll_uses_the_project_sampler_and_respects_pan() {
     let never = AtomicBool::new(false);
     let mut t = Transition {
         kind: TransitionKind::SnareRoll,
+        style: Default::default(),
         roll_channel: None,
         beats: 2.,
         amount: 0.6,

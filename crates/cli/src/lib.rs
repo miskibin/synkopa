@@ -110,8 +110,11 @@ EDIT  (all edits are one undo step each; --if-revision N refuses to act if the p
                                            pitch and stretch; a stretched clip's part is rendered to a new file)
   variation --clip ID --kind answer|shadow|arpeggio [--source-channel ID] [--target ID]
                                   [--octave -1|0|1] [--plan] add a MIDI pattern or just inspect its notes
-  transition --clip ID[,ID...] --kind tapeStop|stutter|reverseReverb|filterSweep|drumFill|snareRoll
-                                  [--beats 1|2|4|8] [--amount 0.01..1] [--roll-channel ID] (required for snareRoll)
+  transition --clip ID[,ID...] --kind tapeStop|spinback|stutter|gate|echoOut|washOut|reverseReverb|
+                                  filterSweep|riser|cymbalSwell|dropOut|drumFill|snareRoll
+                                  [--beats 1|2|4|8] [--amount 0.01..1]
+                                  [--style toms|breakbeat|ballad|electro|trap|latin] (drumFill, default toms)
+                                  [--roll-channel ID] (required for snareRoll)
   export-in-place --clip ID[,ID...]        render clips (with their mixer effects) to one audio clip on a new
                                            track below them; the originals are muted (one undo step)
   export-in-place --from B --to B [--clip ID[,ID...]]
@@ -1236,6 +1239,9 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             let beats = a.num("beats").map_err(u)?.unwrap_or(2.);
             let amount = a.num("amount").map_err(u)?.unwrap_or(1.);
             let mut args = json!({"clipIds":ids,"kind":kind,"beats":beats,"amount":amount});
+            if let Some(style) = a.get("style") {
+                args["style"] = json!(style);
+            }
             if let Some(id) = a.get("roll-channel") {
                 args["rollChannel"] = json!(id.parse::<u64>().map_err(|_| u("invalid --roll-channel".into()))?);
             }
