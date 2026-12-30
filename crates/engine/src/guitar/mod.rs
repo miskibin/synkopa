@@ -15,7 +15,8 @@
 //! Real time: nothing here allocates, locks or does I/O once built, and the work is bounded by
 //! the six strings.
 
-pub mod body;
+pub mod between;
+mod body;
 pub mod hand;
 pub mod noise;
 pub mod string;
@@ -23,6 +24,7 @@ pub mod string;
 use crate::model::Id;
 use crate::piano::hall::{self, Hall};
 use crate::synth::{pan_gains, Dest};
+use between::{Attack, Between};
 use body::Body;
 use hand::{Hand, Seen, Want};
 use noise::{Blow, Burst, Rng, Squeak};
@@ -94,7 +96,7 @@ impl Default for Params {
             noise: 1.0,
             strum: 30.0,
             mute: 0.0,
-            vibrato: 0.25,
+            vibrato: 0.0,
             width: 1.0,
             space: 0.17,
             room: 0.42,
@@ -220,6 +222,8 @@ pub struct GuitarInst {
     /// The push of each finger through the string into the top, and what of it the strings feel.
     pushes: [Blow; STRINGS],
     knock: noise::Buf,
+    between: Between,
+    live_play: bool,
     /// Fingertip or nail on each string, and knocks on the wood.
     ticks: [Burst; STRINGS],
     wood: [Burst; 2],
@@ -280,6 +284,8 @@ impl GuitarInst {
             squeaks: [Squeak::default(); STRINGS],
             pushes: [Blow::default(); STRINGS],
             knock: [0.0; CHUNK],
+            between: Between::new(sr),
+            live_play: false,
             ticks: [Burst::default(); STRINGS],
             wood: [Burst::default(); 2],
             blow: Blow::default(),
@@ -340,6 +346,7 @@ impl GuitarInst {
         if self.events.len() + 2 > self.events.capacity() || vel <= 0.0 {
             return;
         }
+        self.live_play = false;
         let at = self.now + delay as u64;
         let end = at + len.max(1) as u64;
         self.dest = Some(dest);
@@ -355,6 +362,11 @@ impl GuitarInst {
         self.push(Event { at: end, ev: Ev::Off { id } });
     }
 
+    /// Tells the hands what they will have to play next, `delay` samples from now: they get ready.
+    pub fn coming(&mut self, delay: u32, high: u8, low: u8, notes: u8) {
+        self.between.coming(Attack { at: self.now + delay as u64, high, low, notes });
+    }
+
     /// A slide note: the nearest sounding string is taken to `key` over `len` samples.
     pub fn slide(&mut self, delay: u32, key: u8, len: u32) {
         self.push(Event { at: self.now + delay as u64, ev: Ev::Slide { key, len } });
@@ -366,6 +378,7 @@ impl GuitarInst {
             return;
         }
         self.dest = Some(dest);
+        self.live_play = true;
         if (art::FIRST..=art::LAST).contains(&key) {
             self.push(Event { at: self.now, ev: Ev::Art { bit: 1 << (key - art::FIRST), on: true } });
             return;
@@ -434,6 +447,7 @@ impl GuitarInst {
         self.squeaks = [Squeak::default(); STRINGS];
         self.pushes = [Blow::default(); STRINGS];
         self.knock = [0.0; CHUNK];
+        self.between.reset();
         self.ticks = [Burst::default(); STRINGS];
         self.wood = [Burst::default(); 2];
         self.pull = [[0.0; CHUNK]; STRINGS];
@@ -547,6 +561,8 @@ impl GuitarInst {
             }
         }
         hits.sort_unstable_by_key(|h| std::cmp::Reverse(h.key));
+        let loud = hits.iter().map(|h| h.vel * h.gain).fold(0f32, f32::max).min(1.5);
+        self.between.struck(Attack { at: self.now, high: hits[0].key, low: hits[n - 1].key, notes: n as u8 }, loud, self.live_play);
         if n == 1 {
             if let Some(s) = self.joins(&hits[0]) {
                 self.join(s, hits[0]);
@@ -708,7 +724,7 @@ impl GuitarInst {
         let semi = f.semi;
         let (ring, touch) = (RING * self.p.sustain, self.touch(s));
         self.strings[s].tune(semi + self.p.tune, ring, touch);
-        self.strings[s].pluck(loud, at, soft, 0.52 + 0.20 * r2);
+        self.strings[s].pluck(loud, at, soft, (0.7 + 0.20 * r2).min(0.95));
         // the brush of the fingertip before the string goes
         let n = p.noise * loud;
         self.ticks[s].start(0.07 * (1.0 + 0.8 * self.rng.next()) * n * (0.6 + 0.8 * p.attack + 5.0 * nail + if dead { 2.0 } else { 0.0 }) * (1.0 + 0.4 * r1), 1800.0 + 4500.0 * p.attack, 1.6, 0.0006, 0.009, self.sr);
@@ -815,7 +831,7 @@ impl GuitarInst {
         let f_slides = matches!(f.path, Some((Move::Slide, ..)));
         let st = &self.strings[s];
         // a string swinging wide is tighter: loud notes start a few cents sharp
-        semi += 0.10 * (st.level * st.level).min(1.5);
+        semi += 0.03 * (st.level * st.level).min(1.5);
         let wound = st.make.winding;
         let touch = self.touch(s);
         let ring = RING * self.p.sustain;
@@ -924,9 +940,9 @@ impl GuitarInst {
             for i in 0..m {
                 x[i] += knock[i];
             }
-            self.knock = knock;
             let (mut l, mut r) = ([0f32; CHUNK], [0f32; CHUNK]);
             let still = self.body.run(&x[..m], &mut l, &mut r);
+            self.between.run(self.now, m, self.p.noise, &mut l, &mut r);
             self.stage(&mut l, &mut r, m);
 
             let (g0, g1) = self.gain;

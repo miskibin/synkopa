@@ -62,7 +62,7 @@ pub fn appetite() -> Arc<[[f32; 2]]> {
         .filter(|m| m.0 > 300.0)
         .map(|(f, q)| {
             let u = (rng.next() * 0.5 + 0.5).clamp(0.02, 0.98);
-            (f, q * 1.2, -u.ln() * (0.35 + 0.35 * f * 1e-3).min(1.6))
+            (f, q * 1.2, -u.ln() * (0.35 + 0.35 * f * 1e-3).min(1.6) * 8.0)
         })
         .collect();
     (0..(TOP / GRID) as usize + 2)
@@ -182,15 +182,18 @@ impl Str {
         for i in 0..MODES {
             let n = Self::number(i);
             let along = i >= ACROSS;
+            let k = n * f0 * 1e-3;
             // along the top the string is a hair sharp: the bridge gives way less
             let hz = n * f0 * ((1.0 + b * n * n) / (1.0 + b)).sqrt();
             let [eat, pull] = self.eat[((hz / GRID) as usize).min(self.eat.len() - 1)];
             // no string is quite round: along the top each mode sits a fraction of a hertz off
             let uneven = ((n * 12.9898 + self.make.key as f32 * 78.233 + (semi + 0.5).floor() * 3.17).sin() * 43758.547).fract();
-            let hz = if along { hz + 0.42 * uneven } else { hz + (pull * self.make.grip / TAU).clamp(-1.2, 1.2) };
+            // the player tunes the note, so the wood pulls only what lies above it
+            let (pull, uneven) = if n < 1.5 { (0.0, uneven - 0.5) } else { (pull, uneven) };
+            let hz = if along { hz + 0.35 * uneven * (1.0 + 0.5 * k).min(6.0) } else { hz + (pull * self.make.grip / TAU).clamp(-1.2, 1.2) };
             let k = hz * 1e-3;
             let own = (l0 + l1 * k + l2 * k * k) * stop;
-            let body = eat * self.make.grip * if along { 0.12 } else { 1.0 };
+            let body = eat * self.make.grip * if along { 0.05 } else { 1.0 };
             let mut loss = (own + body) / ring;
             let t = &touch;
             if t.flesh > 0.0 {
