@@ -191,13 +191,21 @@
           </ol>
 
           <h3 id="smart-transitions">Add a transition to a clip ending</h3>
-          <p>To slow down the guitar while the drums keep playing, right-click the guitar clip and choose <strong>Smart Transitions…</strong>. For a stop across the whole beat, select the instruments together first and right-click one of the selected clips. Audio and pattern clips can be mixed.</p>
-          <figure><img src="images/smart-transitions.png" loading="lazy" alt="Smart Transitions set to Snare Roll with the project’s 808 Clap channel selected"></figure>
+          <p>To slow down the guitar while the drums keep playing, right-click the guitar clip and choose <strong>Smart Transitions…</strong>. For an ending across the whole beat, select the instruments and the drums together first and right-click one of the selected clips. Audio and pattern clips can be mixed.</p>
+          <figure><img src="images/smart-transitions.png" loading="lazy" alt="Smart Transitions with twelve endings and Drum Fill set to Live Toms"></figure>
           <ol class="steps">
-            <li>Choose <strong>Tape Stop</strong> for a slowdown, <strong>Stutter</strong> for accelerating repeats, <strong>Reverse Reverb</strong> for a swell from the selected sound, <strong>Filter Sweep</strong> to thin out the low end and gate the last pulses, or <strong>Drum Fill</strong> for a roll. <strong>Snare Roll</strong> plays a sample channel from your project. Check the suggested channel beside the button or select another sampler. <strong>Factory Toms</strong> uses the built-in kit.</li>
-            <li>Pick the last 1, 2, 4 or 8 beats of the selection. <strong>Amount</strong> controls how early Tape Stop starts braking or how much of the other effects you hear.</li>
-            <li>Compare <strong>Original</strong> and <strong>Preview</strong>. Both play the ending with the surrounding tracks, up to two beats of lead-in and up to two beats of the following section. Master effects are outside the preview. <kbd>Esc</kbd> cancels a render or closes the idle dialog.</li>
-            <li>Click <strong>Apply</strong>.<span class="result">Synkopa renders the whole selection through its inserts to one audio clip on a new track below, routed to the master. The new clip ends at the selection boundary, including any reverb. The original clips are muted. Press <kbd>Ctrl</kbd>+<kbd>Z</kbd> once to undo.</span></li>
+            <li>Choose an ending. The coloured outline over your clips shows its shape, and the text below says what it does.
+              <ul>
+                <li><strong>Tape Stop</strong> slows to a halt, <strong>Spinback</strong> rewinds the record, <strong>Stutter</strong> repeats the attack faster and faster, <strong>Gate Chop</strong> cuts the sound into quickening pulses.</li>
+                <li><strong>Echo Out</strong> and <strong>Wash Out</strong> let the phrase ring over the next section in an echo or a large hall. <strong>Filter Sweep</strong> thins out the low end, so the bass returns on the downbeat.</li>
+                <li><strong>Reverse Reverb</strong> and <strong>Riser</strong> build up to the first notes of the next section, so place that section first. <strong>Cymbal Swell</strong> peaks on the downbeat. <strong>Drop Out</strong> stops everything for a breath before the hit.</li>
+                <li><strong>Drum Fill</strong> plays drums over the last beats.</li>
+              </ul>
+            </li>
+            <li>For <strong>Drum Fill</strong>, pick the player: <strong>Live Toms</strong>, <strong>Breakbeat</strong>, <strong>Ballad</strong>, <strong>Electro 808</strong>, <strong>Trap</strong> or <strong>Latin</strong>. <strong>Snare Roll</strong> uses a sample channel from your project instead: check the suggested channel or select another one.<span class="result">Drum notes in the selected patterns rest during the fill, except the kick, and the other instruments play on. Drums inside an audio clip, and drums you did not select, are not silenced.</span></li>
+            <li>Pick the last 1, 2, 4 or 8 beats of the selection, or drag the left edge of the coloured window on the timeline. Each ending starts at a length that suits it. <strong>Amount</strong> controls how strong the effect is, or how much the drummer plays.</li>
+            <li>Compare <strong>Original</strong> and <strong>Preview</strong>. Both play the ending with the surrounding tracks, up to two beats of lead-in and up to four beats of the following section. Master effects are outside the preview. <kbd>Esc</kbd> cancels a render or closes the idle dialog.</li>
+            <li>Click <strong>Apply</strong>.<span class="result">Synkopa renders the whole selection through its inserts to one audio clip on a new track below, routed to the master. An echo, reverb or cymbal rings on past the end of the selection, so the new clip can be up to eight seconds longer. The original clips are muted. Press <kbd>Ctrl</kbd>+<kbd>Z</kbd> once to undo.</span></li>
           </ol>
           <p>Choose audible clips spanning at least one beat and at most two minutes. Split a longer clip first if you only want to print its last phrase. Automation still affects the render.</p>
 

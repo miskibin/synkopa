@@ -15,6 +15,8 @@ export function createAudition(onClose: () => void, ready: () => boolean, submit
   const [busy, setBusy] = createSignal(false);
   const [playing, setPlaying] = createSignal<Mode | null>(null);
   const [error, setError] = createSignal('');
+  /** When the running audition started and how long it plays, for a playhead. */
+  let started = 0, length = 0;
   let timer: ReturnType<typeof setTimeout>;
   let disposed = false;
   let cancelled = false;
@@ -58,6 +60,8 @@ export function createAudition(onClose: () => void, ready: () => boolean, submit
       if ('cancelled' in r) return;
       if ('seconds' in r) {
         if (disposed || cancelled) { await be().previewStop(); return; }
+        started = performance.now();
+        length = r.seconds;
         setPlaying(mode);
         timer = setTimeout(() => setPlaying(null), r.seconds * 1000);
       } else {
@@ -77,7 +81,7 @@ export function createAudition(onClose: () => void, ready: () => boolean, submit
   const Actions = () => (
       <div class="tr-actions">
         <For each={['original', 'preview'] as const}>{mode =>
-          <button class="smallbtn" disabled={busy() || !ready()} aria-pressed={playing() === mode ? 'true' : 'false'} onClick={() => void run(mode)}>
+          <button class={['smallbtn', { playing: playing() === mode }]} disabled={busy() || !ready()} aria-pressed={playing() === mode ? 'true' : 'false'} onClick={() => void run(mode)}>
             <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true">
               <path d={playing() === mode ? 'M1 1h8v8H1Z' : 'M2 0L10 5L2 10Z'} />
             </svg>
@@ -90,5 +94,7 @@ export function createAudition(onClose: () => void, ready: () => boolean, submit
         </button>
       </div>
   );
-  return { busy, silence, close, error, Actions };
+  /** Seconds into the running audition, or null. */
+  const position = () => (playing() ? Math.min(length, (performance.now() - started) / 1000) : null);
+  return { busy, playing, position, silence, close, error, Actions };
 }
