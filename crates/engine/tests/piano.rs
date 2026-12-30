@@ -267,6 +267,18 @@ fn a_tap_within_one_block_ends() {
 }
 
 #[test]
+fn a_key_struck_twice_within_one_block_ends() {
+    let mut p = dry(|_| {});
+    p.key_down(33, 0.8, DEST);
+    p.key_down(33, 0.8, DEST);
+    run(&mut p, 0.3);
+    p.key_up(33);
+    let x = run(&mut p, 3.0);
+    let end = db(rms(secs(&x, 2.5, 3.0)), rms(secs(&x, 0.0, 0.02)));
+    assert!(end < -35.0, "the first strike still rings at {end:.1} dB");
+}
+
+#[test]
 fn ringing_strings_follow_the_tuning() {
     // a struck C4 in tune with the open strings, or with them left behind
     let answer = |tune: f32| {

@@ -8,7 +8,7 @@ import { tempoClock } from '../lib/tempoLane';
 import { createAudition } from './SmartAudition';
 import { projectRevision } from '../state/edit';
 import { S, srcOf } from '../state/store';
-import { channelSoloActive } from '../lib/audibility';
+import { channelSoloActive, trackAudible } from '../lib/audibility';
 import { ChannelIcon } from '../ui/ChannelIcon';
 import { Glyph } from '../ui/Glyph';
 import { Knob } from '../ui/Knob';
@@ -33,7 +33,7 @@ export function TransitionDialog(props: { clips: Clip[]; close: () => void }) {
     const end = Math.max(...clips.map(c => c.start + c.len));
     const clock = tempoClock(S.project.tempoPoints, S.project.bpm), { secondsAt } = clock;
     const revision = projectRevision();
-    const invalid = end - start < 1 - 1e-6 || secondsAt(end) - secondsAt(start) > 120 || clips.some(c => c.muted);
+    const invalid = end - start < 1 - 1e-6 || secondsAt(end) - secondsAt(start) > 120 || clips.some(c => c.muted || !trackAudible(S.project.tracks, c.track));
     const p = S.project, channels = p.channels ?? [];
     const solo = channelSoloActive(channels, p.tracks);
     const patterns = new Set(clips.filter(c => c.kind === 'pat').map(c => c.ref));

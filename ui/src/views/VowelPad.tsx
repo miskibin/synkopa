@@ -11,7 +11,7 @@ import { captureArmed, capturePair, noteManualTweak, paramMenu } from '../state/
 import { commit, Gesture } from '../state/edit';
 import { tele } from '../state/telemetry';
 import { openMenu, say } from '../state/ui';
-import { track } from '../ui/drag';
+import { dblCheck, track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
 import { gestName, setOps, shown, type InstPanel } from './instPanel';
 
@@ -49,7 +49,7 @@ export function VowelPad(props: { p: InstPanel<ChoirParam> }) {
     e.preventDefault();
     const el = e.currentTarget as HTMLElement, r = el.getBoundingClientRect();
     el.focus({ preventScroll: true });
-    if (e.altKey) return set(p.table.knob('front').def, p.table.knob('open').def);
+    if (e.altKey || dblCheck('chv' + p.chan().id)) return set(p.table.knob('front').def, p.table.knob('open').def);
     const caps = begin(), g = caps ? null : new Gesture(t('d.ch.vowel'));
     const move = (ev: PointerEvent) => {
       const x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
@@ -98,8 +98,7 @@ export function VowelPad(props: { p: InstPanel<ChoirParam> }) {
   });
   return (
     <div class="ch-plane">
-      <div class="ch-pad" role="group" tabindex="0" aria-label={t('d.ch.vowelLabel', { front: Math.round(front()), open: Math.round(open()) })} title={t('d.ch.vowelTip')} onPointerDown={down} onKeyDown={key} onContextMenu={menu}
-        onDblClick={() => set(p.table.knob('front').def, p.table.knob('open').def)}>
+      <div class="ch-pad" role="group" tabindex="0" aria-label={t('d.ch.vowelLabel', { front: Math.round(front()), open: Math.round(open()) })} title={t('d.ch.vowelTip')} onPointerDown={down} onKeyDown={key} onContextMenu={menu}>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0H100V45L50 100L0 40Z" /><path d="M50 0V100M0 40L50 50L100 45" /></svg>
         <div class="ch-at" style={at(front(), open())} />
         <For each={[0, 1, 2, 3]}>{i => <i class="ch-live" style={{ '--part': `var(--ch-part${i})` }} ref={el => { dots[i] = el; }} />}</For>

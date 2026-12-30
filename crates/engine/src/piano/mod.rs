@@ -320,7 +320,7 @@ impl PianoInst {
         }
         let old = std::mem::take(&mut self.live[k]);
         if old != 0 {
-            self.push(Event { at: self.now, ev: Ev::Off { id: old } });
+            self.end(old);
         }
         let id = self.new_id();
         self.live[k] = id;
@@ -333,11 +333,15 @@ impl PianoInst {
     pub fn key_up(&mut self, key: u8) {
         let id = std::mem::take(&mut self.live[key as usize & 127]);
         if id != 0 {
-            // pressed and let go before the same block: the note is still to come, and is a short one
-            let waits = self.events.iter().any(|e| matches!(e.ev, Ev::On { id: on, .. } if on == id));
-            let at = self.now + if waits { (0.02 * self.sr) as u64 } else { 0 };
-            self.push(Event { at, ev: Ev::Off { id } });
+            self.end(id);
         }
+    }
+
+    fn end(&mut self, id: u32) {
+        // pressed and let go before the same block: the note is still to come, and is a short one
+        let waits = self.events.iter().any(|e| matches!(e.ev, Ev::On { id: on, .. } if on == id));
+        let at = self.now + if waits { (0.02 * self.sr) as u64 } else { 0 };
+        self.push(Event { at, ev: Ev::Off { id } });
     }
 
     pub fn sustain(&mut self, down: bool) {

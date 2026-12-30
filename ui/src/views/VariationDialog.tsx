@@ -72,7 +72,9 @@ export function VariationDialog(props: { clip: Clip; close: () => void }) {
     setProblem('');
     try {
       const request = args('plan');
-      const r = await enqueue(async () => id === generation ? be().smartVariation(request) : null);
+      // after the edits made so far, but not ahead of the next ones: a long clip takes a while to analyse
+      await enqueue(() => Promise.resolve());
+      const r = id === generation ? await be().smartVariation(request) : null;
       if (id !== generation) return;
       if (r && 'notes' in r) setPlan(r);
       else setProblem(t('b.tr.invalid'));

@@ -2778,7 +2778,9 @@ fn shutdown(h: &AppHandle, app: &App) -> plugins::Live {
     if let Some(w) = h.try_state::<wave_plugin_windows::Service>() {
         w.close_all();
     }
+    app.stems_cancel.store(true, Ordering::Relaxed);
     app.audio.stop();
+    fission::wait_stopped();
     // a normal exit: the user already answered the unsaved-changes question
     app.recovery.close();
     // nothing is suspect when Synkopa left the front door

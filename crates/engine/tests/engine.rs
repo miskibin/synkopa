@@ -1326,6 +1326,25 @@ fn smart_transition_previews_and_only_changes_the_ending() {
 }
 
 #[test]
+fn a_smart_transition_beside_a_soloed_track_is_heard() {
+    use wave_engine::engine::{Transition, TransitionKind, TransitionMode, TransitionResult};
+    let (e, c) = one_bar_through(FxKind::Eq, &[]);
+    let track = e.project().tracks[c.track as usize].id;
+    e.apply(vec![Op::SetTrack { id: track, patch: TrackPatch { solo: Some(true), ..Default::default() } }]).unwrap();
+    let t = Transition {
+        roll_channel: None,
+        kind: TransitionKind::TapeStop,
+        style: Default::default(),
+        beats: 2.,
+        amount: 0.85,
+        mode: TransitionMode::Apply,
+        revision: e.revision(),
+    };
+    let TransitionResult::Applied(_) = e.smart_transition(&[c.id], &t, &AtomicBool::new(false)).unwrap() else { panic!() };
+    assert!(rms(&e.render(c.start, c.start + c.len, 0., 48000).unwrap()) > 0.001, "the printed clip is silent");
+}
+
+#[test]
 fn smart_transition_fills_a_pattern_of_hats_alone() {
     use wave_engine::engine::{FillStyle, Transition, TransitionKind, TransitionMode, TransitionResult};
     let mut p = Project::sketch();

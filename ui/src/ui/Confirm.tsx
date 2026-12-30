@@ -10,10 +10,10 @@ import { modal } from './modal';
 type Answer = 'save' | 'discard' | 'cancel';
 const [ask, setAsk] = createSignal<{ what: string; done: (a: Answer) => void } | null>(null);
 
-/** Resolves 'discard' straight away when nothing is unsaved. */
-export function confirmUnsaved(what: string): Promise<Answer | 'busy'> {
+/** Resolves 'discard' straight away when nothing is unsaved (`unsure`: the engine has not said, so ask). */
+export function confirmUnsaved(what: string, unsure = false): Promise<Answer | 'busy'> {
   if (ask()) return Promise.resolve('busy'); // keep the first confirmation actionable
-  if (!S.dirty) return Promise.resolve('discard');
+  if (!S.dirty && !unsure) return Promise.resolve('discard');
   return new Promise(res => setAsk({ what, done: a => { setAsk(null); res(a); } }));
 }
 

@@ -286,6 +286,8 @@ pub struct Hall {
     slice: usize,
     h: usize,
     t: usize,
+    /// Long blocks heard since the last reset; `big` holds older ones, which no longer sound.
+    heard: usize,
     gate: f32,
     hold: usize,
 }
@@ -337,6 +339,7 @@ impl Hall {
             slice: 0,
             h: 0,
             t: 0,
+            heard: 0,
             gate: 1.0,
             hold: 0,
         }
@@ -360,17 +363,17 @@ impl Hall {
         [self.next.replace(ir), self.old.take()]
     }
 
+    /// Forgets the sound. Runs on the audio thread, so the long delay line (megabytes) is not cleared.
     pub fn reset(&mut self) {
         let zero = Complex32::default();
         for c in &mut self.ch {
             c.x.fill(0.0);
             c.fdl.fill(zero);
-            c.big.fill(zero);
             c.sum.fill(zero);
             c.now.fill(0.0);
             c.out = [0.0; HOP];
         }
-        (self.at, self.slice, self.h, self.t) = (0, 0, 0, 0);
+        (self.at, self.slice, self.h, self.t, self.heard) = (0, 0, 0, 0, 0);
         // nothing of the old room is left to fade
         if self.old.is_none() {
             if let Some(x) = self.next.take() {
@@ -462,6 +465,7 @@ impl Hall {
         }
         if filled {
             self.t = (self.t + 1) % cap;
+            self.heard = (self.heard + 1).min(cap);
             for c in &mut self.ch {
                 self.time.copy_from_slice(&c.x);
                 let slot = &mut c.big[self.t * w2..][..w2];
@@ -474,7 +478,7 @@ impl Hall {
         let s = self.slice;
         let (a, b) = (ir.ntail * s / SLICES, ir.ntail * (s + 1) / SLICES);
         for (k, c) in self.ch.iter_mut().enumerate() {
-            for p in a..b {
+            for p in a..b.min(self.heard) {
                 let q = (self.t + cap - p) % cap;
                 mac(&mut c.sum, &c.big[q * w2..][..w2], &ir.tail[k][p * w2..][..w2]);
             }
@@ -526,6 +530,23 @@ mod tests {
             assert!((l[i] - want(0, i)).abs() < 2e-5, "L {i}: {} vs {}", l[i], want(0, i));
             assert!((r[i] - want(1, i)).abs() < 2e-5, "R {i}: {} vs {}", r[i], want(1, i));
         }
+    }
+
+    /// After a reset nothing of the earlier sound comes back.
+    #[test]
+    fn a_reset_forgets_everything() {
+        let sr = 48_000.0;
+        let play = |h: &mut Hall| {
+            let (mut l, mut r) = (vec![0f32; 60_000], vec![0f32; 60_000]);
+            (l[0], r[40]) = (1.0, 0.5);
+            h.process(&mut l, &mut r);
+            (l, r)
+        };
+        let mut used = Hall::new(sr, ir(sr, 0.1));
+        let (mut l, mut r) = (vec![0.7f32; 700_000], vec![-0.7f32; 700_000]);
+        used.process(&mut l, &mut r);
+        used.reset();
+        assert!(play(&mut used) == play(&mut Hall::new(sr, ir(sr, 0.1))));
     }
 
     /// A room that arrives while nothing sounds is there for the first note.

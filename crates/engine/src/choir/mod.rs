@@ -382,7 +382,7 @@ impl ChoirInst {
         }
         for old in [std::mem::take(&mut self.live[k]), std::mem::take(&mut self.kept[k])] {
             if old != 0 {
-                self.push(Event { at: self.now, ev: Ev::Off { id: old } });
+                self.end(old);
             }
         }
         let id = self.new_id();

@@ -6,6 +6,12 @@ export function channelSoloActive(channels: readonly Channel[], tracks: readonly
   return channels.some(c => c.solo && (patternAlone || !tracks.some(t => t.solo && t.instrumentChannel === c.id)));
 }
 
+/** `track_audible_with`: not muted, and soloed while any track is. */
+export function trackAudible(tracks: readonly Track[], index: number) {
+  const tr = tracks[index];
+  return !!tr && !tr.muted && (tr.solo || !tracks.some(t => t.solo));
+}
+
 type SoloTarget = { id: Id; solo: boolean };
 
 /** A dark light joins an existing solo, or simply unmutes if nothing is soloed. */

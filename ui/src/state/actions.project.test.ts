@@ -102,6 +102,15 @@ describe('guardUnsaved', () => {
     expect(await confirmMock()).not.toHaveBeenCalled();
   });
 
+  it('closing does not wait for an engine that never answers', async () => {
+    void edit.enqueue(() => new Promise(() => {}));
+    const m = await confirmMock();
+    m.mockResolvedValueOnce('cancel').mockResolvedValueOnce('discard');
+    expect(await A.closeWindowGuarded()).toBe(false);
+    expect(m).toHaveBeenLastCalledWith(expect.any(String), true); // asked, although nothing is known to be unsaved
+    expect(await A.closeWindowGuarded()).toBe(true);
+  });
+
   it.each(['open', 'template'])('%s lands a running take before asking too', async how => {
     await mock.subscribeTelemetry(noop);
     await mock.transportSet({ rec: true, countIn: false });

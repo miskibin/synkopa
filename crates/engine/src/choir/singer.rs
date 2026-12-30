@@ -6,6 +6,8 @@ use super::table::{low_voice, Shapes, FRONT, HUM, LAYERS, OPEN, REGS, REG_KEYS};
 
 /// Seconds of a breath between two phrases, and its strength against the air of a sung note.
 const DRAW: f32 = 0.45;
+/// Quickness of a singer told to stop at once.
+const HUSH: f32 = 20.0;
 const INHALE: f32 = 5.0;
 
 /// Where a held vowel never stands still: middle (Hz), width (octaves) and movement (dB), as the
@@ -393,7 +395,7 @@ impl Singer {
     pub fn hush(&mut self) {
         self.held = false;
         self.wait = 0.0;
-        self.quick = 20.0;
+        self.quick = HUSH;
         // and draws no breath after it
         self.draw = 2.0 * DRAW;
     }
@@ -463,7 +465,9 @@ impl Singer {
 
         // breath support
         let want = if self.sings { 1.0 } else { 0.0 };
-        let tau = if want > 0.5 { d.attack * self.ease } else { d.release } / 3.2 / self.quick;
+        // hushed, a long Release fades no slower than the usual one
+        let release = if self.quick >= HUSH { d.release.min(0.3) } else { d.release };
+        let tau = if want > 0.5 { d.attack * self.ease } else { release } / 3.2 / self.quick;
         let a = 1.0 - (-dt / tau.max(0.001)).exp();
         self.env[0] += (want - self.env[0]) * a;
         self.env[1] += (self.env[0] - self.env[1]) * a;

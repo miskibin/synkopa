@@ -6,7 +6,7 @@ import type { Channel, ChoirParam } from '../api/types';
 import { CHOIR_LABEL_KEY } from '../lib/automation';
 import { CHOIR, choirParts, choirRound, choirText } from '../lib/choir';
 import { t, type TranslationKey } from '../lib/i18n';
-import { commit } from '../state/edit';
+import { commit, wheelEdit } from '../state/edit';
 import { chanById, chanOp } from '../state/pattern';
 import { radioKeys } from '../ui/radioKeys';
 import { ChoirMouth } from './ChoirMouth';
@@ -48,10 +48,15 @@ export function ChoirPanel(props: { c: ChoirChannel }) {
     </div>
   );
   const step = (id: ChoirParam, tip: TranslationKey) => {
-    const k = CHOIR.knob(id), go = (d: number) => set(id, Math.max(k.min, Math.min(k.max, v(id) + d)));
+    const k = CHOIR.knob(id), to = (d: number) => Math.max(k.min, Math.min(k.max, v(id) + d)), go = (d: number) => set(id, to(d));
     return (
       <div class="ch-step" role="spinbutton" tabindex="0" title={t(tip)} aria-label={t(CHOIR_LABEL_KEY[id])} aria-valuenow={v(id)} aria-valuemin={k.min} aria-valuemax={k.max}
-        onWheel={e => { e.preventDefault(); go(e.deltaY < 0 ? 1 : -1); }}
+        onWheel={e => {
+          e.preventDefault();
+          const d = e.deltaY || e.deltaX; if (!d) return;
+          const x = to(d < 0 ? 1 : -1);
+          if (x !== v(id)) wheelEdit(p.keys + id, gestName(p, id), setOps(p, id, x));
+        }}
         onKeyDown={e => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); go(d); } }}>
         <button tabindex="-1" aria-hidden="true" disabled={v(id) <= k.min} onClick={() => go(-1)}>−</button>
         <b>{v(id)}</b>

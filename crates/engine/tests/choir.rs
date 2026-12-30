@@ -170,6 +170,22 @@ fn live_keys_hold_until_let_go_and_the_pedal_holds_longer() {
     assert!(peak(&run(&mut c, 0.5)) > 1e-4, "a tap is not heard");
     run(&mut c, 2.0);
     assert_eq!(c.sounding(), 0);
+    // pressed twice within one block, by two keyboards
+    c.key_down(64, 0.8, DEST);
+    c.key_down(64, 0.8, DEST);
+    run(&mut c, 0.5);
+    c.key_up(64);
+    run(&mut c, 2.0);
+    assert_eq!(c.sounding(), 0, "the first of two presses hangs");
+}
+
+#[test]
+fn a_restart_does_not_wait_for_a_long_release() {
+    let mut c = dry(|s| s.release = 4000.0);
+    c.key_down(60, 0.9, DEST);
+    run(&mut c, 1.0);
+    c.stop_all();
+    assert!(peak(&run(&mut c, 0.5)[SR as usize / 4..]) < 1e-4, "still singing");
 }
 
 #[test]
