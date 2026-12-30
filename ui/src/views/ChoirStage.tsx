@@ -65,7 +65,7 @@ export function ChoirStage(props: { p: InstPanel<ChoirParam> }) {
         looks = places.map(q => kept[old.findIndex(o => o.part === q.part && o.i === q.i)] ?? look());
         fronts = solos.map((_, i) => fronts[i] ?? look());
       }
-      const dt = Math.min(0.1, (now - last) / 1000); last = now;
+      const dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now;
       for (const l of looks) l.toLevel = l.toOpen = l.toBreath = 0;
       for (const l of fronts) l.toLevel = l.toOpen = l.toBreath = 0;
       for (const x of names) x.clear();
