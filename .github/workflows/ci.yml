@@ -228,7 +228,9 @@ jobs:
       - name: Synkopa Amber
         run: node scripts/build-demo-synth.mjs --debug
       # under a virtual display: the plugin-window tests open real windows and click them
-      - run: xvfb-run -a -s "-screen 0 1600x900x24" cargo test --workspace --exclude wave-engine
+      # -noreset: without it Xvfb restarts whenever its last client leaves, and a test that connects
+      # at that moment is cut off ("Connection reset by peer")
+      - run: xvfb-run -a -s "-screen 0 1600x900x24 -noreset" cargo test --workspace --exclude wave-engine
         env:
           # the LV2 tests fail instead of skipping when lilv or the plugins above are missing
           WAVE_REQUIRE_LV2: ${{ env.REQUIRE_LV2 || '1' }}
