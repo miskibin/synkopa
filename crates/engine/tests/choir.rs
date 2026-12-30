@@ -72,6 +72,38 @@ fn every_voice_is_in_tune() {
     }
 }
 
+/// High up only a few partials are left; without the second a soprano sounds hollow.
+#[test]
+fn a_high_soprano_is_not_hollow() {
+    let mut under = 0.0;
+    for (singer, key) in [1, 2, 3, 4].into_iter().flat_map(|s| [79u8, 81, 82].map(|k| (s, k))) {
+        let mut c = dry(|s| {
+            plain(s);
+            s.section = 3.0;
+            s.singer = singer as f32;
+            s.front = 30.0;
+            s.open = 100.0;
+        });
+        c.note(0, SR * 2, key, 0.7, DEST, 0.0, 1.0, 0.0);
+        run(&mut c, 0.8);
+        let x = run(&mut c, 0.5);
+        let f0 = 440.0 * 2f64.powf((pitch(&x) - 69.0) / 12.0);
+        let level = |f: f64| {
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, v) in x.iter().enumerate() {
+                let hann = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / x.len() as f64).cos();
+                let (s, k) = (std::f64::consts::TAU * f * i as f64 / SR as f64).sin_cos();
+                re += *v as f64 * hann * k;
+                im += *v as f64 * hann * s;
+            }
+            10.0 * (re * re + im * im).log10()
+        };
+        under += (level(f0) - level(2.0 * f0)) / 12.0;
+    }
+    println!("second partial {under:.1} dB under the first");
+    assert!(under < 14.0, "the second partial is {under:.1} dB under the first");
+}
+
 #[test]
 fn a_slide_note_and_the_wheel_bend_a_sounding_voice() {
     let mut c = dry(plain);

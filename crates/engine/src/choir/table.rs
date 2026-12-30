@@ -109,6 +109,22 @@ fn blended(s: usize, step: usize, kind: usize, hz: f32) -> f32 {
     db + 1.5 * (hz / 4500.0).log2().clamp(0.0, 1.0)
 }
 
+/// What a soprano's top notes need over the table, dB. It ends at E5; from F#5 up the second partial
+/// would fall into the valley above the first resonance and leave nearly a pure tone, hollow. Singers
+/// open the mouth there instead: the second stays some 9 dB under the first on "a", 11 on "u" and 19
+/// on "i" (medians of eight women of VocalSet at F#5 and G5).
+fn top(s: usize, step: usize, place: usize) -> impl Fn(f32) -> f32 {
+    let (reg, layer) = (place % REGS, place / REGS);
+    let kind = layer.saturating_sub(1) * REGS + reg;
+    let at = |f: f32| blended(s, step, kind, f);
+    let open = (step / FRONT) as f32 / (OPEN - 1) as f32;
+    let front = (step % FRONT) as f32 / (FRONT - 1) as f32;
+    let want = at(840.0) - 9.0 - (1.0 - open) * (2.0 + 8.0 * front);
+    let lack =
+        if s >= 4 || step == HUM || reg != REGS - 1 { 0.0 } else { (want - (at(1580.0) + at(1680.0) + at(1780.0)) / 3.0).clamp(0.0, 12.0) };
+    move |hz| lack * (-((hz / 1720.0).log2() / 0.24).powi(2)).exp()
+}
+
 /// Every mouth of the choir as a response in time, for one sample rate.
 pub struct Shapes {
     pub sr: u32,
@@ -207,13 +223,15 @@ impl Shapes {
                     let kind = layer.saturating_sub(1) * REGS + reg;
                     // the upper partials join a new note late and leave it early
                     let dark = |f: f32| if layer == 0 { -5.0 * (f / 600.0).max(1.0).log2().min(3.2) } else { 0.0 };
-                    let db: Vec<f32> = (0..=n / 2).map(|i| blended(s, step, kind, hz(i)) + edge(hz(i)) + dark(hz(i))).collect();
+                    let rise = top(s, step, place);
+                    let shape = |f: f32| blended(s, step, kind, f) + rise(f) + edge(f) + dark(f);
+                    let db: Vec<f32> = (0..=n / 2).map(|i| shape(hz(i))).collect();
                     // the same loudness for every mouth, at the middle of its register
                     let f0 = 440.0 * 2f32.powf((REG_KEYS[low_voice(s) as usize][reg] - 69.0) / 12.0);
                     let e: f32 = (1..=(12_000.0 / f0) as usize)
                         .map(|k| {
                             let f = k as f32 * f0;
-                            (10f32.powf((blended(s, step, kind, f) + edge(f)) / 20.0) * weight(f)).powi(2)
+                            (10f32.powf((blended(s, step, kind, f) + rise(f) + edge(f)) / 20.0) * weight(f)).powi(2)
                         })
                         .sum();
                     let open = if step == HUM { -7.0 } else { share(step).iter().zip(CARRY).map(|(w, c)| w * c).sum() };
