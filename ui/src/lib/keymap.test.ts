@@ -1,7 +1,7 @@
 // Remappable shortcuts (#723): how a press becomes a binding, how a saved table is read back,
 // how a key moves between commands without two sharing one, and what the app's key handler sees.
 import { describe, expect, it } from 'vitest';
-import { ALIASES, bind, bindingOf, comboOf, commandAt, eventAs, isReserved, KEY_COMMANDS, normalizeCombo, parseOverrides, pluginWindowKeys, remap, reset, showCombo } from './keymap';
+import { ALIASES, bind, bindingOf, canBind, comboOf, commandAt, eventAs, heldMods, isReserved, KEY_COMMANDS, normalizeCombo, parseOverrides, pluginWindowKeys, remap, reset, showCombo } from './keymap';
 
 const press = (code: string, mods: Partial<Record<'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey', boolean>> = {}, key = '') =>
   ({ code, key, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods });
@@ -146,4 +146,22 @@ it("a key the user gave a command before it became another command's default sta
   expect(o).toEqual({ record: 'Ctrl+Space', pause: null });
   expect(commandAt('Ctrl+Space', o)?.id).toBe('record');
   expect(parseOverrides({ play: 'KeyR', record: 'Space' })).toEqual({ play: 'KeyR', record: 'Space' });
+});
+
+describe('combinations of three keys', () => {
+  const redoShift = press('KeyZ', { ctrlKey: true, shiftKey: true });
+  it('Redo can be Ctrl+Shift+Z alone; no other command can take its second key', () => {
+    expect(canBind('redo', 'Ctrl+Shift+KeyZ')).toBe(true);
+    expect(canBind('metronome', 'Ctrl+Shift+KeyZ')).toBe(false);
+    expect(canBind('metronome', 'Ctrl+Shift+KeyK')).toBe(true);
+    const o = bind({}, 'redo', 'Ctrl+Shift+KeyZ').next;
+    expect(remap(redoShift, o)).toEqual({ combo: 'Ctrl+KeyY' });
+    expect(remap(press('KeyY', { ctrlKey: true }), o)).toBe('swallow');
+    expect(parseOverrides(JSON.parse(JSON.stringify(o)))).toEqual(o); // kept after a restart
+    expect(parseOverrides({ metronome: 'Ctrl+Shift+KeyZ' })).toEqual({});
+  });
+  it('shows the modifiers held so far', () => {
+    expect(heldMods(press('ShiftLeft', { ctrlKey: true, shiftKey: true }))).toBe('Ctrl+Shift+');
+    expect(heldMods(press('KeyA'))).toBe('');
+  });
 });

@@ -106,3 +106,39 @@ base('a start of the app opens the default template when Settings says so', asyn
   await baseExpect.poll(() => page.evaluate(async () => (await (window as unknown as { __waveMock?: { getState(): Promise<{ project: { bpm: number } }> } }).__waveMock?.getState())?.project.bpm ?? null), { timeout: 15_000 }).toBe(82);
   baseExpect(errors).toEqual([]);
 });
+
+test('combinations of three keys can be assigned, and the button shows them building up', async ({ app }, testInfo) => {
+  const settings = await openKeyboard(app);
+  const key = (name: string) => settings.getByRole('button', { name: 'Change the key of ' + name });
+  await key('Redo').click();
+  await app.keyboard.down('Control');
+  await expect(key('Redo')).toHaveText('Ctrl+…');
+  await app.keyboard.down('Shift');
+  await expect(key('Redo')).toHaveText('Ctrl+Shift+…');
+  await settings.screenshot({ path: testInfo.outputPath('three-keys.png') });
+  await app.keyboard.press('z');
+  await app.keyboard.up('Shift');
+  await app.keyboard.up('Control');
+  await expect(key('Redo')).toHaveText('Ctrl+Shift+Z');
+  await key('Metronome').click();
+  await app.keyboard.press('Control+Alt+k');
+  await expect(key('Metronome')).toHaveText('Ctrl+Alt+K');
+  await key('Follow').first().click();
+  await app.keyboard.press('Control+Shift+z');
+  await expect(settings.getByRole('status')).toHaveText('Ctrl+Shift+Z keeps its own meaning in Synkopa and cannot be assigned');
+  await settings.getByRole('button', { name: 'Close' }).click();
+
+  const metro = (await engine(app)).transport.metro;
+  await app.keyboard.press('Control+Alt+k');
+  await pollEngine(app, s => s.transport.metro).toBe(!metro);
+  // Ctrl+Shift+Z redoes; Ctrl+Y no longer does
+  const bpm = (await engine(app)).project.bpm;
+  await app.evaluate(b => (window as unknown as { __waveMock: { applyOps(ops: unknown[]): Promise<unknown> } }).__waveMock.applyOps([{ op: 'setBpm', bpm: b }]), bpm + 7);
+  await app.keyboard.press('Control+z');
+  await pollEngine(app, s => s.project.bpm).toBe(bpm);
+  await app.keyboard.press('Control+y');
+  await app.waitForTimeout(300);
+  expect((await engine(app)).project.bpm).toBe(bpm);
+  await app.keyboard.press('Control+Shift+z');
+  await pollEngine(app, s => s.project.bpm).toBe(bpm + 7);
+});

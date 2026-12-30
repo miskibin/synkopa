@@ -2559,7 +2559,7 @@ function openLaneMenu(x: number, y: number, i: number, suggestedIcon: string | n
   ];
   openMenu(x, y, [
     { t: 'title', label: t.name, rename: {
-      label: tl('a.pl.renameTrack'), act: () => openRename(x, y, t.name, v => A.setTrack(i, { name: v }, tl('a.pl.trackName'))),
+      label: tl('a.pl.renameTrack'), act: () => openRename(x, y, t.name, v => A.renameLinked({ kind: 'track', id: t.id }, v, tl('a.pl.trackName'))),
     } },
     { t: 'swatches', current: t.color, pick: col => A.setTrack(i, { color: col }, tl('a.pl.trackColor')) },
     ...A.trackIconItems(i, suggestedIcon),
@@ -2623,7 +2623,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
     if (id != null) {
       showChannelWindow(id);
     } else if (el.closest('.laneicon')) showInsert(t().insert ?? 0);
-    else if (el.closest('.nm')) openRename(e.clientX, e.clientY, t().name, v => A.setTrack(props.i, { name: v }, tl('a.pl.trackName')));
+    else if (el.closest('.nm')) openRename(e.clientX, e.clientY, t().name, v => A.renameLinked({ kind: 'track', id: t().id }, v, tl('a.pl.trackName')));
   };
   const audible = () => !t().muted && (!anyTrackSolo() || t().solo);
   const routeIdx = () => mixerInserts().findIndex(m => m.id === t().insert);

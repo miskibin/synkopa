@@ -41,6 +41,7 @@ import { query } from '../ui/surfaces';
 import { warnIfNoAudio } from './audioWatch';
 import { markPlayCmd } from './telemetry';
 import { leaveMixView } from './mixView';
+import { stopPreviewSound } from './previewWave';
 import { planRoute, rangeSelect, routeNewChannels, routeToFreeInsert, toggleSelect, trackInsertsOf, clipInsert } from '../lib/mixer';
 
 /** Channel Rack geometry shared with the view (sizes the window to its content). */
@@ -789,6 +790,7 @@ export function replaceChannel(c: Channel, pick: InstrumentPick): boolean {
 export type SampleFile = Pick<LibFile, 'path'> & Partial<LibFile>;
 /** Imports files and waits until their sources are in the store (the import's state event may still be in flight). */
 async function importSources(files: SampleFile[]): Promise<Id[]> {
+  stopPreviewSound(); // it was heard to be picked: now it is in the song
   const r = await journal.track('Import audio', () => be().importAudio({ paths: files.map(f => f.path), step: false })); // the channel made from them is the undo step
   for (let k = 0; k < 50 && !r.sourceIds.every(id => S.project.sources.some(s => s.id === id)); k++) await new Promise(res => setTimeout(res, 20));
   if (r.sourceIds.length) for (const f of files) if (!r.errors.some(e => e.path === f.path)) rememberSample(f);
@@ -1177,6 +1179,7 @@ export async function togglePreview(id: Id) {
   try {
     if (U.patPlaying && previewId === id) { setU('paused', null); await stopPreview(); say(t('b.st.prevStopped')); return; }
     previewId = id;
+    stopPreviewSound();
     warnIfNoAudio();
     markPlayCmd();
     if (U.playing) setU('playing', false);

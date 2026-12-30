@@ -28,7 +28,7 @@ import { midiOutputs } from '../state/midi';
 import { openGradient, openMenu, openRename, say, setU, U, type MenuItem, type PatWin } from '../state/ui';
 import { APP_GLYPH, synthCategoryGlyph } from '../ui/menuIcons';
 import { pluginDevice } from '../ui/deviceIcons';
-import { midiExport, midiImport, musicxmlImport, trackIconItems } from '../state/actions';
+import { midiExport, midiImport, musicxmlImport, renameLinked, trackIconItems } from '../state/actions';
 
 /** Size of an element, tracked. */
 export function useSize(el: () => HTMLElement | undefined) {
@@ -132,7 +132,7 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
     { step: 8, label: t('b.pe.fill8') },
   ];
   const edit = (notes: Note[], label: string) => commit([putNotes(pt, notes)], label);
-  const rename = () => openRename(x, y, c.name, v => setChannel(c, { name: v }, t('b.pe.chName')));
+  const rename = () => openRename(x, y, c.name, v => renameLinked({ kind: 'channel', id: c.id }, v, t('b.pe.chName')));
   openMenu(x, y, [
     { t: 'title', label: c.name, detail: chanKindLabel(c), rename: {
       label: t('b.pe.renameChannel'), act: rename,

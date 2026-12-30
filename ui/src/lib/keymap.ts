@@ -81,6 +81,10 @@ const MOD_CODES = /^(Control|Shift|Alt|Meta|OS)(Left|Right)?$/;
 
 type KeyLike = Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
 
+/** The modifiers held right now, as a binding starts ("Ctrl+Shift+"); '' for none. */
+export const heldMods = (e: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>): string =>
+  [(e.ctrlKey || e.metaKey) && 'Ctrl+', e.shiftKey && 'Shift+', e.altKey && 'Alt+'].filter(Boolean).join('');
+
 /** The binding a key press makes ("Ctrl+Shift+KeyZ"); null for a lone modifier. Cmd counts as Ctrl.
  *  A Latin letter is named by the letter typed, not the key's position, the same way the app's
  *  handler tells Ctrl+Z from Ctrl+Y: on QWERTZ the key at Y's place is Z, and is Undo, in both. */
@@ -109,7 +113,7 @@ export function parseOverrides(v: unknown): KeyOverrides {
     const c = BY_ID.get(id); if (!c) continue;
     if (b === null) { out[id] = null; continue; }
     const n = normalizeCombo(b);
-    if (n && n !== c.def && !RESERVED.has(n)) out[id] = n;
+    if (n && n !== c.def && canBind(id, n)) out[id] = n;
   }
   // a command added since the keys were saved leaves its default key to the command the user gave it to
   const used = new Set(Object.values(out));
@@ -128,6 +132,9 @@ export function commandAt(combo: string, o: KeyOverrides): KeyCommand | undefine
 }
 
 export const isReserved = (combo: string) => RESERVED.has(combo);
+/** Whether `id` can have `combo`: any key that is not reserved, or the command's own second key
+ *  (Redo on Ctrl+Shift+Z alone, for those who want Ctrl+Y out of the way). */
+export const canBind = (id: string, combo: string) => !RESERVED.has(combo) || !!ALIASES[id]?.includes(combo);
 
 /** Gives `combo` to `id`. A command that had that key loses it (it has no key until it gets one),
  *  so two commands never share a key; `taken` names it, for the message that says so. */
@@ -161,8 +168,8 @@ export function remap(e: KeyLike, o: KeyOverrides): 'pass' | 'swallow' | { combo
   return alias && bindingOf(alias[0], o) !== BY_ID.get(alias[0])?.def ? 'swallow' : 'pass';
 }
 
-/** Second keys the app's handler gives a command besides its default: reserved (they cannot be
- *  given to another command), working while the command keeps its default key, gone with it. */
+/** Second keys the app's handler gives a command besides its default: reserved (only that command
+ *  can be given one), working while the command keeps its default key, gone with it. */
 export const ALIASES: Readonly<Record<string, readonly string[]>> = {
   redo: ['Ctrl+Shift+KeyZ'],
   delete: ['Backspace'],

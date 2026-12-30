@@ -32,6 +32,8 @@ import { isDefaultInsertName } from '../lib/mixer';
 import { deletePoints } from '../lib/envEdit';
 import { MASTER_TARGETS } from '../lib/master';
 import { acceptReply, commit, editsPending, endWheelGestures, enqueue, enqueueFile, enqueueProject, inGesture, onProjectLanded, projectRevision, resync } from './edit';
+import { previewLoading, stopPreviewSound } from './previewWave';
+import { linkedNames, type Named } from '../lib/linkedNames';
 import { flushNotebook } from './notebook';
 import { clearPeaks } from './peaks';
 import { clearLastTweaked } from './lastTweaked';
@@ -64,6 +66,7 @@ export async function play(from = songFrom()) {
   warnIfNoAudio();
   if (U.paused && (U.paused.pat !== null || U.paused.at !== from)) setU('paused', null);
   if (U.patPlaying) await stopPreview();
+  stopPreviewSound(); // a sample still sounding would play over the song
   markPlayCmd();
   setU('playing', true);
   try {
@@ -76,9 +79,10 @@ export async function play(from = songFrom()) {
 /** `rewind` also moves the start marker (and the stopped playhead) to the beginning of the song.
  *  False: a recording could not be written (the user was told). */
 export async function stop(rewind = false): Promise<boolean> {
-  // Stop while nothing plays (the second press) also cuts what still rings: reverb and delay tails, held notes, a preview
+  // Stop while nothing plays (the second press) also cuts what still rings: reverb and delay tails, held notes
   // (after a pause the first Stop only goes back to the start marker)
-  const held = !!U.paused, again = !U.playing && !U.patPlaying && !held;
+  const held = !!U.paused, again = !U.playing && !U.patPlaying && !U.previewing && !previewLoading() && !held;
+  stopPreviewSound();
   if (held) setU('paused', null);
   if (U.patPlaying) await stopPreview();
   markPlayCmd();
@@ -114,8 +118,8 @@ export async function pause() {
 }
 /** The Play button, Ctrl+Space and a controller's Play / Pause: pause what plays, else play. */
 export const togglePause = () => (U.playing || U.patPlaying ? pause() : togglePlay());
-/** The Stop button: the first press stops (or leaves a pause), one while stopped rewinds the song. */
-export const pressStop = () => stop(!(U.playing || U.patPlaying || U.paused));
+/** The Stop button: the first press stops (a sample preview too, or leaves a pause), one while stopped rewinds the song. */
+export const pressStop = () => stop(!(U.playing || U.patPlaying || U.previewing || previewLoading() || U.paused));
 /** Ctrl+H / the second Stop (FL's "Stop sound"): silence every tail still ringing. Not an edit. */
 export async function silence(rewound = false) {
   if (U.patPlaying) await stopPreview();
@@ -1234,6 +1238,22 @@ export function insertOp(id: Id, patch: Partial<Insert>): Op | null {
   return { op: 'putInsert', insert: { ...rest, fx: [], ...patch } as Insert };
 }
 export function setInsert(id: Id, patch: Partial<Insert>, label = t('d.act.mixer')) { const op = insertOp(id, patch); if (op) commit([op], label); }
+/** Rename a track, channel or insert, and what is one sound with it (lib/linkedNames.ts): one undo step. */
+export function renameLinked(what: Named, name: string, label: string) {
+  const p = rawOf(S.project), g = linkedNames(p, what), ops: Op[] = [], where: string[] = [];
+  const add = (x: { name: string } | undefined, place: string, op: () => Op | null) => {
+    if (!x) return;
+    where.push(place);
+    const o = x.name === name ? null : op();
+    if (o) ops.push(o);
+  };
+  add(g.track, t('a.mn.playlist'), () => trackOp(p.tracks.indexOf(g.track!), { name }));
+  add(g.channel, t('a.mn.rack'), () => chanOp(g.channel!, { name }));
+  add(g.insert, t('a.mn.mixer'), () => insertOp(g.insert!.id, { name }));
+  if (!ops.length) return;
+  commit(ops, label);
+  if (where.length > 1) say(t('d.act.renamedLinked', { name, where: where.join(', ') }));
+}
 export function selectInsert(id: Id) {
   const m = S.project.inserts.find(x => x.id === id);
   // a plain click on a strip outside the group drops the group; inside it, the group stays (to drag its faders)
@@ -1603,7 +1623,7 @@ export async function trimClip(id: Id) {
 }
 export function closeEditor() { stopSamplePreview(); setU('editor', null); }
 /** Stops a ringing sample preview (the editor window stays open). */
-export function stopSamplePreview() { if (U.previewing) void be().previewStop(); }
+export const stopSamplePreview = stopPreviewSound;
 /** The note-based pitch editor of an audio clip. */
 export function openPitchEditor(id: Id, melody?: { channel: Id; span?: [number, number] | null }) {
   const c = S.project.clips.find(x => x.id === id); if (!c || c.kind !== 'audio') return;

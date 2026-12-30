@@ -6,7 +6,7 @@
 import { For, Show } from 'solid-js';
 import { createSignal, onCleanup } from '../lib/reactive';
 import { t } from '../lib/i18n';
-import { bind, bindingOf, comboOf, isReserved, KEY_COMMANDS, reset, showCombo, type KeyGroup } from '../lib/keymap';
+import { bind, bindingOf, canBind, comboOf, heldMods, KEY_COMMANDS, reset, showCombo, type KeyGroup } from '../lib/keymap';
 import { prefs, setPref } from '../state/prefs';
 import { say } from '../state/ui';
 
@@ -18,6 +18,8 @@ const GROUPS: { id: KeyGroup; label: 'd.set.keys.group.transport' | 'd.set.keys.
 
 export function KeyboardSection() {
   const [capturing, setCapturing] = createSignal<string | null>(null);
+  /** The modifiers held while a row listens: the button shows them, so a combination of three keys is seen building up. */
+  const [held, setHeld] = createSignal('');
   const [note, setNote] = createSignal('');
   const tell = (s: string) => { setNote(s); say(s); };
   const name = (id: string) => t(KEY_COMMANDS.find(c => c.id === id)!.label);
@@ -34,16 +36,25 @@ export function KeyboardSection() {
     const id = capturing(); if (!id) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
     if (e.repeat) return;
+    setHeld(heldMods(e));
     if (e.key === 'Escape') { setCapturing(null); return; }
     if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { setCapturing(null); assign(id, null); return; }
     const combo = comboOf(e);
     if (!combo) return; // a modifier alone: wait for the key
     setCapturing(null);
-    if (isReserved(combo)) { tell(t('d.set.keys.reserved', { key: showCombo(combo) })); return; }
+    if (!canBind(id, combo)) { tell(t('d.set.keys.reserved', { key: showCombo(combo) })); return; }
     assign(id, combo);
   };
+  const onKeyUp = (e: KeyboardEvent) => { if (capturing()) setHeld(heldMods(e)); };
+  const onBlur = () => setHeld('');
   window.addEventListener('keydown', onKey, true);
-  onCleanup(() => window.removeEventListener('keydown', onKey, true));
+  window.addEventListener('keyup', onKeyUp, true);
+  window.addEventListener('blur', onBlur);
+  onCleanup(() => {
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('keyup', onKeyUp, true);
+    window.removeEventListener('blur', onBlur);
+  });
 
   const changed = () => Object.keys(prefs().keys).length > 0;
   return (
@@ -63,8 +74,8 @@ export function KeyboardSection() {
                 <span id={'setkeycur-' + c.id} class="sronly">{capturing() === c.id ? t('d.set.keys.press') : cur() ? showCombo(cur()) : t('d.set.keys.none')}</span>
                 <button type="button" class={['setkeybtn', { listen: capturing() === c.id, none: !cur() }]} aria-label={t('d.set.keys.change', { name: t(c.label) })}
                   aria-describedby={'setkeycur-' + c.id} aria-pressed={capturing() === c.id ? 'true' : 'false'}
-                  onClick={() => { const on = capturing() !== c.id; setNote(on ? t('d.set.keys.press') : ''); setCapturing(on ? c.id : null); }}>
-                  {capturing() === c.id ? t('d.set.keys.press') : cur() ? showCombo(cur()) : t('d.set.keys.none')}
+                  onClick={() => { const on = capturing() !== c.id; setHeld(''); setNote(on ? t('d.set.keys.press') : ''); setCapturing(on ? c.id : null); }}>
+                  {capturing() === c.id ? (held() ? held() + '…' : t('d.set.keys.press')) : cur() ? showCombo(cur()) : t('d.set.keys.none')}
                 </button>
                 <button type="button" class="smallbtn setkeyreset" disabled={!moved()} title={t('d.set.keys.resetTip', { key: showCombo(c.def) })}
                   onClick={() => { const { next, taken } = reset(prefs().keys, c.id); setPref('keys', next); tell(taken ? t('d.set.keys.taken', { key: showCombo(c.def), from: t(taken.label), to: t(c.label) }) : t('d.set.keys.set', { name: t(c.label), key: showCombo(c.def) })); }}>

@@ -262,7 +262,7 @@ function openStripMenu(x: number, y: number, id: Id) {
   const m = mixerInserts().find(v => v.id === id); if (!m) return;
   openMenu(x, y, [
     { t: 'title', label: insName(m) },
-    { t: 'item', label: tr('c.mix.rename'), act: () => openRename(x, y, m.name, v => A.setInsert(id, { name: v }, tr('c.mix.undoName'))) },
+    { t: 'item', label: tr('c.mix.rename'), act: () => openRename(x, y, m.name, v => A.renameLinked({ kind: 'insert', id }, v, tr('c.mix.undoName'))) },
     { t: 'swatches', current: m.color, pick: col => A.setInsert(id, { color: col }, tr('c.mix.undoColor')) },
     ...A.trackIconItems(S.project.tracks.findIndex(t => t.instrumentChannel != null && t.insert === id)),
     ...((() => {
@@ -472,7 +472,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
   const stop = (e: Event) => e.stopPropagation();
   const label = () => stripLabel(m().name, props.idx);
   const icon = () => (!lay().foot || prefs().mixStrip === 'compact' ? undefined : props.icon);
-  const rename = (e: MouseEvent) => openRename(e.clientX, e.clientY, m().name, v => A.setInsert(m().id, { name: v }, tr('c.mix.undoName')));
+  const rename = (e: MouseEvent) => openRename(e.clientX, e.clientY, m().name, v => A.renameLinked({ kind: 'insert', id: m().id }, v, tr('c.mix.undoName')));
   // a send being dragged over this strip: would it be taken?
   const dropHere = () => { const d = routeDrag(); return d && d.over === m().id && d.from !== m().id ? (canSend(S.project, d.from, m().id) ? 'ok' : 'no') : null; };
   // the selected insert sends here (its targets are marked while its cables are lit)

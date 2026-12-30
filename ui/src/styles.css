@@ -1375,6 +1375,8 @@ select option { background: var(--bg4); color: var(--fg); }
 .toolbar .updsw.busy::after { content: ''; position: absolute; left: 6px; bottom: 2px; height: 2px; width: calc((100% - 12px) * var(--pf, 0)); border-radius: 1px; background: var(--blue); }
 .toolbar .updsw:disabled { cursor: default; }
 .tbstatus .pvline { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.tbstatus .pvstop { flex: none; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--fg) 12%, transparent); color: var(--fg); cursor: pointer; }
+.tbstatus .pvstop:hover { background: color-mix(in srgb, var(--fg) 22%, transparent); color: var(--fg-hi); }
 .tbstatus .pvname { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
 .tbstatus .pvwave { flex: 1 1 0; min-width: 0; width: 0; height: 13px; --pv-on: var(--fg2); --pv-off: color-mix(in srgb, var(--fg) 22%, transparent); }
 .tbstatus .pvtime { flex: none; font: 500 10px var(--mono); color: var(--fg5); font-variant-numeric: tabular-nums; }

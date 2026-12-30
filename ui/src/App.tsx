@@ -249,7 +249,7 @@ function onKey(e: KeyboardEvent, remapped = false) {
     if (closeDetachedSurface(e.currentTarget as Window | null)) { e.preventDefault(); return; }
     if (U.autoSel) return setU('autoSel', null);
     // a Browser preview playing: Esc stops it first (wherever the keyboard is), as in the library list
-    if (U.previewing && U.previewPath) { setU('previewPath', null); return void be().previewStop(); }
+    if (U.previewing && U.previewPath) return A.stopSamplePreview();
     const top = topFloating();
     if (NB.open && !top) return closeNotebook();
     if (U.mixView) {
@@ -316,7 +316,7 @@ function onKey(e: KeyboardEvent, remapped = false) {
     // FL: F2 renames what you are working on — the selected mixer track after a press in the Mixer, else the pattern
     if (mixerHasKeys()) {
       const m = S.project.inserts.find(x => x.id === U.mixSel), r = query('.strip[data-ins="' + U.mixSel + '"]')?.getBoundingClientRect();
-      if (m) return openRename(r?.left ?? window.innerWidth / 2, r ? r.top + 24 : 120, m.name, v => A.setInsert(m.id, { name: v }, tl('c.mix.undoName')));
+      if (m) return openRename(r?.left ?? window.innerWidth / 2, r ? r.top + 24 : 120, m.name, v => A.renameLinked({ kind: 'insert', id: m.id }, v, tl('c.mix.undoName')));
     }
     const r = document.querySelector('[data-patsel]')?.getBoundingClientRect(); return renameCurrent(r?.left ?? window.innerWidth / 2, r ? r.bottom + 4 : 80);
   }
