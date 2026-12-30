@@ -1329,8 +1329,8 @@ fn smart_transition_previews_and_only_changes_the_ending() {
 fn a_smart_transition_beside_a_soloed_track_is_heard() {
     use wave_engine::engine::{Transition, TransitionKind, TransitionMode, TransitionResult};
     let (e, c) = one_bar_through(FxKind::Eq, &[]);
-    let track = e.project().tracks[c.track as usize].id;
-    e.apply(vec![Op::SetTrack { id: track, patch: TrackPatch { solo: Some(true), ..Default::default() } }]).unwrap();
+    let track = Track { solo: true, ..e.project().tracks[c.track as usize].clone() };
+    e.apply(&[Op::PutTrack { track }], false, None).unwrap();
     let t = Transition {
         roll_channel: None,
         kind: TransitionKind::TapeStop,

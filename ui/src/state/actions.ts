@@ -374,15 +374,16 @@ async function landTake(): Promise<boolean> {
   await resync();
   return true;
 }
-/** How long a closing window waits for the engine before it asks anyway, and for the draft of a project never saved. */
-const CLOSE_WAIT_MS = 1500, DRAFT_WAIT_MS = 10_000;
+/** How long a closing window waits for the engine before it asks anyway, and for a take to be written, or the draft of a project never saved. */
+const CLOSE_WAIT_MS = 1500, TAKE_WAIT_MS = 5000, DRAFT_WAIT_MS = 10_000;
 // Capture what the user is approving before the dialog. New must pass that same
 // revision to the engine even if a controller or another client edits in the meantime.
 // `closing`: an engine busy with a long job, or stuck, must not keep the window from closing. After a
 // moment the question is asked without its answer, as if there were unsaved changes.
 export async function confirmProjectChange(what: string, closing = false): Promise<number | null> {
   if (U.openingProject) { say(t('d.act.guard.opening')); return null; }
-  if (!(await landTake())) return null;
+  // undefined: the engine did not stop the take in time
+  if ((closing ? await within(landTake(), TAKE_WAIT_MS) : await landTake()) === false) return null;
   flushNotebook();
   const settle = async () => {
     await enqueue(() => Promise.resolve());

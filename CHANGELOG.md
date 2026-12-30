@@ -28,7 +28,7 @@ shown in the app after an update and is published as the release notes (see
 
 - **Plugin windows on Linux** no longer stay above everything unless you pin them, and your computer keyboard plays notes while one is in front. Plugins with hundreds of parameters open faster.
 - **Blank window on some Linux systems.** The packages now bring the graphics library they need. A click made just before closing no longer answers the question about unsaved changes for you.
-- **Closing works while Synkopa is busy.** The window asks about unsaved changes within two seconds even when a long job runs or a plugin hangs.
+- **Closing works while Synkopa is busy.** The window asks about unsaved changes after a few seconds at most, even when a long job runs or a plugin hangs.
 - **Smart Transitions with a soloed track** can be heard after Apply, and so can clips exported in place.
 - **Smooth pictures in the browser demo.** Strings, singers, meters and the playhead no longer stop for a moment when the network delivers in bursts.
 - **A sample goes quiet once you add it to the song.** The preview that starts when you pick a sample used to play on to its end after you dropped it. Stop and Play end a preview too, and so does the new ■ beside its waveform under the menus.

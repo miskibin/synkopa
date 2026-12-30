@@ -3430,7 +3430,7 @@ export class MockBackend implements Backend {
     const src: MockSource = { id: sourceId, name, color, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: (to - from) * this.spb(), sr: 48000, ch: 2, peakDb: -3, seed: hash(name) };
     this.srcMeta.set(sourceId, src); this.p.sources.push(strip(src));
     const at = Math.min(low + 1, this.p.tracks.length);
-    this.p.tracks.splice(at, 0, { id: this.p.nextId++, name, color, muted: false, solo: this.p.tracks[first.track].solo, arm: false, vol: 0.7937, h: this.p.tracks[low]?.h ?? 60, insert: 0,
+    this.p.tracks.splice(at, 0, { id: this.p.nextId++, name, color, muted: false, solo: cs.some(c => this.p.tracks[c.track].solo), arm: false, vol: 0.7937, h: this.p.tracks[low]?.h ?? 60, insert: 0,
       ...(fromTrack?.icon ? { icon: fromTrack.icon } : {}),
       // render.rs: inside a track group (a sub-track below) the new track joins it, keeping the group whole
       ...(this.p.tracks[at]?.grouped ? { grouped: true } : {}) });
