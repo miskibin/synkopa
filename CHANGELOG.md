@@ -8,6 +8,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Added
 
+- **Synkopa Choir**, soloists and a whole choir with no samples in them (**+ Channel → Synkopa Choir**). Every singer is computed: drag the vowel, let them sing *ma*, *la* or a line of words, and choose one voice or sixteen on every note. Voices pass from chord to chord as a choir does, and **One line** makes a soloist. The window shows the singing mouth and every singer where you hear them. Presets: soprano, alto, tenor, baritone, bass, quartet, chamber choir, humming and more.
 - **Synkopa Piano**, a concert grand with no samples in it (**+ Channel → Synkopa Piano**). Every string is computed as you play: strings you hold open answer the ones you strike, the pedal can be half down, and the lid, the microphones and the hall are yours to set. The window shows the whole open piano, with struck strings in orange and the ones ringing along in blue, and you can play on its keys. Ten presets, from Concert Grand to Felt.
 
 - **Volume on low tracks.** A Playlist track too low for its volume slider now has a small volume knob beside its name, so you can set the level without opening the Mixer or making the track taller.

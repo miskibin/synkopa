@@ -1223,6 +1223,9 @@ f32 chordAuditionPos // seconds into that audition, −1 once it finishes or is 
 u32 nPianos × { u32 channel, f32 pedal,                      // Synkopa Pianos that sound (missing = none); pedal 0..1
                 u8 struck[88], u8 along[88] }                 // how strongly each note's strings move, from A0: after their
                                                               // own hammers, and along with the others; 255 = full scale, 0.35 dB a step, 0 = still
+u32 nChoirs × { u32 channel, u32 nSingers × {                 // Synkopa Choirs that sound (missing = none), one entry a singer:
+                u8 who, u8 seat, u8 level, u16 pitch,         // 4 × part (S A T B) + voice, + 16 while drawing breath; 0 left .. 255 right; as above; cents above MIDI 0
+                u8 front, u8 open, u8 shut } }                // tongue, mouth, and how far a consonant or humming shuts it, 0..255
 ```
 
 ## Performance budget

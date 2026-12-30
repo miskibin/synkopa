@@ -323,6 +323,14 @@ sound from (`crates/engine/src/piano/table.bin`) was derived from the same
 licensed [CC-BY-3.0](https://creativecommons.org/licenses/by/3.0/): measured, smoothed and revoiced (see
 `docs/piano.md`).
 
+## VocalSet (Synkopa Choir)
+
+Synkopa Choir contains no recordings. The table of levels it computes its voices from
+(`crates/engine/src/choir/table.bin`) was derived from
+[VocalSet: A Singing Voice Dataset](https://zenodo.org/records/1442513) by Julia Wilkins, Prem Seetharaman,
+Alison Wahl and Bryan Pardo, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): measured,
+smoothed and revoiced (see `docs/choir.md`).
+
 ## Synkopa Instruments instruments downloaded on demand
 
 These are not in the installer; Synkopa downloads them when you ask, unmodified, and plays them

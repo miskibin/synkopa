@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Play and shape Synkopa’s Sampler, Synthesizer, Synkopa Piano, sampled instruments, Music Box and Resonator, and layer them in a Patcher.">
+  <meta name="description" content="Play and shape Synkopa’s Sampler, Synthesizer, Synkopa Piano, Synkopa Choir, sampled instruments, Music Box and Resonator, and layer them in a Patcher.">
   <title>Free sampler, synth and orchestral instruments · Synkopa</title>
   <link rel="icon" href="images/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -110,6 +110,7 @@
           <a href="#tubular-bells">Tubular Bells</a>
           <a href="#kalimba">Kalimba</a>
           <a href="#synkopa-piano">Synkopa Piano</a>
+          <a href="#synkopa-choir">Synkopa Choir</a>
           <a href="#music-box">Music Box</a>
           <a href="#resonator">Resonator</a>
           <a href="#amber">Amber</a>
@@ -129,6 +130,7 @@
               <tr><td><a href="#synthesizer"><strong>Synthesizer</strong></a></td><td>808s, basses, leads, pads, plucks, arps and risers. Electronic sounds you can reshape.</td><td>A preset or <strong>Empty synth</strong> under <strong>Synthesizer</strong></td></tr>
               <tr><td><a href="#synkopa-instruments"><strong>Synkopa Instruments</strong></a></td><td>Parts that should sound played by a person: pianos, electric pianos, strings, guitars, harp, vibraphone.</td><td><strong>Synkopa Instruments</strong></td></tr>
               <tr><td><a href="#synkopa-piano"><strong>Synkopa Piano</strong></a></td><td>Solo piano, accompaniment and anything that lives from the pedal: a concert grand computed string by string. Nothing to download.</td><td><strong>Synkopa Piano</strong></td></tr>
+              <tr><td><a href="#synkopa-choir"><strong>Synkopa Choir</strong></a></td><td>A soprano over a quiet song, held choir chords, humming: singers computed one by one. Nothing to download.</td><td><strong>Synkopa Choir</strong></td></tr>
               <tr><td><a href="#music-box"><strong>Music Box</strong></a></td><td>Delicate bell-like melodies for intros and lullabies. Nothing to download.</td><td><strong>Music Box</strong></td></tr>
               <tr><td><a href="#resonator"><strong>Resonator</strong></a></td><td>Physical modeling: strike, pluck, bow or dust strings, wood bars, glass bells, metal plates and membranes on one screen. Nothing to download.</td><td><strong>Resonator</strong></td></tr>
               <tr><td><a href="#amber"><strong>Amber</strong></a></td><td>Warm analog-style keys, pads, basses and leads, quick to shape by hand. It is a VST3 plugin that comes with Synkopa.</td><td><strong>Synkopa Amber</strong> under <strong>Plugin instruments</strong></td></tr>
@@ -892,6 +894,34 @@
           <p>Point at a knob to see its value. Start from a preset with <strong>‹</strong> and <strong>›</strong>, or click its name: <strong>Nocturne</strong> for quiet solo pieces, <strong>Close Strings</strong> for a dry sound to put your own reverb on, <strong>Bright Pop</strong> to cut through a mix, <strong>Felt</strong> for a muffled upright feel.</p>
           <p>To play legato pedalling from a pattern, right-click <strong>Sustain</strong>, choose the automation command and draw the pedal under the notes: let it go as each new chord lands and press it again right after. Every knob can be automated or mapped to a MIDI controller except <strong>Size</strong>, because a new room takes a moment to compute.</p>
           <p>The strings were measured on the <a href="https://github.com/sfzinstruments/SalamanderGrandPiano">Salamander Grand Piano</a> by Alexander Holm (CC BY 3.0). Your music contains none of its recordings.</p>
+        </section>
+
+        <section>
+          <h2 id="synkopa-choir" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#synth"></use></svg>Synkopa Choir</h2>
+          <p>Soloists and a whole choir with no samples in them. Synkopa computes every singer as you play. Add it with <strong>+ Channel → Synkopa Choir</strong>. For one voice start from <strong>Soprano</strong>, <strong>Alto</strong>, <strong>Tenor</strong>, <strong>Baritone</strong> or <strong>Bass</strong>; for chords from <strong>Choir</strong>, <strong>Quartet</strong> or <strong>Chamber Choir</strong>.</p>
+          <figure class="plugin-shot">
+            <a class="shot" href="images/plugin-choir.webp"><img src="images/plugin-choir.webp" width="1960" height="924" alt="Synkopa Choir window: a singing mouth in profile on the left, the vowel pad in the middle, and on the right a stage with sopranos, altos, tenors and basses, each singer standing where the mix has them." loading="lazy"></a>
+          </figure>
+          <h3>Shape the vowel</h3>
+          <p>Drag on the pad in the middle. Left is the tongue in front (<em>i</em>, <em>e</em>), right is back (<em>u</em>, <em>o</em>), and further down the mouth opens to <em>a</em>. The letters catch the pointer; hold <kbd>Shift</kbd> to pass them, and double-click to reset. The arrow keys move it too. The mouth beside the pad and the small dots show what the singers do right now.</p>
+          <p>Below it, choose what they sing: <strong>Vowel</strong> alone, a soft <strong>Ma</strong> or <strong>La</strong> on every new note, or <strong>Words</strong>, a line of Italian syllables coloured by the vowel you picked.</p>
+          <h3>Choose who sings</h3>
+          <ul>
+            <li><strong>All</strong> gives each note to the part it suits: basses below, sopranos on top. The other buttons keep one part or half the choir for every note.</li>
+            <li><strong>Singers a note</strong> goes from 1, a soloist, to 16. With one part or one singer, <strong>voice</strong> picks which of its four voices leads.</li>
+            <li><strong>One line</strong> sings as one person does: a new key takes the voice over from the last. Turn it off to play chords.</li>
+          </ul>
+          <p>The stage shows every singer where you hear them, from left to right. A lit one sings, a dashed one draws breath, and the notes stand on the right. Drag across the stage to set <strong>Width</strong>.</p>
+          <h3>Knobs</h3>
+          <ul>
+            <li><strong>Voice</strong>: <strong>Strength</strong> makes them sing softer or stronger, brighter as they get louder. <strong>Vibrato</strong> is how far it swings, <strong>Movement</strong> how much a held note changes inside, <strong>Breath</strong> the air in the voice, <strong>Tone</strong> darker or brighter. <strong>Hum</strong> closes the lips.</li>
+            <li><strong>Line</strong>: <strong>Attack</strong> and <strong>Release</strong> are how voices enter and leave, <strong>Glide</strong> how long they take from note to note, <strong>Inhale</strong> how loud they breathe between phrases.</li>
+            <li><strong>Together</strong>: <strong>Human</strong> is how far the singers stray from each other, <strong>Width</strong> how wide they stand, <strong>Tune</strong> moves the whole choir.</li>
+            <li><strong>Room</strong>: <strong>Level</strong> is how much of it you hear, <strong>Size</strong> how big it is.</li>
+          </ul>
+          <p><strong>For smooth chords</strong>, let each chord end where the next begins. The singers then walk to the nearest note of the new chord, and a note that both chords share is held. Leave a gap where they should breathe.</p>
+          <p><strong>For a swell</strong>, right-click <strong>Strength</strong>, choose the automation command and draw it under the phrase. The vowel and every knob except <strong>Size</strong> can be automated or mapped to a MIDI controller. Who sings and the text cannot.</p>
+          <p>The voices were measured on singers of <a href="https://zenodo.org/records/1442513">VocalSet</a> by Wilkins, Seetharaman, Wahl and Pardo (CC BY 4.0). Your music contains none of its recordings.</p>
         </section>
 
         <section>
