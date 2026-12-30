@@ -23,7 +23,7 @@ import { dropClipAt, dropPatternsAt, gridPoint } from './Playlist';
 import { rangeSelect, toggleSelect } from '../lib/mixer';
 import { patternPreview } from './playlistDraw';
 import { commit } from '../state/edit';
-import { setPreviewWave } from '../state/previewWave';
+import { playPreview, stopPreviewSound } from '../state/previewWave';
 import { addSampler, addSamplerFiles, chanById, channels, curPat, loadIntoSampler, selChan, newPattern, samplerTarget, openPattern, hybridSampleFile, hybridSampleSource, replaceWithFile, replaceWithSource, showPatternWindow, type SampleFile, type SamplerLoad } from '../state/pattern';
 import { libGroup, STD_KIT } from '../state/library';
 import { browserSources, FACTORY_FILES, libKitOf } from '../lib/factory';
@@ -76,8 +76,7 @@ const srcKey = (id: Id) => 'src:' + id;
 /** A press on a project source: hear it alone from the top, every time (as a library file and FL's browser; Esc stops). */
 function previewSource(s: Source) {
   const key = srcKey(s.id);
-  setU('previewPath', key);
-  be().previewSource(s.id).then(w => setPreviewWave(key, s.name, w)).catch(e => { setU('previewPath', null); say(t('d.br.preverr', { err: String(e) })); });
+  playPreview(key, s.name, () => be().previewSource(s.id)).catch(e => { setU('previewPath', null); say(t('d.br.preverr', { err: String(e) })); });
   say(t('d.br.prev', { name: s.name }));
 }
 
@@ -86,6 +85,7 @@ function previewSource(s: Source) {
  *  (a stem, a bounce) lands as it is. */
 export async function importFiles(paths: string[], at?: { track: number; beat: number }, samples: SampleFile[] = [], fit = false) {
   if (!paths.length) return;
+  stopPreviewSound(); // it was heard to be picked: now it is in the song
   try {
     const r = await journal.track('Import audio', () => be().importAudio({ paths, track: at?.track, beat: at?.beat, fit: fit && !!at }));
     if (r.sourceIds.length) for (const f of samples) if (!r.errors.some(e => e.path === f.path)) rememberSample(f);
@@ -680,8 +680,7 @@ const revealAt = (i: number) => {
 const [layoutTick, bumpLayout] = createSignal(0, { equals: false });
 
 function startPreview(f: LibFile) {
-  setU('previewPath', f.path);
-  be().previewFile(f.path).then(w => setPreviewWave(f.path, f.name, w)).catch(e => say(t('d.br.preverr', { err: String(e) })));
+  playPreview(f.path, f.name, () => be().previewFile(f.path)).catch(e => say(t('d.br.preverr', { err: String(e) })));
   say(t('d.br.prev', { name: f.name }));
 }
 
@@ -700,7 +699,7 @@ function onListKey(e: KeyboardEvent) {
     startPreview(r.f);
   } else if (e.key === 'Escape' && U.previewing) {
     e.preventDefault(); e.stopPropagation();
-    void be().previewStop(); setU('previewPath', null);
+    stopPreviewSound();
   } else if (e.key === 'Enter' && lib.sel) {
     const r = walk.find(x => rowSelected(x.k, x.f.path));
     if (!r) return;
@@ -811,6 +810,7 @@ function dropFiles(files: SampleFile[], x: number, y: number, alt: boolean, from
 }
 /** Drop a project source (Browser ▸ Project ▸ Audio) at a point: a sampler on the rack, else an audio clip in the Playlist. */
 function dropSource(src: Source, x: number, y: number, alt: boolean) {
+  stopPreviewSound();
   const d = fileTarget(x, y);
   if (d.kind === 'replace') return replaceWithSource(d.channel, src.id);
   if (d.kind === 'layer') return hybridSampleSource(d.channel, src.id);

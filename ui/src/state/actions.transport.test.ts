@@ -301,3 +301,64 @@ it('a ruler click while a pattern loop plays hands over to the song at that posi
   expect(ui.U.start).toBe(12);
   expect(ui.U.playing).toBe(true);
 });
+
+describe('a Browser preview', () => {
+  let PW: typeof import('./previewWave');
+  beforeEach(async () => { PW = await import('./previewWave'); });
+  const sounding = async () => {
+    await PW.playPreview('C:/x/Song.wav', 'Song.wav', () => mock.previewFile('C:/x/Song.wav'));
+    ui.setU('previewing', true);
+    return vi.spyOn(mock, 'previewStop');
+  };
+
+  it('Stop ends it without rewinding the song', async () => {
+    ui.setU('start', 8);
+    const stop = await sounding();
+    await A.pressStop();
+    expect(stop).toHaveBeenCalled();
+    expect(ui.U.previewPath).toBeNull();
+    expect(ui.U.start).toBe(8);
+  });
+  it('Play ends it: the sample does not sound over the song', async () => {
+    const stop = await sounding();
+    await A.play();
+    expect(stop).toHaveBeenCalled();
+    expect(ui.U.playing).toBe(true);
+  });
+  it('adding the sample to the project ends it', async () => {
+    const stop = await sounding();
+    await P.addSamplerFiles([{ path: 'C:/x/Song.wav' }]);
+    expect(stop).toHaveBeenCalled();
+  });
+  it('one still loading when it is stopped never starts', async () => {
+    let loaded!: (w: Awaited<ReturnType<typeof mock.previewFile>>) => void;
+    const stop = vi.spyOn(mock, 'previewStop');
+    const playing = PW.playPreview('C:/x/Long.wav', 'Long.wav', () => new Promise(r => { loaded = r; }));
+    PW.stopPreviewSound();
+    expect(stop).toHaveBeenCalledTimes(1);
+    loaded(await mock.previewFile('C:/x/Long.wav')); // the engine starts it when the file is decoded
+    await playing;
+    expect(stop).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('renaming what is one sound', () => {
+  it('is one undo step for the track, the channel and the insert', async () => {
+    const c = store.S.project.channels![0], lane = store.S.project.tracks[0];
+    const m = { id: 9001, name: 'Insert X', color: '#888888', vol: 0.8, pan: 0, muted: false, solo: false, fx: [] };
+    const { fx: _fx, ...strip } = m; void _fx;
+    await mock.applyOps([{ op: 'putInsert', insert: { ...strip, fx: [] } }, { op: 'putChannel', channel: { ...store.plain(c), insert: m.id } },
+      { op: 'putTrack', track: { ...store.plain(lane), insert: m.id, instrumentChannel: c.id } }]);
+    await sync();
+    const names = () => [store.S.project.tracks[0].name, store.S.project.channels!.find(x => x.id === c.id)!.name, store.S.project.inserts.find(x => x.id === m.id)!.name];
+    const before = names();
+    for (const [k, what] of ([{ kind: 'track', id: lane.id }, { kind: 'channel', id: c.id }, { kind: 'insert', id: m.id }] as const).entries()) {
+      A.renameLinked(what, 'Lead ' + k, 'Name');
+      await sync();
+      expect(names()).toEqual(['Lead ' + k, 'Lead ' + k, 'Lead ' + k]);
+      expect(ui.U.readout).toBe(`Renamed to “Lead ${k}”: Playlist, Channel rack, Mixer`);
+      await mock.undo(); await sync();
+      expect(names()).toEqual(before);
+    }
+  });
+});

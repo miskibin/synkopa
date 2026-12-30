@@ -10,6 +10,15 @@ shown in the app after an update and is published as the release notes (see
 
 - **Synkopa Piano**, a concert grand with no samples in it (**+ Channel → Synkopa Piano**). Every string is computed as you play: strings you hold open answer the ones you strike, the pedal can be half down, and the lid, the microphones and the hall are yours to set. The window shows the whole open piano, with struck strings in orange and the ones ringing along in blue, and you can play on its keys. Ten presets, from Concert Grand to Felt.
 
+### Changed
+
+- **Rename once.** When a Playlist track, a Channel Rack channel and a Mixer insert carry one sound, renaming any of them renames the others, and one Ctrl+Z takes it back. Buses, drum tracks with several channels and anything else that is shared keep their own names.
+- **Redo can be Ctrl+Shift+Z.** Settings → Keyboard accepts it now, and shows Ctrl, Shift and Alt while you hold them, so combinations of three keys are easier to enter.
+
+### Fixed
+
+- **A sample goes quiet once you add it to the song.** The preview that starts when you pick a sample used to play on to its end after you dropped it. Stop and Play end a preview too, and so does the new ■ beside its waveform under the menus.
+
 ## 0.9.70 — 2026-12-28
 
 ### Added

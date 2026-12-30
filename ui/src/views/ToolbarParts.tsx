@@ -16,7 +16,7 @@ import * as MK from '../state/markers';
 import { addFrameTask, fitCanvas } from '../ui/frameLoop';
 import { glider } from '../ui/glide';
 import { track } from '../ui/drag';
-import { shownPreview } from '../state/previewWave';
+import { shownPreview, stopPreviewSound } from '../state/previewWave';
 import { barAt, barBeatsAt, beatAtBar, compiledSig, isBarStart } from '../lib/signatures';
 import { barLenMap, barOf } from '../lib/pattern';
 import { createMemo } from 'solid-js';
@@ -170,7 +170,7 @@ const fmtSecs = (s: number) => (s < 10 ? s.toFixed(2) : s < 60 ? s.toFixed(1) : 
 
 /**
  * The Browser's preview in the status line: the sample's name, its waveform (the part already
- * heard bright) and where it is. Drawn per frame only while a preview plays; nothing to click.
+ * heard bright), where it is, and a button that stops it. Drawn per frame only while a preview plays.
  */
 export function PreviewLine() {
   let cv!: HTMLCanvasElement, time!: HTMLSpanElement;
@@ -206,6 +206,9 @@ export function PreviewLine() {
   return (
     <Show when={shownPreview()}>{w => (
       <span class="pvline" title={w().name}>
+        <button type="button" class="pvstop" title={t('a.tb.pvStop')} aria-label={t('a.tb.pvStop')} onPointerDown={e => e.stopPropagation()} onClick={stopPreviewSound}>
+          <svg width="8" height="8" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1" fill="currentColor" /></svg>
+        </button>
         <span class="pvname">{w().name}</span>
         <canvas ref={cv} class="pvwave" aria-hidden="true" />
         <span ref={time} class="pvtime" />
