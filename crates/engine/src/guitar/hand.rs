@@ -51,7 +51,13 @@ fn cost(w: Want, s: usize, seen: &[Seen; STRINGS], hand: f32) -> Option<f32> {
     }
     // a string whose note is held is taken last, one that still rings only if it is worth it
     if seen[s].held {
-        c += if seen[s].key == w.key { -0.5 } else { 14.0 };
+        c += if seen[s].key == w.key {
+            -0.5
+        } else if (seen[s].key as i32 - w.key as i32).abs() <= 4 {
+            1.65
+        } else {
+            4.8
+        };
     } else if seen[s].ringing {
         c += if seen[s].key == w.key { -0.8 } else { 1.0 };
     }
@@ -62,7 +68,13 @@ fn cost(w: Want, s: usize, seen: &[Seen; STRINGS], hand: f32) -> Option<f32> {
 /// when no string is left. Bounded: strings keep the order of the notes, so at most a few
 /// hundred ways exist.
 pub fn place(want: &[Want], seen: &[Seen; STRINGS], hand: Hand) -> [Option<u8>; STRINGS] {
+    place_free(want, seen, hand, 0)
+}
+// Protect strings still being picked as part of a roll. The written
+// string, when present, still takes priority.
+pub(super) fn place_free(want: &[Want], seen: &[Seen; STRINGS], hand: Hand, busy: u8) -> [Option<u8>; STRINGS] {
     struct Try<'a> {
+        busy: u8,
         want: &'a [Want],
         seen: &'a [Seen; STRINGS],
         hand: f32,
@@ -89,6 +101,11 @@ pub fn place(want: &[Want], seen: &[Seen; STRINGS], hand: Hand) -> [Option<u8>; 
             if let Some(k) = cost(t.want[i], s, t.seen, t.hand) {
                 let f = t.want[i].key as i32 - t.seen[s].open as i32;
                 let (lo, hi) = if f > 0 { (lo.min(f), hi.max(f)) } else { (lo, hi) };
+                let k = k + if t.busy >> s & 1 == 1 && t.seen[s].key != t.want[i].key {
+                    12.0
+                } else {
+                    0.0
+                };
                 now[i] = Some(s as u8);
                 go(t, i + 1, s, used | 1 << s, c + k + 1000.0, lo, hi, now);
                 now[i] = None;
@@ -97,7 +114,14 @@ pub fn place(want: &[Want], seen: &[Seen; STRINGS], hand: Hand) -> [Option<u8>; 
         go(t, i + 1, top, used, c + 5000.0, lo, hi, now);
     }
     let want = &want[..want.len().min(STRINGS)];
-    let mut t = Try { want, seen, hand: hand.at, best: f32::INFINITY, out: [None; STRINGS] };
+    let mut t = Try {
+        want,
+        seen,
+        busy,
+        hand: hand.at,
+        best: f32::INFINITY,
+        out: [None; STRINGS],
+    };
     go(&mut t, 0, STRINGS, 0, 0.0, 99, 0, &mut [None; STRINGS]);
     t.out
 }

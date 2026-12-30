@@ -3,8 +3,6 @@
 
 use std::f32::consts::TAU;
 
-use super::CHUNK;
-
 #[derive(Clone, Copy)]
 pub struct Rng(pub u32);
 
@@ -129,13 +127,4 @@ impl Squeak {
             *o += x;
         }
     }
-}
-
-pub type Buf = [f32; CHUNK];
-
-/// TEMP: tuning from the environment
-pub fn env(n: &str, d: f32) -> f32 {
-    use std::collections::HashMap;
-    static M: std::sync::OnceLock<HashMap<String, f32>> = std::sync::OnceLock::new();
-    *M.get_or_init(|| std::env::vars().filter_map(|(k, v)| Some((k, v.parse().ok()?))).collect()).get(n).unwrap_or(&d)
 }
