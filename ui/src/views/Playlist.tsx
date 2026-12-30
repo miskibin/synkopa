@@ -53,7 +53,8 @@ import { playlistRightDown, type PlRightEv } from './playlistRight';
 import type { ZRange } from '../lib/zoomBar';
 import { OverlapCache } from '../lib/overlaps';
 import { damageRects, MAX_DAMAGE_RECTS, followScroll, planTile, snapPx, type Rect, type Tile } from './playlistTile';
-import { autoDisplay, autoTweak, generateLfo, isAutomated, paramMenu } from '../state/automation';
+import { autoDisplay, autoTweak, autoWheel, generateLfo, isAutomated, isOverridden, paramMenu } from '../state/automation';
+import { MiniKnob } from '../ui/Knob';
 import { locateMatches } from '../state/locate';
 import { autoValueText, parseAutoValue, cyclesOf, stairsOf } from '../lib/automation';
 import { addPoint, deletePoints, dragTension, hitEnv, insetGeom, movePoints, pointsInBox, setShape, type EnvHit } from '../lib/envEdit';
@@ -2618,7 +2619,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
   const openTip = () => tl('d.br.pl.open', { name: t().name });
   const doubleClick = (e: MouseEvent) => {
     const el = e.target as Element;
-    if (el.closest('button, .lvol, .lresize')) return;
+    if (el.closest('button, .lvol, .miniknob, .lresize')) return;
     const id = linked();
     if (id != null) {
       showChannelWindow(id);
@@ -2648,13 +2649,16 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
   };
   const volTarget = () => ({ kind: 'trackVol' as const, id: t().id });
   const shownVol = () => autoDisplay(volTarget()) ?? t().vol;
+  const volOps = (vol: number): Op[] => [{ op: 'putTrack', track: { ...plain(t()), vol } }];
+  const volReset = () => { A.setTrack(props.i, { vol: VOL_UNITY }, tl('a.pl.volume')); say(t().name + ' · 0.0 dB'); };
+  const volMenu = (x: number, y: number) => paramMenu(x, y, volTarget(), () => A.setTrack(props.i, { vol: VOL_UNITY }, tl('a.pl.volume')), t().color);
   const vol = (e: PointerEvent) => {
-    if (e.button === 2) { e.preventDefault(); e.stopPropagation(); paramMenu(e.clientX, e.clientY, volTarget(), () => A.setTrack(props.i, { vol: VOL_UNITY }, tl('a.pl.volume')), t().color); return; }
+    if (e.button === 2) { e.preventDefault(); e.stopPropagation(); volMenu(e.clientX, e.clientY); return; }
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
-    if (e.altKey || dblCheck('lvol' + props.i)) { A.setTrack(props.i, { vol: VOL_UNITY }, tl('a.pl.volume')); say(t().name + ' · 0.0 dB'); return; }
+    if (e.altKey || dblCheck('lvol' + props.i)) { volReset(); return; }
     const w = (e.currentTarget as HTMLElement).getBoundingClientRect().width;
-    const g = autoTweak(volTarget(), tl('a.pl.trackVolume'), n => [{ op: 'putTrack', track: { ...plain(t()), vol: n } }]);
+    const g = autoTweak(volTarget(), tl('a.pl.trackVolume'), volOps);
     let v = shownVol(), lx = e.clientX;
     track(ev => {
       v = clamp(v + (ev.clientX - lx) / w * fineMul(ev), 0, 1); lx = ev.clientX;
@@ -2662,6 +2666,15 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
       say(t().name + ' · ' + volText(v));
     }, () => g.end(), 'ew-resize');
   };
+  // a track too low for the slider's row has the same volume as a small knob beside its name
+  let kg: ReturnType<typeof autoTweak> | null = null;
+  const volKnob = () => (
+    <MiniKnob size={18} key={'lvol' + t().id} color="var(--fg3)" t={shownVol} title={tl('a.pl.volTip') + ' · ' + volText(shownVol())}
+      automated={() => isAutomated(volTarget())} overridden={() => isOverridden(volTarget())} locate={() => locateMatches(volTarget())} onMenu={volMenu}
+      onStart={() => { kg = autoTweak(volTarget(), tl('a.pl.trackVolume'), volOps); }} onChange={v => { kg?.move(v); say(t().name + ' · ' + volText(v)); }}
+      onEnd={() => { kg?.end(); kg = null; }} onReset={volReset}
+      onWheel={v => { autoWheel(volTarget(), 'lvol' + t().id, tl('a.pl.trackVolume'), v, volOps); say(t().name + ' · ' + volText(v)); }} />
+  );
   const stop = (e: Event) => e.stopPropagation();
   // tracks play into the master unless the user sends one to a mixer channel (lane menu); only then is it shown.
   // It sits beside the volume, so the name has the whole first row; a track too low for a second row keeps it up there.
@@ -2716,7 +2729,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
                 <svg width="7" height="7" viewBox="0 0 8 8" style={{ transform: U.takesOpen[t().id] ? 'rotate(90deg)' : 'none' }}><path d="M2 1l4 3-4 3z" fill="currentColor" /></svg>COMP ×{r().comp.takes.length}
               </button>
             )}</Show>
-            <Show when={props.h < 50}>{route()}</Show>
+            <Show when={props.h < 50}>{volKnob()}{route()}</Show>
             <AudibilityLight class="laneled" name={t().name} audible={audible()} muted={t().muted} solo={t().solo}
               onToggle={() => A.toggleTrackLed(props.i)} onSolo={() => A.soloTrackLed(props.i)} />
             {/* recordings go to the first free track (FL); only a track picked with "Record into this track" shows it */}

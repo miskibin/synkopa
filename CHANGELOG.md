@@ -10,6 +10,8 @@ shown in the app after an update and is published as the release notes (see
 
 - **Synkopa Piano**, a concert grand with no samples in it (**+ Channel → Synkopa Piano**). Every string is computed as you play: strings you hold open answer the ones you strike, the pedal can be half down, and the lid, the microphones and the hall are yours to set. The window shows the whole open piano, with struck strings in orange and the ones ringing along in blue, and you can play on its keys. Ten presets, from Concert Grand to Felt.
 
+- **Volume on low tracks.** A Playlist track too low for its volume slider now has a small volume knob beside its name, so you can set the level without opening the Mixer or making the track taller.
+
 ### Changed
 
 - **Rename once.** When a Playlist track, a Channel Rack channel and a Mixer insert carry one sound, renaming any of them renames the others, and one Ctrl+Z takes it back. Buses, drum tracks with several channels and anything else that is shared keep their own names.
