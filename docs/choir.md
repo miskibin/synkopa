@@ -13,6 +13,8 @@ convolution). Up to 24 notes of 16 singers per channel.
   registers and two strengths, and how much air goes with it. The numbers were measured on 14 singers of
   [VocalSet](https://zenodo.org/records/1442513) (Wilkins, Seetharaman, Wahl, Pardo; CC BY 4.0) with
   `scripts/choir-fit`; two of the altos share their singer with a soprano. The audio itself is not in Synkopa.
+  The registers end at E5. Above it the sopranos open the mouth (`top` in `table.rs`): the second partial stays
+  as close to the first as in the same recordings, or the top notes would be nearly a pure tone.
 - **The vowel** is a place on a plane, tongue against mouth. Between the measured vowels their resonances
   travel instead of being crossfaded.
 - **Passing between notes.** When a note begins as others end, the singers of the old chord go to the nearest
