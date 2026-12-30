@@ -21,8 +21,18 @@ try {
   assert.equal(await star.getAttribute('href'), 'https://github.com/miskibin/synkopa')
   await page.keyboard.press('Tab')
   assert.ok(await star.evaluate(el => el.matches(':focus-visible')))
-  for (const [width, height] of [[320,568],[375,812],[520,780],[521,780],[768,1024],[860,500],[861,500],[1024,768],[1440,900],[1920,1080]]) {
+  const sponsor = page.getByRole('link', {name: 'Sponsor Synkopa'})
+  assert.equal(await sponsor.getAttribute('href'), 'https://github.com/sponsors/miskibin')
+  assert.equal(await sponsor.count(), 1)
+  await page.keyboard.press('Tab')
+  assert.ok(await sponsor.evaluate(el => el.matches(':focus-visible')))
+  for (const [width, height] of [[320,568],[375,812],[520,780],[521,780],[768,1024],[860,500],[861,500],[1024,768],[1240,768],[1241,768],[1440,900],[1920,1080]]) {
     await page.setViewportSize({width,height})
+    assert.ok(await sponsor.isVisible(), 'Sponsor at ' + width)
+    const sponsorBox = await sponsor.boundingBox()
+    assert.ok(sponsorBox?.width >= 70 && sponsorBox.height >= 20, 'Sponsor bounds at ' + width)
+    assert.ok(await sponsor.evaluate(el => getComputedStyle(el).pointerEvents === 'auto'))
+    await sponsor.click({trial: true})
     const icon = await star.locator('svg').boundingBox()
     assert.ok(icon?.width >= 12 && icon.height >= 12, 'visible GitHub mark at ' + width)
     const boxes = await page.locator('header h1, header > span, header a, header button').evaluateAll(els =>
@@ -44,7 +54,7 @@ try {
     assert.ok(await badge.isHidden(), 'fallback: ' + await star.innerText())
     assert.equal(await star.getAttribute('aria-label'), 'Star Synkopa on GitHub')
   }
-  console.log('Star link, icon, keyboard focus, 10 layouts and both feed failure paths passed.')
+  console.log('Star and Sponsor links, icon, keyboard focus, 12 layouts and both feed failure paths passed.')
 } finally {
   await browser.close()
   await new Promise(resolve => server.httpServer.close(resolve))

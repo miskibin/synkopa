@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/miskibin/synkopa/releases/latest"><img src="https://img.shields.io/badge/Download-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-E09600?style=for-the-badge" alt="Download for Windows, macOS and Linux"></a>
   &nbsp;
-  <a href="https://www.youtube.com/watch?v=wtuHDyIQpYk"><img src="https://img.shields.io/badge/Watch%20the%20demo-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the demo on YouTube"></a>
+  <a href="https://github.com/sponsors/miskibin"><img src="site/redesign-react/src/studio/sponsor-badge.svg" width="100" height="28" alt="Sponsor Synkopa"></a>
   &nbsp;
   <a href="https://synkopadaw.org/"><img src="https://img.shields.io/badge/Website-2B2D31?style=for-the-badge" alt="Website"></a>
   &nbsp;
@@ -171,10 +171,6 @@ cd app && cargo tauri dev
 ```
 
 Prerequisites, ASIO, the repository layout and tests are in [BUILDING.md](BUILDING.md). Pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md) and [`docs/architecture.md`](docs/architecture.md). Found a bug or miss something from FL? [Open an issue](https://github.com/miskibin/synkopa/issues) or join the [Discord](https://discord.gg/zHMjE3fCY).
-
-If you enjoy Synkopa, you can optionally support its development.
-
-[![Sponsor Synkopa](site/redesign-react/src/studio/sponsor-badge.svg)](https://github.com/sponsors/miskibin)
 
 ## Credits
 
