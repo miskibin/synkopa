@@ -1067,11 +1067,13 @@ pub struct SynthBank {
     insts: Vec<Box<SynthInst>>,
     /// The channels that are pianos: one instrument each, like the synths.
     pub pianos: crate::piano::bank::PianoBank,
+    /// The channels that are choirs.
+    pub choirs: crate::choir::bank::ChoirBank,
 }
 
 impl Default for SynthBank {
     fn default() -> Self {
-        Self { insts: Vec::with_capacity(MAX_SYNTHS), pianos: Default::default() }
+        Self { insts: Vec::with_capacity(MAX_SYNTHS), pianos: Default::default(), choirs: Default::default() }
     }
 }
 
@@ -1114,15 +1116,20 @@ impl SynthBank {
         if let Some(s) = self.pianos.get(chan) {
             s.key_up(key);
         }
+        if let Some(s) = self.choirs.get(chan) {
+            s.key_up(key);
+        }
     }
 
     pub fn sustain(&mut self, down: bool) {
         self.insts.iter_mut().for_each(|s| s.sustain(down));
         self.pianos.each(|s| s.sustain(down));
+        self.choirs.each(|s| s.sustain(down));
     }
 
     pub fn set_bend(&mut self, st: f32) {
         self.insts.iter_mut().for_each(|s| s.set_bend(st));
+        self.choirs.each(|s| s.set_bend(st));
     }
 
     pub fn set_wheel(&mut self, v: f32) {
@@ -1132,16 +1139,19 @@ impl SynthBank {
     pub fn all_notes_off(&mut self) {
         self.insts.iter_mut().for_each(|s| s.all_notes_off());
         self.pianos.each(|s| s.all_notes_off());
+        self.choirs.each(|s| s.all_notes_off());
     }
 
     pub fn stop_all(&mut self) {
         self.insts.iter_mut().for_each(|s| s.stop_all());
         self.pianos.each(|s| s.stop_all());
+        self.choirs.each(|s| s.stop_all());
     }
 
     pub fn silence(&mut self) {
         self.insts.iter_mut().for_each(|s| s.silence());
         self.pianos.each(|s| s.silence());
+        self.choirs.each(|s| s.silence());
     }
 
     /// Adds every instance's output into where its notes were played (a track buffer or an

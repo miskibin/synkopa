@@ -165,5 +165,13 @@ pub fn frame(
         w.f32(*pedal);
         w.0.extend_from_slice(strings);
     }
+    // trailing: the sounding choirs: channel, singers, then 8 bytes each (`choir::bank::Seen`)
+    let choirs = shared.choirs.read();
+    w.u32(choirs.len() as u32);
+    for (chan, cast) in &choirs {
+        w.u32(*chan as u32);
+        w.u32(cast.len() as u32);
+        w.0.extend(cast.iter().flatten());
+    }
     w.0
 }

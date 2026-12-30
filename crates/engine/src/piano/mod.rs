@@ -26,6 +26,7 @@ pub mod strings;
 pub mod table;
 pub mod voice;
 
+use crate::instbank::{Inst, Scratch};
 use crate::model::Id;
 use crate::synth::{pan_gains, Dest};
 use hall::Hall;
@@ -43,7 +44,6 @@ pub const CHUNK: usize = 32;
 /// Modes computed at once before the quietest go early.
 const MODE_BUDGET: usize = 7000;
 const MAX_EVENTS: usize = 1024;
-const OUT_CAP: usize = 8192;
 /// Output level: one loud note near −11 dBFS, like Synkopa Instruments' grand.
 const HEADROOM: f32 = 0.25;
 
@@ -165,8 +165,29 @@ pub struct PianoInst {
     idle: bool,
     quiet: usize,
     cull: f32,
-    out: (Vec<f32>, Vec<f32>),
-    wrote: bool,
+    scratch: Scratch,
+}
+
+impl Inst for PianoInst {
+    const MAX: usize = bank::MAX_PIANOS;
+    fn chan(&self) -> Id {
+        self.chan
+    }
+    fn dest(&self) -> Option<Dest> {
+        self.dest
+    }
+    fn busy(&self) -> bool {
+        PianoInst::busy(self)
+    }
+    fn run(&mut self, n: usize, gl: f32, gr: f32, sink: impl FnMut(usize, &[f32], &[f32])) {
+        self.process(n, gl, gr, sink);
+    }
+    fn room(&mut self, ir: std::sync::Arc<hall::Ir>) -> [Option<std::sync::Arc<hall::Ir>>; 2] {
+        self.set_hall(ir)
+    }
+    fn scratch(&mut self) -> &mut Scratch {
+        &mut self.scratch
+    }
 }
 
 /// The tuning of a concert grand: octaves stretched to the strings' own overtones, cents by key.
@@ -227,8 +248,7 @@ impl PianoInst {
             idle: true,
             quiet: 0,
             cull: 1.0,
-            out: (vec![0.0; OUT_CAP], vec![0.0; OUT_CAP]),
-            wrote: false,
+            scratch: Scratch::default(),
         }
     }
 

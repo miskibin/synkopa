@@ -920,6 +920,11 @@ pub enum ChannelSrc {
         #[serde(default)]
         piano: PianoState,
     },
+    /// Synkopa Choir: singers computed one by one (see `crate::choir`).
+    Choir {
+        #[serde(default)]
+        choir: ChoirState,
+    },
     /// Hybrid: a recording of a Synkopa Instruments instrument layered with the synth's
     /// oscillators in one voice (see `crate::poly::voice::Layer`).
     Hybrid {
@@ -1562,6 +1567,7 @@ impl Default for MusicBoxState {
     }
 }
 
+pub use crate::choir::params::ChoirState;
 pub use crate::piano::params::PianoState;
 
 /// A Resonator channel's settings (percentages, seconds, and discrete indices; see `crate::resonator`).
@@ -2539,6 +2545,11 @@ pub enum AutoTarget {
     },
     /// A Synkopa Piano channel's knob (an id of `crate::piano::params::KNOBS` that is `live`).
     Piano {
+        chan_id: Id,
+        param: String,
+    },
+    /// A Synkopa Choir channel's knob (an id of `crate::choir::params::KNOBS` that is `live`).
+    Choir {
         chan_id: Id,
         param: String,
     },
@@ -3531,6 +3542,9 @@ impl Project {
             }
             if let ChannelSrc::Piano { piano } = &mut ch.src {
                 piano.normalize();
+            }
+            if let ChannelSrc::Choir { choir } = &mut ch.src {
+                choir.normalize();
             }
             if let ChannelSrc::Keys { keys } = &mut ch.src {
                 use crate::keys::{VIBRATO, VIBRATO_RATE};

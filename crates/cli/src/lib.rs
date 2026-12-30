@@ -143,6 +143,7 @@ PATTERNS & CHANNELS  (steps: x = on, 1-9 = velocity 10-90 %, . = off; spaces and
   channels --musicbox                      add the Music Box, the modeled tine instrument
   channels --resonator                     add Resonator, the physical-modeling instrument
   channels --piano                         add Synkopa Piano, the concert grand computed from its strings
+  channels --choir                         add Synkopa Choir, singers computed one by one; --ch C --preset Soprano makes it a soloist
   channels --plugin "NAME|CID"             add a scanned VST3 instrument (name, start of a name, or class id)
   channels --synth "PRESET"                add a synth channel ("" = blank patch); --ch C --preset NAME loads one
   channels --hybrid "PRESET"               add a Hybrid: a sample layer (an instrument, a built-in texture or your own
@@ -156,6 +157,10 @@ PATTERNS & CHANNELS  (steps: x = on, 1-9 = velocity 10-90 %, . = off; spaces and
                                            brightness, dynamics, motion, life, ensemble, space %; decay 0.08..10 s; motionTarget 0..2)
                                            or of Synkopa Piano (hammer, dynamics, unison, sustain, resonance, action, lid,
                                            distance, width, space, room, pedal, soft %; tune cents)
+                                           or of Synkopa Choir (section 0..6: all by pitch, women, men, sopranos, altos, tenors,
+                                           basses; voices 1..16 a note; singer 1..4; text 0..3: vowel, ma, la, words; solo 0|1;
+                                           front, open, hum, strength, human, life, breath, glide, inhale, width, space, room %;
+                                           vibrato, tune cents; tone dB; attack, release ms)
   channels --remove ID|NAME                remove a channel and its notes
   pattern [--id N]                         a pattern as step strings per channel
   pattern --id N --ch C --steps "x... x... x... x..." [--vel 0.8]   replace channel C's notes with step triggers
@@ -379,6 +384,7 @@ pub trait Doc {
 /// Options that are only present or absent; they never take the word after them as a value.
 const SWITCHES: &[&str] = &[
     "all",
+    "choir",
     "clear",
     "dither",
     "dry-run",
@@ -1080,6 +1086,9 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             }
             if a.has("piano") {
                 args["piano"] = json!(true);
+            }
+            if a.has("choir") {
+                args["choir"] = json!(true);
             }
             if a.has("synth") {
                 args["synth"] = json!(a.get("synth").unwrap_or(""));

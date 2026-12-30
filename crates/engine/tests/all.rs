@@ -12,6 +12,7 @@ mod auto_tail;
 mod automation_targets;
 mod bypass_declick;
 mod chan_functions;
+mod choir;
 mod chord_coach;
 mod clip_declick;
 mod clip_sampler;
