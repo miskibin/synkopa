@@ -98,7 +98,7 @@ impl Default for Params {
             mute: 0.0,
             vibrato: 0.0,
             width: 1.0,
-            space: 0.12,
+            space: 0.2,
             room: 0.6,
             tune: 0.0,
         }

@@ -101,8 +101,28 @@ fn strokes() -> &'static [Stroke] {
             });
             b = &rest[n * W..];
         }
+        // one player's strokes are more alike than the measured ones, which hold other sounds too
+        let len = out.iter().map(|s: &Stroke| s.bands.len()).min().unwrap_or(0);
+        let mean: Vec<[f32x4; Q]> = (0..len)
+            .map(|c| std::array::from_fn(|q| {
+                    let r = out.iter().fold(f32x4::ZERO, |a, s| a + s.bands[c][q].sqrt()) * f32x4::splat(1.0 / out.len() as f32);
+                    r * r
+                }))
+            .collect();
+        let own = 0.25;
+        for s in &mut out {
+            s.bands.truncate(len);
+            for (b, m) in s.bands.iter_mut().zip(&mean) {
+                *b = std::array::from_fn(|q| m[q] * (1.0 - own) + b[q] * own);
+            }
+        }
         out
     })
+}
+
+fn bed() -> &'static [f32x4; Q] {
+    static IT: OnceLock<[f32x4; Q]> = OnceLock::new();
+    IT.get_or_init(|| std::array::from_fn(|q| f32x4::from_array(std::array::from_fn(|j| 10f32.powf(BED[q * 4 + j] / 20.0)))))
 }
 
 /// Half decibels in the tables, 0 for nothing.
@@ -113,6 +133,10 @@ fn amp(v: u8) -> f32 {
         10f32.powf((v as f32 * 0.5 - 130.0) / 20.0)
     }
 }
+
+/// The air in and around the box while strings ring, per band, dB against how loud the guitar
+/// has been lately. It never stops, so nothing the hands do stands alone in silence.
+const BED: [f32; BANDS] = [-32.4, -32.1, -34.7, -34.6, -34.5, -36.9, -41.2, -40.2, -45.3, -51.0, -51.3, -49.4, -49.9, -52.4, -53.8, -55.0, -56.1, -59.5, -58.3, -59.0, -60.7, -62.4, -63.4, -67.4];
 
 #[derive(Clone, Copy)]
 struct Play {
@@ -140,13 +164,15 @@ pub struct Between {
     /// Two filters in a row, left and right.
     s: [[[f32x4; 2]; Q]; 4],
     now: [f32x4; Q],
+    /// How loud the guitar has been lately (power).
+    recent: f32,
     /// Its own dice: turning the hands down changes nothing in the notes.
     rng: Rng,
 }
 
 impl Between {
     pub fn new(sr: f32) -> Self {
-        let _ = (gaps(), strokes());
+        let _ = (gaps(), strokes(), bed());
         let hz = |i: usize| LOW * (HIGH / LOW).powf((i as f32 + 0.5) / BANDS as f32);
         let lane = |f: &dyn Fn(usize) -> f32| std::array::from_fn(|q| f32x4::from_array(std::array::from_fn(|j| f(q * 4 + j))));
         // a little wider than the bands are apart: two in a row are narrower than one
@@ -168,12 +194,14 @@ impl Between {
             unit: lane(&|i| if open(i) { (sr / (hz(i) / sharp) * 6.0 / PI).sqrt() } else { 0.0 }),
             s: [[[f32x4::ZERO; 2]; Q]; 4],
             now: [f32x4::ZERO; Q],
+            recent: 0.0,
             rng: Rng(0x6D2B_79F5),
         }
     }
 
     pub fn reset(&mut self) {
         (self.last, self.next, self.play, self.done, self.nail) = (None, None, None, true, None);
+        self.recent = 0.0;
         self.s = [[[f32x4::ZERO; 2]; Q]; 4];
         self.now = [f32x4::ZERO; Q];
     }
@@ -257,7 +285,11 @@ impl Between {
         let to = next.map_or(now + len, |n| n.at.saturating_sub((BEFORE * self.sr) as u64));
         let from = now.max(to.saturating_sub(len + (0.1 * self.sr) as u64));
         if to > from + (0.012 * self.sr) as u64 {
-            let gain = LEVEL * (loud / 0.67).powf(0.8) * if next.is_some() { 1.0 } else { 0.6 }
+            // what a hand that stays does is hardly heard; one that moves is
+            let far = (n.high as f32 - last.high as f32).abs().max((n.low as f32 - last.low as f32).abs());
+            let far = ((far - 4.0) / 5.0).clamp(0.0, 1.0);
+            let stay = 0.15;
+            let gain = (stay + (0.7 - stay) * far) * LEVEL * (loud / 0.67).powf(0.8) * if next.is_some() { 1.0 } else { 0.6 }
                 // over a silence the same sounds would stand alone and be heard as noise
                 * (2.0 - secs / 0.8).clamp(0.0, 1.0);
             self.play = Some(Play { gap, from, to, gain });
@@ -276,7 +308,10 @@ impl Between {
             }
         }
         rng = self.rng;
-        let quiet = self.now.iter().all(|x| x.reduce_add() < 1e-7);
+        let power = l[..m].iter().zip(&r[..m]).map(|(a, b)| a * a + b * b).sum::<f32>() * 0.5 / m as f32;
+        let lag = if power > self.recent { 0.03 } else { 0.7 };
+        self.recent += (power - self.recent) * (1.0 - (-(m as f32) / (lag * self.sr)).exp());
+        let quiet = self.recent < 1e-11 && self.now.iter().all(|x| x.reduce_add() < 1e-7);
         let mut goal = [f32x4::ZERO; Q];
         if let Some(p) = self.play {
             let t = now + m as u64;
@@ -303,12 +338,17 @@ impl Between {
             if x >= b.len() as f32 - 1.0 {
                 self.nail = None;
             } else if x >= 0.0 && level > 0.0 {
-                let (i, u, g) = (x as usize, x.fract(), gain * level * 1.2);
+                let (i, u, g) = (x as usize, x.fract(), gain * level * 6.0);
                 for (q, o) in goal.iter_mut().enumerate() {
                     let v = (b[i][q] * (1.0 - u) + b[i + 1][q] * u) * g;
                     *o = (*o * *o + v * v).sqrt();
                 }
             }
+        }
+        let air = self.recent.sqrt() * level * 2.6;
+        for (o, b) in goal.iter_mut().zip(bed()) {
+            let v = *b * air;
+            *o = (*o * *o + v * v).sqrt();
         }
         let inv = 1.0 / m as f32;
         let (from, step): ([f32x4; Q], [f32x4; Q]) = (self.now, std::array::from_fn(|q| (goal[q] - self.now[q]) * inv));
