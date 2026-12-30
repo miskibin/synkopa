@@ -76,7 +76,7 @@
       </nav>
     </header>
     <main>
-      <a class="down" href="#piano">Sounds &amp; plugins ↓</a>
+      <a class="down" href="#luna">Sounds &amp; plugins ↓</a>
       <div id="stage">
         <div id="scene">
           <img
@@ -210,116 +210,65 @@
     </main>
     <div id="mobile"></div>
     <div id="explore">
-      <section id="piano" aria-labelledby="nocturne">
-        <canvas
-          role="img"
-          aria-label="Synkopa Piano: an open concert grand whose strings light up as they sound"
-        ></canvas>
+      <section id="luna" aria-labelledby="next">
         <div class="recital">
-          <div class="eyebrow">Synkopa Piano</div>
-          <h2 id="nocturne">Nocturne <em>in C♯ minor</em></h2>
-          <div class="composer">Frédéric Chopin</div>
+          <div class="eyebrow">Synkopa Piano + Synkopa Choir</div>
+          <h2 id="next">The next generation <em>of instruments</em></h2>
           <p>
-            There is no recording in this piano. Synkopa computes every string
-            as it plays: <span class="struck">struck</span> by its hammer, or
-            <span class="along">ringing along</span> with the others.
+            No samples to load. Synkopa computes every string and every singer
+            as they play: strings <span class="struck">struck</span> by a hammer,
+            others <span class="along">ringing along</span>, and voices that
+            breathe and pass from note to note.
           </p>
+          <div class="piece">
+            <strong>Luna</strong>
+            <span>for piano, soprano, baritone and choir</span>
+          </div>
           <div class="transport">
             <button class="listen"><span aria-hidden="true"></span></button>
             <input
               type="range"
               min="0"
-              max="46.6"
+              max="91.9"
               step="0.1"
               value="0"
-              aria-label="Seek in the nocturne"
+              aria-label="Seek in Luna"
             />
             <small></small>
             <span role="status"></span>
           </div>
+          <div class="moments" role="group" aria-label="Moments in Luna">
+            <button value="0">Opening</button>
+            <button value="18">Duet</button>
+            <button value="39.2">Full choir</button>
+            <button value="57">Piano solo</button>
+          </div>
           <div class="more-links">
             <a href="./docs/instruments.html#synkopa-piano">About the piano</a>
+            <a href="./docs/instruments.html#synkopa-choir">About the choir</a>
           </div>
           <small class="credit"
-            >Performance from the
-            <a href="https://magenta.tensorflow.org/datasets/maestro"
-              >MAESTRO dataset</a
-            >,
-            <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/"
-              >CC BY-NC-SA 4.0</a
-            ></small
+            >Piano and voices played by Synkopa’s engine, then mixed.</small
           >
         </div>
-      </section>
-      <section id="numbers" aria-labelledby="prelude">
-        <div class="spread">
-          <div class="intro">
-            <div class="eyebrow">Synkopa Instruments</div>
-            <h2 id="prelude">Prelude <em>in C major</em></h2>
-            <div class="composer">J. S. Bach &nbsp;·&nbsp; BWV 846</div>
-          </div>
-          <figure class="portrait">
-            <img loading="lazy" width="375" height="360" alt="" />
-            <figcaption aria-live="polite"></figcaption>
-          </figure>
-          <div class="audition">
-            <p>
-              Switch the lead instrument as the music plays. Turn off the
-              ensemble to hear it solo.
-            </p>
-            <div class="variants" role="group" aria-label="Instrument">
-              <button value="grand-piano">Grand Piano</button>
-              <button value="harp">Concert Harp</button>
-              <button value="celesta">Celesta</button>
-            </div>
-            <label class="ensemble">
-              <input
-                type="checkbox"
-                role="switch"
-                checked
-                aria-label="Ensemble"
-                aria-describedby="players"
-              />
-              <span>Ensemble</span>
-              <small id="players">Cello, strings, flute &amp; clarinet</small>
-            </label>
-            <div class="transport"></div>
-            <div class="more-links">
-              <a href="./docs/instruments.html#synkopa-instruments"
-                >All 21 instruments</a
-              >
-              <a href="./studio/prelude-ensemble-harp.mid" download>Ensemble MIDI ↓</a>
-            </div>
-          </div>
+        <div class="stage">
+          <canvas
+            class="grand"
+            role="img"
+            aria-label="Synkopa Piano: an open concert grand whose strings light up as they sound"
+          ></canvas>
+          <canvas
+            class="choir"
+            role="img"
+            aria-label="Synkopa Choir: sixty-four singers with a soprano and a baritone at their sides, each lit while they sing"
+          ></canvas>
         </div>
-        <dl aria-label="Sound library">
-          <div>
-            <dt>Sampled instruments</dt>
-            <dd>21</dd>
-            <dd>Grand Piano included · 20 free downloads</dd>
-          </div>
-          <div>
-            <dt>Sounds in Nebula</dt>
-            <dd>199</dd>
-            <dd>Audition presets with your own melody</dd>
-          </div>
-          <div>
-            <dt>Samples in free packs</dt>
-            <dd>3,400+</dd>
-            <dd>Download packs inside Synkopa</dd>
-          </div>
-          <div>
-            <dt>Effect presets</dt>
-            <dd>229</dd>
-            <dd>From vocal EQ to vinyl crackle</dd>
-          </div>
-        </dl>
       </section>
       <section id="tools" aria-labelledby="stock">
         <div class="spread">
           <div>
-            <div class="eyebrow">7 instruments · 26 effects</div>
-            <h2 id="stock">33 built-in plugins</h2>
+            <div class="eyebrow">8 instruments · 26 effects</div>
+            <h2 id="stock">34 built-in plugins</h2>
             <p>
               Turn the grand piano into a pad with Bloom or give it the crackle of an
               old record with Patina. Compare each effect with the original.
@@ -338,7 +287,7 @@
           </figure>
         </div>
         <details id="catalog">
-          <summary>Explore all 33 plugins</summary>
+          <summary>Explore all 34 plugins</summary>
           <div class="groups"></div>
         </details>
       </section>

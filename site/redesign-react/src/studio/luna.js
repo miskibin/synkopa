@@ -1,5 +1,5 @@
-// The app's own Synkopa Piano picture, playing: `nocturne.strings` holds what the engine's strings
-// did while it rendered `nocturne.mp3` (see README), so the strings that move are the ones you hear.
+// Both instruments playing "Luna": `luna.strings` and `luna.singers` hold what the engine's strings and
+// singers did while it rendered `luna.mp3` (see README), so what moves is what you hear.
 import {
   drawGrand,
   drawMotion,
@@ -7,27 +7,32 @@ import {
   newMotion,
   scene,
 } from '../../../../ui/src/lib/grandPiano'
+import { choirStage, SINGERS } from './singers'
 
 const FPS = 20
 const FRAME = 177 // pedal, struck[88] (level / 2, + 128 while the key is held), ringing along[88]
-const clock = (s) => '0:' + String(Math.floor(s)).padStart(2, '0')
+const clock = (s) =>
+  Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
 
-async function strings() {
-  const file = await fetch('studio/nocturne.strings')
+// frame by frame, `size` bytes each
+async function telemetry(name, size) {
+  const file = await fetch('studio/' + name)
   if (!file.ok) throw new Error(file.statusText)
   const stream = file.body.pipeThrough(new DecompressionStream('deflate'))
   const packed = new Uint8Array(await new Response(stream).arrayBuffer())
-  // stored string by string, each frame as the change from the one before
-  const n = packed.length / FRAME
+  // stored byte by byte across all frames, each as the change from the one before
+  const n = packed.length / size
   const frames = new Uint8Array(packed.length)
-  for (let s = 0; s < FRAME; s++)
+  for (let s = 0; s < size; s++)
     for (let i = 0, v = 0; i < n; i++)
-      frames[i * FRAME + s] = v = (v + packed[s * n + i]) & 255
+      frames[i * size + s] = v = (v + packed[s * n + i]) & 255
   return frames
 }
 
-export function initPiano(section, beforePlay) {
-  const canvas = section.querySelector('canvas')
+export function initLuna(section, beforePlay) {
+  const canvas = section.querySelector('.grand')
+  const choir = choirStage(section.querySelector('.choir'))
+  const parts = [...section.querySelectorAll('.moments button')]
   const button = section.querySelector('.listen')
   const slider = section.querySelector('input')
   const time = section.querySelector('small')
@@ -38,8 +43,9 @@ export function initPiano(section, beforePlay) {
   const levels = new Uint8Array(176)
   const player = new Audio()
   player.preload = 'none'
-  player.src = 'studio/nocturne.mp3'
+  player.src = 'studio/luna.mp3'
   let frames = null
+  let singers = null
   let loading = null
   let view = null
   let back = null
@@ -86,21 +92,26 @@ export function initPiano(section, beforePlay) {
     if (!steps) return run()
     last = now
     let f = null
-    if (frames && !player.paused) {
-      const i = Math.min(
-        frames.length / FRAME - 1,
-        Math.floor(player.currentTime * FPS),
-      )
+    let sung = null
+    const i = Math.floor(player.currentTime * FPS)
+    if (singers && !player.paused)
+      sung = singers.subarray(i * SINGERS * 2, (i + 1) * SINGERS * 2)
+    if (!sung?.length) sung = null
+    if (frames && !player.paused && i < frames.length / FRAME) {
       f = frames.subarray(i * FRAME, (i + 1) * FRAME)
       for (let s = 0; s < 176; s++)
         levels[s] = s < 88 ? (f[1 + s] & 127) * 2 : f[1 + s]
     }
     let moves = 0
-    for (let i = 0; i < steps; i++)
-      moves = follow(motion, f && levels, f ? f[0] / 255 : 0, (key) =>
-        f ? f[1 + key - 21] > 127 : false,
+    for (let k = 0; k < steps; k++)
+      moves = Math.max(
+        follow(motion, f && levels, f ? f[0] / 255 : 0, (key) =>
+          f ? f[1 + key - 21] > 127 : false,
+        ),
+        choir.follow(sung),
       )
     if (view) draw(now)
+    choir.draw()
     if (!player.paused || moves > 0.01) run()
   }
   function run() {
@@ -112,38 +123,47 @@ export function initPiano(section, beforePlay) {
     button.dataset.playing = !player.paused
     button.setAttribute(
       'aria-label',
-      (player.paused ? 'Play' : 'Pause') + ' Nocturne in C sharp minor',
+      (player.paused ? 'Play' : 'Pause') + ' Luna',
     )
     slider.value = at
     slider.setAttribute('aria-valuetext', clock(at))
     slider.style.setProperty('--played', (100 * at) / duration + '%')
     time.textContent = clock(at) + ' / ' + clock(duration)
+    const now = at > 0 || !player.paused ? parts.findLast((b) => at >= +b.value) : null
+    for (const b of parts) b.setAttribute('aria-current', b === now)
     run()
   }
   function failed() {
     player.pause()
-    status.textContent = 'Could not play the nocturne. Press play to retry.'
+    status.textContent = 'Could not play Luna. Press play to retry.'
     sync()
   }
 
-  button.onclick = () => {
-    if (!player.paused) return player.pause()
+  function play() {
     beforePlay()
     status.textContent = ''
     if (player.error) player.load()
     // the sound does not wait for its picture
-    loading ??= strings().then(
-      (f) => (frames = f),
-      () => (loading = null),
-    )
+    loading ??= Promise.all([
+      telemetry('luna.strings', FRAME).then((f) => (frames = f)),
+      telemetry('luna.singers', SINGERS * 2).then((f) => (singers = f)),
+    ]).catch(() => (loading = null))
     player.play().catch((e) => {
       if (e.name !== 'AbortError') failed()
     })
   }
-  slider.oninput = () => {
-    player.currentTime = slider.valueAsNumber
+  button.onclick = () => (player.paused ? play() : player.pause())
+  function seek(to) {
+    player.currentTime = to
+    slider.value = to
     sync()
   }
+  slider.oninput = () => seek(slider.valueAsNumber)
+  for (const b of parts)
+    b.onclick = () => {
+      seek(+b.value)
+      if (player.paused) play()
+    }
   player.onerror = failed
   player.onplaying = sync
   player.onpause = sync

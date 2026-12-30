@@ -3,6 +3,7 @@ const groups = {
   Instruments: {
     instruments: {
       'Synkopa Piano': 'synkopa-piano',
+      'Synkopa Choir': 'synkopa-choir',
       'Synkopa Instruments': 'synkopa-instruments',
       Synthesizer: 'synthesizer',
       Hybrid: 'hybrid',

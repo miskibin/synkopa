@@ -15,79 +15,52 @@ try {
   await page.route('https://**', (route) => route.abort())
   const requests = []
   page.on('request', (request) => {
-    if (request.url().includes('prelude-')) requests.push(request.url())
+    if (/prelude-|luna\./.test(request.url())) requests.push(request.url())
   })
   await page.goto(server.resolvedUrls.local[0])
-  const instruments = page.locator('#numbers')
+  const luna = page.locator('#luna')
   const effects = page.locator('#tools')
-  const play = instruments.locator('.listen')
-  const seek = instruments.locator('input[type=range]')
-  const ensemble = instruments.getByRole('switch', { name: 'Ensemble' })
-  const midi = instruments.locator('a[download]')
+  const play = luna.locator('.listen')
+  const seek = luna.locator('input[type=range]')
   await play.waitFor()
   assert.equal(requests.length, 0)
-  assert.equal(await page.locator('#catalog a').count(), 33)
+  assert.equal(await page.locator('#catalog a').count(), 34)
 
   // A failed request must be retryable with a single press.
-  await page.route('**/prelude-ensemble-harp.mp3', (route) => route.abort(), {
-    times: 1,
-  })
+  await page.route('**/luna.mp3', (route) => route.abort(), { times: 1 })
   await play.click()
-  await instruments.locator('[role=status]:not(:empty)').waitFor()
+  await luna.locator('[role=status]:not(:empty)').waitFor()
   assert.equal(await play.getAttribute('data-playing'), 'false')
   await play.click()
   await page.waitForFunction(
-    () =>
-      document.querySelector('#numbers input[type=range]').valueAsNumber > 0,
+    () => document.querySelector('#luna input[type=range]').valueAsNumber > 0,
   )
 
-  assert.ok(await ensemble.isChecked())
+  // Both pictures move with the sound.
+  const picture = (name) =>
+    luna.locator(name).evaluate((canvas) => canvas.toDataURL())
+  const [grand, choir] = [await picture('.grand'), await picture('.choir')]
+  await luna.getByRole('button', { name: 'Full choir' }).click()
+  await page.waitForFunction(
+    () => document.querySelector('#luna input[type=range]').valueAsNumber > 41,
+  )
   assert.equal(
-    await midi.getAttribute('href'),
-    'studio/prelude-ensemble-harp.mid',
+    await luna.locator('[aria-current=true]').textContent(),
+    'Full choir',
   )
-  await seek.press('Home')
-  for (let i = 0; i < 4; i++) await seek.press('PageUp')
-  assert.ok(Number(await seek.inputValue()) > 12)
+  assert.notEqual(await picture('.grand'), grand)
+  assert.notEqual(await picture('.choir'), choir)
 
-  // A take starting over at zero cannot reach the expected phrase in 3 s.
-  async function switchTake(file, change) {
-    const at = Number(await seek.inputValue())
-    await Promise.all([
-      page.waitForRequest('**/' + file, { timeout: 3000 }),
-      change(),
-    ])
-    await page.waitForFunction(
-      (pos) => {
-        const playhead = document.querySelector(
-          '#numbers input[type=range]',
-        ).valueAsNumber
-        return playhead > pos + 0.4 && playhead < pos + 3
-      },
-      at,
-      { timeout: 3000 },
-    )
-  }
-  await switchTake('prelude-harp.mp3', () => ensemble.press('Space'))
-  assert.equal(await midi.getAttribute('href'), 'studio/prelude.mid')
-  await switchTake('prelude-grand-piano.mp3', () =>
-    instruments
-      .getByRole('button', { name: 'Grand Piano', exact: true })
-      .click(),
-  )
-  await switchTake('prelude-ensemble-grand-piano.mp3', () => ensemble.click())
   await play.click()
-  await page.locator('#numbers [data-playing=false]').waitFor()
-  const paused = await seek.inputValue()
-  await instruments.getByText('Celesta', { exact: true }).click()
-  assert.equal(await seek.inputValue(), paused)
-  assert.equal(
-    await midi.getAttribute('href'),
-    'studio/prelude-ensemble-celesta.mid',
-  )
-  await ensemble.click()
-  assert.equal(await seek.inputValue(), paused)
+  await luna.locator('[data-playing=false]').waitFor()
+  await seek.press('Home')
+  for (let i = 0; i < 2; i++) await seek.press('PageUp')
+  assert.ok(Number(await seek.inputValue()) > 12)
   assert.equal(await play.getAttribute('data-playing'), 'false')
+
+  // A moment starts the music by itself; an effect stops it.
+  await luna.getByRole('button', { name: 'Piano solo' }).click()
+  await luna.locator('[data-playing=true]').waitFor()
 
   await page.setViewportSize({ width: 390, height: 844 })
   const footer = page.locator('footer')
@@ -99,6 +72,7 @@ try {
   assert.ok(row.x + row.width <= page.viewportSize().width)
 
   await effects.locator('.listen').click()
+  await luna.locator('[data-playing=false]').waitFor()
   await page.waitForFunction(
     () => document.querySelector('#tools input').valueAsNumber > 0,
   )
