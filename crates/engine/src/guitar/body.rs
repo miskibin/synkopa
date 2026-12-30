@@ -59,6 +59,34 @@ impl Body {
         (self.re, self.im) = ([f32x4::ZERO; Q], [f32x4::ZERO; Q]);
     }
 
+    /// How loudly the microphones hear a unit of noisy force between two pitches.
+    pub fn gain(&self, lo: f32, hi: f32, sr: f32) -> f32 {
+        const STEPS: usize = 24;
+        let mut sum = 0.0;
+        for n in 0..STEPS {
+            let (s, c) = (TAU * (lo + (hi - lo) * (n as f32 + 0.5) / STEPS as f32) / sr).sin_cos();
+            // each mode is half of a rotation: H = sum of (c / (1 - p z) + conj) / 2
+            let mut h = [[0f32; 2]; 2];
+            for q in 0..Q {
+                let (pr, pi) = (self.cr[q].to_array(), self.ci[q].to_array());
+                let k: [[f32; 4]; 4] = std::array::from_fn(|k| self.c[k][q].to_array());
+                for j in 0..4 {
+                    for (sign, z) in [(1.0f32, s), (-1.0, s)] {
+                        let (a, b) = (1.0 - (pr[j] * c + sign * pi[j] * z), -(sign * pi[j] * c - pr[j] * z));
+                        let d = 0.5 / (a * a + b * b);
+                        for ch in 0..2 {
+                            let (x, y) = (k[ch * 2][j], sign * k[ch * 2 + 1][j]);
+                            h[ch][0] += (x * a + y * b) * d;
+                            h[ch][1] += (y * a - x * b) * d;
+                        }
+                    }
+                }
+            }
+            sum += h.iter().flatten().map(|v| v * v).sum::<f32>() * 0.5;
+        }
+        (sum / STEPS as f32).sqrt()
+    }
+
     /// The same wood rocked from side to side instead of pressed: what one microphone gains the
     /// other loses, and every mode has its own way round.
     pub fn rocking(sr: f32) -> Self {

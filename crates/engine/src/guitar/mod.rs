@@ -296,6 +296,9 @@ impl GuitarInst {
 
     fn build(chan: Id, p: Params, sr: f32, ir: std::sync::Arc<hall::Ir>) -> Self {
         let eat = string::appetite();
+        let body = Body::new(sr);
+        let mut between = Between::new(sr);
+        between.sit_in(&body);
         Self {
             chan,
             sr,
@@ -306,13 +309,13 @@ impl GuitarInst {
             squeaks: [Squeak::default(); STRINGS],
             pushes: [Blow::default(); STRINGS],
             knock: [0.0; CHUNK],
-            between: Between::new(sr),
+            between,
             live_play: false,
             ticks: [Burst::default(); STRINGS],
             wood: [Burst::default(); 2],
             blow: Blow::default(),
             pull: [[0.0; CHUNK]; STRINGS],
-            body: Body::new(sr),
+            body,
             rock: Body::rocking(sr),
             hand: Hand { at: 1.0 },
             hall: Hall::new(sr, ir),
@@ -1009,6 +1012,8 @@ impl GuitarInst {
             for i in 0..m {
                 x[i] += knock[i];
             }
+            let mut past = ([0f32; CHUNK], [0f32; CHUNK]);
+            self.between.run(self.now, m, self.p.noise, &mut x, &mut past.0, &mut past.1);
             let (mut l, mut r) = ([0f32; CHUNK], [0f32; CHUNK]);
             let still = self.body.run(&x[..m], &mut l, &mut r);
             // the low strings press one end of the bridge, the high ones the other
@@ -1024,7 +1029,11 @@ impl GuitarInst {
                 y[i] += knock[i] * 0.4 * rock;
             }
             self.rock.run(&y[..m], &mut l, &mut r);
-            self.between.run(self.now, m, self.p.noise, &mut l, &mut r);
+            self.between.heard(m, &l, &r);
+            for i in 0..m {
+                l[i] += past.0[i];
+                r[i] += past.1[i];
+            }
             self.stage(&mut l, &mut r, m);
 
             let (g0, g1) = self.gain;
@@ -1060,7 +1069,7 @@ impl GuitarInst {
     /// Microphones and the room.
     fn stage(&mut self, l: &mut [f32; CHUNK], r: &mut [f32; CHUNK], m: usize) {
         let w = self.p.width;
-        let (bright, share) = (3.0, 0.25);
+        let (bright, share) = (noise::env("G_SH", 3.0), 0.25);
         let corner = 1.0 - (-std::f32::consts::TAU * 1500.0 / self.sr).exp();
         let (mut wl, mut wr) = ([0f32; CHUNK], [0f32; CHUNK]);
         // the box radiates its treble from one place: both microphones hear the same of it

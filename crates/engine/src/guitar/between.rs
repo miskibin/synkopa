@@ -138,6 +138,9 @@ fn amp(v: u8) -> f32 {
 /// has been lately. It never stops, so nothing the hands do stands alone in silence.
 const BED: [f32; BANDS] = [-32.4, -32.1, -34.7, -34.6, -34.5, -36.9, -41.2, -40.2, -45.3, -51.0, -51.3, -49.4, -49.9, -52.4, -53.8, -55.0, -56.1, -59.5, -58.3, -59.0, -60.7, -62.4, -63.4, -67.4];
 
+/// Groups of four bands (up to 4.5 kHz) that go through the box.
+const WOOD: usize = 4;
+
 #[derive(Clone, Copy)]
 struct Play {
     gap: usize,
@@ -164,6 +167,8 @@ pub struct Between {
     /// Two filters in a row, left and right.
     s: [[[f32x4; 2]; Q]; 4],
     now: [f32x4; Q],
+    /// What the wood does to each band, undone: the hands are heard through the box.
+    through: [f32x4; WOOD],
     /// How loud the guitar has been lately (power).
     recent: f32,
     /// Its own dice: turning the hands down changes nothing in the notes.
@@ -194,6 +199,7 @@ impl Between {
             unit: lane(&|i| if open(i) { (sr / (hz(i) / sharp) * 6.0 / PI).sqrt() } else { 0.0 }),
             s: [[[f32x4::ZERO; 2]; Q]; 4],
             now: [f32x4::ZERO; Q],
+            through: [f32x4::ONE; WOOD],
             recent: 0.0,
             rng: Rng(0x6D2B_79F5),
         }
@@ -288,16 +294,30 @@ impl Between {
             // what a hand that stays does is hardly heard; one that moves is
             let far = (n.high as f32 - last.high as f32).abs().max((n.low as f32 - last.low as f32).abs());
             let far = ((far - 4.0) / 5.0).clamp(0.0, 1.0);
-            let stay = 0.15;
-            let gain = (stay + (0.7 - stay) * far) * LEVEL * (loud / 0.67).powf(0.8) * if next.is_some() { 1.0 } else { 0.6 }
+            let stay = super::noise::env("G_HB", 0.05);
+            let gain = (stay + (super::noise::env("G_HM", 0.4) - stay) * far) * LEVEL * (loud / 0.67).powf(0.8) * if next.is_some() { 1.0 } else { 0.6 }
                 // over a silence the same sounds would stand alone and be heard as noise
                 * (2.0 - secs / 0.8).clamp(0.0, 1.0);
             self.play = Some(Play { gap, from, to, gain });
         }
     }
 
-    /// Adds `m` samples from `now` on to both channels.
-    pub fn run(&mut self, now: u64, m: usize, level: f32, l: &mut [f32; CHUNK], r: &mut [f32; CHUNK]) {
+    /// Learns the box the hands knock on.
+    pub fn sit_in(&mut self, body: &super::body::Body) {
+        let edge = |b: usize| 100.0 * 160f32.powf(b as f32 / BANDS as f32);
+        let g: [f32; WOOD * 4] = std::array::from_fn(|b| body.gain(edge(b), edge(b + 1), self.sr).max(1e-6));
+        self.through = std::array::from_fn(|q| f32x4::from_array(std::array::from_fn(|j| 1.0 / g[q * 4 + j])));
+    }
+
+    /// What came out of the box in the end.
+    pub fn heard(&mut self, m: usize, l: &[f32; CHUNK], r: &[f32; CHUNK]) {
+        let power = l[..m].iter().zip(&r[..m]).map(|(a, b)| a * a + b * b).sum::<f32>() * 0.5 / m as f32;
+        let lag = if power > self.recent { 0.03 } else { 0.7 };
+        self.recent += (power - self.recent) * (1.0 - (-(m as f32) / (lag * self.sr)).exp());
+    }
+
+    /// Adds `m` samples from `now` on: to the force on the box, and what flies past it to both channels.
+    pub fn run(&mut self, now: u64, m: usize, level: f32, force: &mut [f32; CHUNK], l: &mut [f32; CHUNK], r: &mut [f32; CHUNK]) {
         let mut rng = self.rng;
         self.plan(now, &mut rng);
         self.rng = rng;
@@ -308,9 +328,6 @@ impl Between {
             }
         }
         rng = self.rng;
-        let power = l[..m].iter().zip(&r[..m]).map(|(a, b)| a * a + b * b).sum::<f32>() * 0.5 / m as f32;
-        let lag = if power > self.recent { 0.03 } else { 0.7 };
-        self.recent += (power - self.recent) * (1.0 - (-(m as f32) / (lag * self.sr)).exp());
         let quiet = self.recent < 1e-11 && self.now.iter().all(|x| x.reduce_add() < 1e-7);
         let mut goal = [f32x4::ZERO; Q];
         if let Some(p) = self.play {
@@ -338,14 +355,15 @@ impl Between {
             if x >= b.len() as f32 - 1.0 {
                 self.nail = None;
             } else if x >= 0.0 && level > 0.0 {
-                let (i, u, g) = (x as usize, x.fract(), gain * level * 6.0);
+                let (i, u, g) = (x as usize, x.fract(), gain * level * super::noise::env("G_NAIL", 6.0));
                 for (q, o) in goal.iter_mut().enumerate() {
-                    let v = (b[i][q] * (1.0 - u) + b[i + 1][q] * u) * g;
+                    let hang = (x * TICK - RUB - 0.006).max(0.0);
+                    let v = (b[i][q] * (1.0 - u) + b[i + 1][q] * u) * g * (-hang * (q as f32 + 1.0) * super::noise::env("G_HG", 12.0)).exp();
                     *o = (*o * *o + v * v).sqrt();
                 }
             }
         }
-        let air = self.recent.sqrt() * level * 2.6;
+        let air = self.recent.sqrt() * level * super::noise::env("G_BD", 1.0);
         for (o, b) in goal.iter_mut().zip(bed()) {
             let v = *b * air;
             *o = (*o * *o + v * v).sqrt();
@@ -358,6 +376,7 @@ impl Between {
             // two microphones hear mostly the same thing
             let x = [0.97 * c + 0.243 * rng.next(), 0.97 * c + 0.243 * rng.next()];
             let mut y = [f32x4::ZERO; 2];
+            let mut push = 0.0;
             for q in 0..Q {
                 let (f, k) = (self.f[q], self.k[q]);
                 let d = one / (one + f * (f + k));
@@ -373,9 +392,14 @@ impl Between {
                         s[1] = f * bp + lp;
                         v = bp * k;
                     }
-                    y[ch] += v;
+                    if q >= WOOD {
+                        y[ch] += v;
+                    } else if ch == 0 {
+                        push += (v * self.through[q]).reduce_add();
+                    }
                 }
             }
+            force[i] += push;
             l[i] += y[0].reduce_add();
             r[i] += y[1].reduce_add();
         }
