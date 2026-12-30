@@ -17,7 +17,7 @@
   &nbsp;
   <a href="https://synkopadaw.org/"><img src="https://img.shields.io/badge/Website-2B2D31?style=for-the-badge" alt="Website"></a>
   &nbsp;
-  <a href="https://discord.gg/zHMjE3fCY"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Synkopa Discord"></a>
+  <a href="https://discord.gg/w7q2HPxmZP"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Synkopa Discord"></a>
 </p>
 
 <p align="center">
@@ -173,7 +173,7 @@ cargo install tauri-cli --version "^2"
 cd app && cargo tauri dev
 ```
 
-Prerequisites, ASIO, the repository layout and tests are in [BUILDING.md](BUILDING.md). Pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md) and [`docs/architecture.md`](docs/architecture.md). Found a bug or miss something from FL? [Open an issue](https://github.com/miskibin/synkopa/issues) or join the [Discord](https://discord.gg/zHMjE3fCY).
+Prerequisites, ASIO, the repository layout and tests are in [BUILDING.md](BUILDING.md). Pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md) and [`docs/architecture.md`](docs/architecture.md). Found a bug or miss something from FL? [Open an issue](https://github.com/miskibin/synkopa/issues) or join the [Discord](https://discord.gg/w7q2HPxmZP).
 
 ## Credits
 

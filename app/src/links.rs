@@ -22,7 +22,7 @@ const DEEPWIKI_URL: &str = "https://deepwiki.com/miskibin/synkopa";
 /// The published user guide (Help ▸ User guide). `ui/src/lib/askLink.ts` has the same link.
 pub const DOCS_URL: &str = "https://synkopadaw.org/docs/";
 /// The Synkopa community server (Help ▸ Join the Discord). `ui/src/lib/askLink.ts` has the same link.
-pub const DISCORD_URL: &str = "https://discord.gg/zHMjE3fCY";
+pub const DISCORD_URL: &str = "https://discord.gg/w7q2HPxmZP";
 /// The source repository (Help ▸ About Synkopa ▸ Source code; release pages live under it).
 /// `ui/src/lib/askLink.ts` has the same link.
 pub const REPO_URL: &str = "https://github.com/miskibin/synkopa";
