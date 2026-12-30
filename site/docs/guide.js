@@ -1,3 +1,7 @@
+document.querySelector(".toplinks .get")?.addEventListener("click", () => {
+  window.goatcounter?.count?.({ path: "download-docs", event: true });
+});
+
 const compact = matchMedia("(max-width: 52rem)");
 const menu = document.querySelector(".menu");
 const pageContents = document.querySelector(".contents details");

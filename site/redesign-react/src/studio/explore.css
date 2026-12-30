@@ -765,3 +765,27 @@ footer small {
     font-size: 47px;
   }
 }
+
+#instruments {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+  padding: 22px max(7%, calc(50% - 675px));
+  border-bottom: 1px solid var(--border);
+  font-size: 15px;
+}
+#instruments strong {
+  margin-right: auto;
+  font-size: 21px;
+  letter-spacing: -.04em;
+}
+@media (max-width: 640px) {
+  #instruments strong {
+    width: 100%;
+  }
+  #instruments {
+    column-gap: 16px;
+    font-size: 14px;
+  }
+}

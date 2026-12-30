@@ -885,3 +885,73 @@ video {
   .repo-actions { gap: 5px; }
   .repo-actions .sponsor-badge img { width: 76px; height: auto; }
 }
+
+#download-options {
+  width: min(440px, 92vw);
+  background: #1c1916;
+  color: #fffaf1;
+  border: 1px solid #fff3;
+  border-radius: 14px;
+  box-shadow: 0 24px 70px #0008;
+}
+#download-options::backdrop {
+  background: #0c0907ad;
+}
+#download-options > div {
+  padding: clamp(22px, 5vw, 32px);
+}
+#download-options form {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+#download-options .eyebrow {
+  margin-bottom: 16px;
+}
+#download-options h2 {
+  font-size: clamp(24px, 5vw, 31px);
+}
+#download-options p {
+  font-size: 15px;
+  color: #d3cdc6;
+  margin-bottom: 14px;
+}
+#download-options a {
+  display: block;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 14px 8px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: #22170d;
+}
+#download-options a:hover {
+  background: #ffebcf;
+}
+#download-options .packages {
+  background: transparent;
+  color: inherit;
+  border: 1px solid #fff5;
+}
+#download-options .packages:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.contribution {
+  border-top: 1px solid #fff2;
+  margin-top: 24px;
+  padding-top: 22px;
+}
+.contribution h3 {
+  font-size: 20px;
+  letter-spacing: -.03em;
+  margin: 0 0 8px;
+}
+#download-options:not(.direct) .packages {
+  color: #171614;
+  background: #fffcf3;
+}
+#download-options:not(.direct) .packages:hover {
+  background: var(--accent);
+}

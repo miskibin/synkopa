@@ -72,13 +72,14 @@
           >Try in browser ↗</a
         ><a
           class="download"
+          data-goatcounter-click="download"
           href="https://github.com/miskibin/synkopa/releases/latest"
           >Download</a
         >
       </nav>
     </header>
     <main>
-      <a class="down" href="#piano">Sounds &amp; plugins ↓</a>
+      <a class="down" href="#instruments">Sounds &amp; plugins ↓</a>
       <div id="stage">
         <div id="scene">
           <img
@@ -212,6 +213,12 @@
     </main>
     <div id="mobile"></div>
     <div id="explore">
+      <div id="instruments" role="navigation" aria-label="Synkopa Instruments">
+        <strong>Synkopa Instruments</strong>
+        <a href="#piano">Piano</a>
+        <a href="#numbers">Ensemble</a>
+        <a href="./docs/instruments.html#amber">Amber VST3</a>
+      </div>
       <section id="piano" aria-labelledby="nocturne">
         <canvas
           role="img"
@@ -256,7 +263,7 @@
       <section id="numbers" aria-labelledby="prelude">
         <div class="spread">
           <div class="intro">
-            <div class="eyebrow">Synkopa Instruments</div>
+            <div class="eyebrow">Sampled ensemble</div>
             <h2 id="prelude">Prelude <em>in C major</em></h2>
             <div class="composer">J. S. Bach &nbsp;·&nbsp; BWV 846</div>
           </div>
@@ -452,20 +459,37 @@
           <small>Free and open source for Windows, macOS and Linux</small>
         </div>
         <div>
-          <a href="./blog/rust-audio-engine-web-ui.html">Blog</a
+          <a href="#instruments">Instruments</a><a href="./blog/rust-audio-engine-web-ui.html">Blog</a
           ><a href="./compare.html">Compare</a><a href="./docs/">Docs ↗</a
           ><a href="https://github.com/miskibin/synkopa">GitHub ↗</a
           ><a
             class="download"
+            data-goatcounter-click="download"
             href="https://github.com/miskibin/synkopa/releases/latest"
             >Download ↓</a
           >
         </div>
       </footer>
     </div>
-    <dialog>
+    <dialog id="video-dialog">
       <button aria-label="Close video">×</button>
       <div id="large"></div>
+    </dialog>
+    <dialog id="download-options" aria-labelledby="download-title">
+      <div>
+        <form method="dialog"><button aria-label="Close">×</button></form>
+        <div class="eyebrow">Synkopa DAW</div>
+        <h2 id="download-title">Download Synkopa</h2>
+        <p id="download-note">Choose your free installer under Assets on GitHub.</p>
+        <a class="packages" href="https://github.com/miskibin/synkopa/releases/latest"
+          data-goatcounter-click="download-packages">View free installers</a>
+        <div class="contribution">
+          <h3>Pay what you want</h3>
+          <p>Synkopa is free. A one-time contribution helps me build new instruments and keep improving the DAW.</p>
+          <a target="_blank" rel="noopener" data-goatcounter-click="download-support"
+            href="https://github.com/sponsors/miskibin?frequency=one-time">Choose an amount on GitHub</a>
+        </div>
+      </div>
     </dialog>
     <script type="module" src="/src/studio/studio.js"></script>
   </body>
