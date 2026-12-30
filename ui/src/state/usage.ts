@@ -1,5 +1,8 @@
 const consent = 'synkopa.usage.v2';
 const lastDay = consent + '.lastDay';
+// An offer is not an answer. Remember seeing it separately from the actual consent.
+const offered = consent + '.offered';
+const hotfixOffered = consent + '.offered.0.9.72';
 const endpoint = 'https://synkopa.vps3.simafri.cloud/usage';
 // The preview and POST share the same allowlist. Never send a raw platform or a custom build tag.
 export function launchBody(release: string, platform = navigator.platform) {
@@ -13,6 +16,26 @@ let pending: AbortController | undefined;
 
 export function usageChoice() {
   try { return localStorage.getItem(consent); } catch { return 'off'; }
+}
+
+/** Only this hotfix re-offers the choice to profiles whose 0.9.71 dialog may have silently saved Off. */
+export function shouldOfferUsageInUpdate(current: string, from: string | null) {
+  return current === '0.9.72' && from !== null;
+}
+
+export function shouldOfferUsage(hotfix = false) {
+  try {
+    const choice = usageChoice();
+    if (hotfix) return choice !== 'on' && localStorage.getItem(hotfixOffered) === null;
+    return choice === null && localStorage.getItem(offered) === null;
+  } catch { return false; }
+}
+
+export function markUsageOffered(hotfix = false) {
+  try {
+    if (hotfix) localStorage.setItem(hotfixOffered, '1');
+    localStorage.setItem(offered, '1');
+  } catch { /* Missing storage must not enable anything. */ }
 }
 
 export function setUsage(on: boolean, release: string) {
