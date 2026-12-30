@@ -111,6 +111,7 @@ jobs:
             site:
               - .github/workflows/ci.yml
               - site/**
+              - deploy/web-demo/**
               - scripts/generate_sitemaps.py
               - scripts/test_generate_sitemaps.py
 
@@ -155,13 +156,14 @@ jobs:
           cargo test --release -p wave-app --lib plugin_loop::tests::the_bundled_webkit_gets_shared_memory -- --exact
 
   site:
-    name: Site — sitemap metadata tests
+    name: Site — sitemap metadata and launch counter tests
     needs: changes
     if: needs.changes.outputs.site != 'false'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s scripts -p 'test_generate_sitemaps.py'
+      - run: python3 -m unittest discover -s deploy/web-demo -p 'test_usage.py'
 
   ui-unit:
     name: Linux — UI unit tests and build

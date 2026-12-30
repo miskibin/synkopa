@@ -29,7 +29,7 @@
 .ch-pad > .ch-vowel.on { z-index: 3; }
 .ch-pad:has(.on) .ch-at { z-index: 1; }
 .ch-live { width: 9px; height: 9px; z-index: 2; opacity: 0; background: var(--part); box-shadow: 0 0 0 2px var(--gp-black); }
-.ch-seg { display: flex; gap: 2px; justify-content: space-between; }
+.ch-seg { display: flex; flex-wrap: wrap; gap: 2px; justify-content: space-between; }
 .ch-seg button, .ch-line, .ch-step button { border: 0; border-radius: 4px; background: transparent; color: var(--gp-dim); font: 500 12px/24px var(--sans); cursor: pointer; white-space: nowrap; }
 .ch-seg button { flex: 1 1 auto; padding: 0 7px; }
 .ch-seg button:hover, .ch-line:hover, .ch-step button:hover:not(:disabled) { color: var(--gp-ink); background: rgba(241, 234, 236, .07); }

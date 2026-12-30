@@ -77,6 +77,8 @@ jobs:
       - name: Smoke test
         run: |
           curl -fsS https://synkopa.vps3.simafri.cloud/ | grep -q '<div id="root"\|<body'
+          # the launch counter answers: a body it does not accept is refused, and not counted
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -d '{}' https://synkopa.vps3.simafri.cloud/usage)" = 400
           node -e "
             const ws = new WebSocket('wss://synkopa.vps3.simafri.cloud/engine');
             const t = setTimeout(() => { console.error('no reply from the engine'); process.exit(1); }, 20000);

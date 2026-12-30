@@ -8,7 +8,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 struct Asset {
@@ -89,7 +89,6 @@ impl Spec {
     }
 
     pub fn install(&self, cancel: &AtomicBool, progress: impl Fn(u64, u64)) -> Result<(), String> {
-        let _slot = wave_stems::separation_slot()?;
         let _install = lock_install(&root())?;
         if !ready() {
             progress(0, 0);
@@ -145,10 +144,35 @@ fn worker() -> Result<Command, String> {
     Ok(cmd)
 }
 
+const LEFTOVER: &str = ".tmp";
+
+fn clear_leftovers(dir: &std::path::Path) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(LEFTOVER) && e.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+/// Processes running now.
+static RUNNING: AtomicUsize = AtomicUsize::new(0);
+
+/// At exit, once the jobs are cancelled: gives them a moment to stop their processes, which would outlive the app.
+pub fn wait_stopped() {
+    for _ in 0..20 {
+        if RUNNING.load(Ordering::Acquire) == 0 {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn setup(cancel: &AtomicBool) -> Result<(), String> {
     let dir = root();
     let _ = fs::remove_file(dir.join("ready"));
-    let tmp = tempfile::tempdir_in(&dir).map_err(err)?;
+    // what a setup left when the app was killed under it (the install lock is held: nobody else's)
+    clear_leftovers(&dir);
+    let tmp = tempfile::Builder::new().prefix(LEFTOVER).tempdir_in(&dir).map_err(err)?;
     let wheel = tmp.path().join("uv.whl");
     let uv = catalog::uv().ok_or_else(|| err("unsupported platform"))?;
     uv.fetch(wheel.clone(), cancel, |_, _| {})?;
@@ -195,6 +219,14 @@ fn run(cmd: &mut Command, cancel: &AtomicBool, progress: impl Fn(f64)) -> Result
         cmd.creation_flags(0x08000000);
     }
     let log = tempfile::NamedTempFile::new().map_err(err)?;
+    struct Counted;
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            RUNNING.fetch_sub(1, Ordering::Release);
+        }
+    }
+    RUNNING.fetch_add(1, Ordering::AcqRel);
+    let _counted = Counted;
     let mut child = cmd.stdin(Stdio::null()).stderr(log.reopen().map_err(err)?).stdout(Stdio::piped()).spawn().map_err(err)?;
     let stdout = child.stdout.take().unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -226,6 +258,18 @@ fn run(cmd: &mut Command, cancel: &AtomicBool, progress: impl Fn(f64)) -> Result
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+#[test]
+fn a_killed_setup_leaves_nothing_behind() {
+    let tmp = tempfile::tempdir().unwrap();
+    for d in [".tmpAbC/cache", "python/bin"] {
+        fs::create_dir_all(tmp.path().join(d)).unwrap();
+    }
+    fs::write(tmp.path().join("ready"), b"1").unwrap();
+    clear_leftovers(tmp.path());
+    assert!(!tmp.path().join(".tmpAbC").exists());
+    assert!(tmp.path().join("python/bin").exists() && tmp.path().join("ready").exists());
 }
 
 #[test]

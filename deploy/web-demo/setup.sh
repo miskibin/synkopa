@@ -14,6 +14,8 @@ install -m 644 "$(dirname "$0")/Caddyfile" /etc/caddy/Caddyfile
 systemctl daemon-reload
 systemctl enable synkopa-web caddy synkopa-usage
 systemctl restart synkopa-usage
+# it counts for itself: a start that fails must fail the deploy, or every launch is lost unnoticed
+sleep 2 && systemctl is-active synkopa-usage
 # A reload can hang on this Caddy (2.6), and systemd's own limit then fails the whole deploy. A
 # restart always ends (its stop is limited to 5 s) and costs visitors a second. A broken
 # Caddyfile must stop here: the running Caddy keeps serving with the old one.

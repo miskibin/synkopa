@@ -1,4 +1,4 @@
-import { channelSoloActive } from '../lib/audibility';
+import { channelSoloActive, trackAudible } from '../lib/audibility';
 import type { HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, HarmonizeSongPreviewArgs, HarmonyKeyChoice, HarmonyLock, HarmonyAlternative, HarmonyPlan, HarmonyPlanChord, HarmonyPlanNote, HarmonySlotAlternative, HarmonyStyle, HarmonizeSlotArgs, CommunityReleaseView, CommunityStoreCatalogView, MetronomeSound, ProjectMeta } from './types';
 // In-browser fake engine, used when the page is not running inside Tauri.
 // Holds the demo project, applies ops with undo/gestures, plays a fake transport and
@@ -3359,7 +3359,7 @@ export class MockBackend implements Backend {
   }
   async smartTransition(a: TransitionArgs) {
     await delay(30);
-    const cs = this.p.clips.filter(c => a.clipIds.includes(c.id) && c.kind !== 'auto' && !c.muted);
+    const cs = this.p.clips.filter(c => a.clipIds.includes(c.id) && c.kind !== 'auto' && !c.muted && trackAudible(this.p.tracks, c.track));
     if (!cs.length || cs.length !== a.clipIds.length || a.revision !== this.revision) throw new Error('Reopen Smart Transitions');
     if (a.kind === 'snareRoll' && !this.p.channels?.some(ch => ch.id === a.rollChannel && ch.kind === 'sample' && !ch.frozen && !ch.mute)) {
       throw new Error('Choose a project sample for the roll');
@@ -3430,7 +3430,7 @@ export class MockBackend implements Backend {
     const src: MockSource = { id: sourceId, name, color, path: 'C:\\Users\\michal\\Music\\' + name + '.wav', dur: (to - from) * this.spb(), sr: 48000, ch: 2, peakDb: -3, seed: hash(name) };
     this.srcMeta.set(sourceId, src); this.p.sources.push(strip(src));
     const at = Math.min(low + 1, this.p.tracks.length);
-    this.p.tracks.splice(at, 0, { id: this.p.nextId++, name, color, muted: false, solo: false, arm: false, vol: 0.7937, h: this.p.tracks[low]?.h ?? 60, insert: 0,
+    this.p.tracks.splice(at, 0, { id: this.p.nextId++, name, color, muted: false, solo: cs.some(c => this.p.tracks[c.track].solo), arm: false, vol: 0.7937, h: this.p.tracks[low]?.h ?? 60, insert: 0,
       ...(fromTrack?.icon ? { icon: fromTrack.icon } : {}),
       // render.rs: inside a track group (a sub-track below) the new track joins it, keeping the group whole
       ...(this.p.tracks[at]?.grouped ? { grouped: true } : {}) });

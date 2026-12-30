@@ -1,4 +1,5 @@
 import { journal } from '../lib/activity';
+import { within } from '../lib/bugReport';
 import { standaloneTake } from '../lib/comp';
 import { mixerInserts } from './store';
 // Commands shared by the toolbar, keyboard, menus and views.
@@ -373,24 +374,34 @@ async function landTake(): Promise<boolean> {
   await resync();
   return true;
 }
+/** How long a closing window waits for the engine before it asks anyway, and for a take to be written, or the draft of a project never saved. */
+const CLOSE_WAIT_MS = 1500, TAKE_WAIT_MS = 5000, DRAFT_WAIT_MS = 10_000;
 // Capture what the user is approving before the dialog. New must pass that same
 // revision to the engine even if a controller or another client edits in the meantime.
-export async function confirmProjectChange(what: string): Promise<number | null> {
+// `closing`: an engine busy with a long job, or stuck, must not keep the window from closing. After a
+// moment the question is asked without its answer, as if there were unsaved changes.
+export async function confirmProjectChange(what: string, closing = false): Promise<number | null> {
   if (U.openingProject) { say(t('d.act.guard.opening')); return null; }
-  if (!(await landTake())) return null;
+  // undefined: the engine did not stop the take in time
+  if ((closing ? await within(landTake(), TAKE_WAIT_MS) : await landTake()) === false) return null;
   flushNotebook();
-  await enqueue(() => Promise.resolve());
-  // A state event may still be in transit. Check before skipping the prompt.
-  if (!S.dirty) await resync();
+  const settle = async () => {
+    await enqueue(() => Promise.resolve());
+    // A state event may still be in transit. Check before skipping the prompt.
+    if (!S.dirty) await resync();
+    return true;
+  };
+  const settled = closing ? await within(settle(), CLOSE_WAIT_MS) : await settle();
   const revision = projectRevision();
-  const a = await confirmUnsaved(what);
+  const a = await confirmUnsaved(what, !settled);
   if (a === 'busy') { say(t('d.act.guard.busy')); return null; }
   if (a === 'cancel') return null;
   if (a === 'save') {
     if (!(await projectSave(false))) return null;
     // An edit made while the file was written is not in it. Ask about that one too.
-    return S.dirty ? confirmProjectChange(what) : projectRevision();
+    return S.dirty ? confirmProjectChange(what, closing) : projectRevision();
   }
+  if (!settled) return revision;
   if (projectRevision() !== revision || inGesture() || U.openingProject) {
     say(t('d.act.guard.busy')); return null;
   }
@@ -398,10 +409,11 @@ export async function confirmProjectChange(what: string): Promise<number | null>
 }
 
 /** Ask about unsaved changes; false = the user cancelled (or the save failed). */
-export async function guardUnsaved(what: string, { archiveDraft = true } = {}): Promise<boolean> {
-  if (await confirmProjectChange(what) == null) return false;
+export async function guardUnsaved(what: string, { archiveDraft = true, closing = false } = {}): Promise<boolean> {
+  if (await confirmProjectChange(what, closing) == null) return false;
   if (archiveDraft && S.dirty && !S.path) {
-    try { await enqueueFile(() => be().draftKeep()); }
+    const kept = enqueueFile(() => be().draftKeep());
+    try { await (closing ? Promise.race([kept, new Promise(r => setTimeout(r, DRAFT_WAIT_MS))]) : kept); }
     catch (e) { say(t('d.act.savefail', { err: String(e) })); return false; }
   }
   return true;
@@ -649,7 +661,7 @@ export async function offerRecovery() {
 /** Window close: ask about unsaved changes, then really close. */
 export async function closeWindowGuarded(): Promise<boolean> {
   journal.note('Close requested');
-  const ok = await guardUnsaved(t('d.act.guard.close'));
+  const ok = await guardUnsaved(t('d.act.guard.close'), { closing: true });
   if (!ok) journal.note('Close cancelled');
   return ok;
 }
