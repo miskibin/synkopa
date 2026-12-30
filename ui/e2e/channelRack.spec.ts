@@ -191,7 +191,7 @@ test('Add Channel lists every VST3 instrument and opens the sample library separ
   await add.click();
   const menu = app.locator('.ctxmenu').first();
   await expect(menu.getByText('Looking for installed instruments…')).toBeVisible();
-  await expect(menu.locator('.devicon.own')).toHaveCount(5);
+  await expect(menu.locator('.devicon.own')).toHaveCount(6);
   await expect(menu.getByRole('menuitem', { name: 'Resonator', exact: true })).toBeVisible();
   await expect(menu.getByText('Kicks', { exact: true })).toHaveCount(0);
 

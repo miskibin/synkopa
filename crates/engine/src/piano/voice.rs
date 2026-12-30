@@ -60,8 +60,8 @@ pub struct Voice {
     noise_left: u32,
 }
 
-impl Voice {
-    pub fn new() -> Self {
+impl Default for Voice {
+    fn default() -> Self {
         Self {
             on: false,
             key: 0,
@@ -94,7 +94,9 @@ impl Voice {
             noise_left: 0,
         }
     }
+}
 
+impl Voice {
     pub fn modes(&self) -> usize {
         if self.on {
             self.n * 4

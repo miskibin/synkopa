@@ -205,7 +205,7 @@ impl PianoInst {
             target: p,
             p,
             f0,
-            voices: (0..POLY).map(|_| Voice::new()).collect(),
+            voices: (0..POLY).map(|_| Voice::default()).collect(),
             strings: Strings::new(sr, &f0),
             knock: knock::Knock::new(sr),
             events: Vec::with_capacity(MAX_EVENTS),

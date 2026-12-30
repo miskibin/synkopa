@@ -12,6 +12,8 @@ use crate::synth::{pan_gains, Dest};
 pub const MAX_PIANOS: usize = 128;
 
 pub struct PianoBank {
+    // the box is what arrives from, and goes back to, the threads that may allocate and free
+    #[allow(clippy::vec_box)]
     insts: Vec<Box<PianoInst>>,
 }
 
