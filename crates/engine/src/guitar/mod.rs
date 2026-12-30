@@ -87,7 +87,7 @@ pub struct Params {
 impl Default for Params {
     fn default() -> Self {
         Self {
-            attack: 0.45,
+            attack: 0.3,
             position: 0.5,
             dynamics: 1.0,
             sustain: 1.0,
@@ -247,6 +247,7 @@ pub struct GuitarInst {
     /// What each string put on the bridge in the last stretch.
     pull: [[f32; CHUNK]; STRINGS],
     body: Body,
+    rock: Body,
     hand: Hand,
     hall: Hall,
     events: Vec<Event>,
@@ -312,6 +313,7 @@ impl GuitarInst {
             blow: Blow::default(),
             pull: [[0.0; CHUNK]; STRINGS],
             body: Body::new(sr),
+            rock: Body::rocking(sr),
             hand: Hand { at: 1.0 },
             hall: Hall::new(sr, ir),
             events: Vec::with_capacity(MAX_EVENTS),
@@ -468,6 +470,7 @@ impl GuitarInst {
     fn hush(&mut self) {
         self.strings.iter_mut().for_each(Str::hush);
         self.body.reset();
+        self.rock.reset();
         self.squeaks = [Squeak::default(); STRINGS];
         self.pushes = [Blow::default(); STRINGS];
         self.knock = [0.0; CHUNK];
@@ -1008,6 +1011,19 @@ impl GuitarInst {
             }
             let (mut l, mut r) = ([0f32; CHUNK], [0f32; CHUNK]);
             let still = self.body.run(&x[..m], &mut l, &mut r);
+            // the low strings press one end of the bridge, the high ones the other
+            let mut y = [0f32; CHUNK];
+            let rock = 0.75;
+            for (s, p) in self.pull.iter().enumerate() {
+                let side = [-1.0, -0.75, 0.6, -0.5, 0.75, 1.0][s] * rock;
+                for i in 0..m {
+                    y[i] += p[i] * side;
+                }
+            }
+            for i in 0..m {
+                y[i] += knock[i] * 0.4 * rock;
+            }
+            self.rock.run(&y[..m], &mut l, &mut r);
             self.between.run(self.now, m, self.p.noise, &mut l, &mut r);
             self.stage(&mut l, &mut r, m);
 
@@ -1049,8 +1065,8 @@ impl GuitarInst {
         let (mut wl, mut wr) = ([0f32; CHUNK], [0f32; CHUNK]);
         // the box radiates its treble from one place: both microphones hear the same of it
         let (f, k) = ((std::f32::consts::PI * 1300.0 / self.sr).tan(), 1.0 / 0.9);
-        let (d, up) = (1.0 / (1.0 + f * (f + k)), 10f32.powf(2.0 / 20.0) - 1.0);
-        let (near, narrow) = (1.0 - (-std::f32::consts::TAU * 900.0 / self.sr).exp(), 0.35);
+        let (d, up) = (1.0 / (1.0 + f * (f + k)), 10f32.powf(0.0 / 20.0) - 1.0);
+        let (near, narrow) = (1.0 - (-std::f32::consts::TAU * 900.0 / self.sr).exp(), 0.8);
         for i in 0..m {
             let mut ms = [(l[i] + r[i]) * 0.5, (l[i] - r[i]) * 0.5];
             for (x, z) in ms.iter_mut().zip(&mut self.bell) {

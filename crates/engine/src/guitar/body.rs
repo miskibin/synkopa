@@ -59,6 +59,29 @@ impl Body {
         (self.re, self.im) = ([f32x4::ZERO; Q], [f32x4::ZERO; Q]);
     }
 
+    /// The same wood rocked from side to side instead of pressed: what one microphone gains the
+    /// other loses, and every mode has its own way round.
+    pub fn rocking(sr: f32) -> Self {
+        let mut b = Self::new(sr);
+        let mut rng = super::noise::Rng(0x2C1B_3C6D);
+        for q in 0..Q {
+            let [lr, li, rr, ri]: [[f32; 4]; 4] = std::array::from_fn(|k| b.c[k][q].to_array());
+            let mut out = [[0f32; 4]; 4];
+            for j in 0..4 {
+                let size = ((lr[j] * lr[j] + li[j] * li[j] + rr[j] * rr[j] + ri[j] * ri[j]) * 0.5).sqrt();
+                // long waves rock the whole top, short ones only a patch of it
+                let hz = at(q * 4 + j, 0);
+                let size = size * (0.4 + 0.9 / (1.0 + (hz / 550.0).powi(2)));
+                let (s, c) = (PI * rng.next()).sin_cos();
+                (out[0][j], out[1][j], out[2][j], out[3][j]) = (size * c, size * s, -size * c, -size * s);
+            }
+            for k in 0..4 {
+                b.c[k][q] = f32x4::from_array(out[k]);
+            }
+        }
+        b
+    }
+
     /// Adds what the microphones hear of the force `x`; returns how strongly the body still moves.
     pub fn run(&mut self, x: &[f32], l: &mut [f32; CHUNK], r: &mut [f32; CHUNK]) -> f32 {
         let (mut a, mut b) = ([f32x4::ZERO; CHUNK], [f32x4::ZERO; CHUNK]);

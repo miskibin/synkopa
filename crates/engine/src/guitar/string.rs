@@ -62,7 +62,7 @@ pub fn appetite() -> Arc<[[f32; 2]]> {
         .filter(|m| m.0 > 300.0)
         .map(|(f, q)| {
             let u = (rng.next() * 0.5 + 0.5).clamp(0.02, 0.98);
-            (f, q * 1.2, -u.ln() * (0.35 + 0.35 * f * 1e-3).min(1.6) * 8.0)
+            (f, q * 1.2, -u.ln() * (0.35 + 0.35 * f * 1e-3).min(1.6) * 2.2)
         })
         .collect();
     (0..(TOP / GRID) as usize + 2)
@@ -197,7 +197,7 @@ impl Str {
             let hz =
                 if along { hz + 0.35 * uneven * (1.0 + 0.5 * k).min(6.0) } else { hz + (pull * self.make.grip / TAU).clamp(-1.2, 1.2) };
             let k = hz * 1e-3;
-            let own = (l0 + l1 * k + l2 * k * k) * stop;
+            let own = (l0 + 0.7 / (n * n) + (l1 * k + l2 * k * k) * 0.75) * stop;
             let body = eat * self.make.grip * if along { 0.05 } else { 1.0 };
             let mut loss = (own + body) / ring;
             let t = &touch;
