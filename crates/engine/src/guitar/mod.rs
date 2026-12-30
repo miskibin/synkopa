@@ -33,6 +33,8 @@ pub const CHUNK: usize = 32;
 const MAX_EVENTS: usize = 1024;
 const OUT_CAP: usize = 8192;
 /// Output level: one firm note near −12 dBFS.
+/// How much longer strings ring than the dry measured notes: fitted to a performance (see `docs/guitar.md`).
+const RING: f32 = 1.8;
 const HEADROOM: f32 = 0.30 * 0.71;
 
 /// Keys under the guitar's range choose how the notes above them are played while they are held.
@@ -94,8 +96,8 @@ impl Default for Params {
             mute: 0.0,
             vibrato: 0.25,
             width: 1.0,
-            space: 0.20,
-            room: 0.5,
+            space: 0.17,
+            room: 0.42,
             tune: 0.0,
         }
     }
@@ -215,6 +217,9 @@ pub struct GuitarInst {
     strings: [Str; STRINGS],
     fingers: [Finger; STRINGS],
     squeaks: [Squeak; STRINGS],
+    /// The push of each finger through the string into the top, and what of it the strings feel.
+    pushes: [Blow; STRINGS],
+    knock: noise::Buf,
     /// Fingertip or nail on each string, and knocks on the wood.
     ticks: [Burst; STRINGS],
     wood: [Burst; 2],
@@ -273,6 +278,8 @@ impl GuitarInst {
             strings: NYLON.map(|m| Str::new(m, eat.clone(), sr)),
             fingers: [Finger::default(); STRINGS],
             squeaks: [Squeak::default(); STRINGS],
+            pushes: [Blow::default(); STRINGS],
+            knock: [0.0; CHUNK],
             ticks: [Burst::default(); STRINGS],
             wood: [Burst::default(); 2],
             blow: Blow::default(),
@@ -425,6 +432,8 @@ impl GuitarInst {
         self.strings.iter_mut().for_each(Str::hush);
         self.body.reset();
         self.squeaks = [Squeak::default(); STRINGS];
+        self.pushes = [Blow::default(); STRINGS];
+        self.knock = [0.0; CHUNK];
         self.ticks = [Burst::default(); STRINGS];
         self.wood = [Burst::default(); 2];
         self.pull = [[0.0; CHUNK]; STRINGS];
@@ -675,7 +684,7 @@ impl GuitarInst {
         let v = h.vel.clamp(0.0, 1.0);
         let (r0, r1, r2) = (self.rng.next(), self.rng.next(), self.rng.next());
         // no hand plucks twice in the same place
-        self.drift = [self.drift[0] * 0.8 + 0.012 * r1, self.drift[1] * 0.7 + 0.22 * r0];
+        self.drift = [self.drift[0] * 0.8 + 0.03 * r1, self.drift[1] * 0.7 + 0.5 * r0];
         let f = &mut self.fingers[s];
         if f.hit.id != h.id {
             return;
@@ -697,13 +706,14 @@ impl GuitarInst {
         let soft = 1500.0 * 14f32.powf(p.attack + nail) * (0.25 + 1.1 * v * v) * (1.0 + self.drift[1]) * if dead { 0.7 } else { 1.0 };
         let at = (0.035 + 0.21 * p.position + self.drift[0] + 0.008 * r2 - 0.02 * (v - 0.6)).min(0.4 * self.strings[s].length().max(0.2)) * if f.node > 0.0 { 0.6 } else { 1.0 };
         let semi = f.semi;
-        let (ring, touch) = (self.p.sustain, self.touch(s));
+        let (ring, touch) = (RING * self.p.sustain, self.touch(s));
         self.strings[s].tune(semi + self.p.tune, ring, touch);
-        self.strings[s].pluck(loud, at, soft, 0.52 + 0.12 * r2);
+        self.strings[s].pluck(loud, at, soft, 0.52 + 0.20 * r2);
         // the brush of the fingertip before the string goes
         let n = p.noise * loud;
-        self.ticks[s].start(0.030 * n * (0.6 + 0.8 * p.attack + 5.0 * nail + if dead { 2.0 } else { 0.0 }) * (1.0 + 0.4 * r1), 1800.0 + 4500.0 * p.attack, 1.6, 0.0006, 0.009, self.sr);
-        self.wood[0].start(0.035 * n, 620.0, 0.9, 0.0008, 0.006, self.sr);
+        self.ticks[s].start(0.07 * (1.0 + 0.8 * self.rng.next()) * n * (0.6 + 0.8 * p.attack + 5.0 * nail + if dead { 2.0 } else { 0.0 }) * (1.0 + 0.4 * r1), 1800.0 + 4500.0 * p.attack, 1.6, 0.0006, 0.009, self.sr);
+        self.wood[0].start(0.18 * n, 620.0 * (1.0 + 0.35 * r1), 0.9, 0.0008, 0.007, self.sr);
+        self.pushes[s].start(-2.0 * n * (1.0 + 0.3 * r0), 0.004 * (1.0 + 0.25 * r2), self.sr);
         if dead {
             self.fingers[s].node = 0.0;
         }
@@ -802,12 +812,13 @@ impl GuitarInst {
                 semi += 0.17 * deep * grow * (1.0 + f.sway) * (f.phase * std::f32::consts::TAU).sin();
             }
         }
+        let f_slides = matches!(f.path, Some((Move::Slide, ..)));
         let st = &self.strings[s];
         // a string swinging wide is tighter: loud notes start a few cents sharp
         semi += 0.10 * (st.level * st.level).min(1.5);
         let wound = st.make.winding;
         let touch = self.touch(s);
-        let ring = self.p.sustain;
+        let ring = RING * self.p.sustain;
         // rounding keeps a still string from being worked out again every stretch
         let semi = (semi * 2048.0).round() / 2048.0;
         self.strings[s].tune(semi, ring, touch);
@@ -819,11 +830,15 @@ impl GuitarInst {
 
         // the bridge as the others move it
         let mut x = [0f32; CHUNK];
-        let k = self.p.resonance;
+        let k = 0.5 * self.p.resonance;
         for o in (0..STRINGS).filter(|&o| o != s) {
             for i in 0..m {
                 x[i] += self.pull[o][i] * k;
             }
+        }
+        // every knock on the top sets the open strings ringing
+        for i in 0..m {
+            x[i] += self.knock[i] * k;
         }
         let mut out = [0f32; CHUNK];
         let moved = x[..m].iter().any(|v| v.abs() > 1e-6);
@@ -831,7 +846,7 @@ impl GuitarInst {
             self.strings[s].awake = true;
             self.strings[s].run(&x[..m], &mut out);
         }
-        let level = if wound > 0.0 && skin > 0.0 { 0.05 * self.p.noise } else { 0.0 };
+        let level = if wound > 0.0 && skin > 0.0 { self.p.noise * if f_slides { 0.05 } else { 0.13 } } else { 0.0 };
         self.squeaks[s].run(skin, level, self.sr, &mut self.rng, &mut out[..m]);
         self.ticks[s].run(&mut self.rng, &mut out[..m]);
         self.pull[s] = out;
@@ -898,10 +913,18 @@ impl GuitarInst {
                     x[i] += p[i];
                 }
             }
-            self.blow.run(&mut x[..m]);
+            let mut knock = [0f32; CHUNK];
+            self.blow.run(&mut knock[..m]);
             for w in &mut self.wood {
-                w.run(&mut self.rng, &mut x[..m]);
+                w.run(&mut self.rng, &mut knock[..m]);
             }
+            for p in &mut self.pushes {
+                p.run(&mut knock[..m]);
+            }
+            for i in 0..m {
+                x[i] += knock[i];
+            }
+            self.knock = knock;
             let (mut l, mut r) = ([0f32; CHUNK], [0f32; CHUNK]);
             let still = self.body.run(&x[..m], &mut l, &mut r);
             self.stage(&mut l, &mut r, m);
