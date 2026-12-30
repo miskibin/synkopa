@@ -15,6 +15,9 @@ type Pending = { ok: (v: unknown) => void; err: (e: Error) => void };
 
 /** Played audio waits this long in the browser before it starts (network jitter). */
 const START_MS = 90;
+/** What moves on screen waits this long after the quickest frame would have come: the network brings
+ *  telemetry in bursts with gaps of up to about 80 ms, and the picture would stop in each of them. */
+const SHOW_MS = 70;
 /** More buffered than this (the server clock ran ahead): the oldest audio is dropped. */
 const MAX_MS = 400;
 
@@ -249,6 +252,33 @@ export async function searchFolder(files: File[], missing: { id: number; path: s
   return out;
 }
 
+/**
+ * Hands telemetry frames on at the pace the server made them (`at`, its own clock in ms), whatever
+ * bursts they arrive in. The quickest arrival so far tells how the two clocks lie; it is forgotten
+ * slowly, so a drifting clock or a longer route is followed. Every frame is handed on, in order:
+ * some carry what was recorded since the last.
+ */
+export function framePacer(show: (b: ArrayBuffer) => void, wait = SHOW_MS) {
+  const queue: { due: number; frame: ArrayBuffer }[] = [];
+  let lead = Infinity, seen = 0, timer: ReturnType<typeof setTimeout> | null = null;
+  const run = () => {
+    timer = null;
+    const now = performance.now();
+    // half a timer step early is nearer than a whole one late
+    while (queue.length && queue[0].due <= now + 2) show(queue.shift()!.frame);
+    if (queue.length) timer = setTimeout(run, Math.max(0, queue[0].due - now));
+  };
+  return (at: number, frame: ArrayBuffer) => {
+    const now = performance.now(), took = now - at;
+    // 5 ms a second; after a second without frames (a sleeping tab) start over
+    lead = now - seen > 1000 ? took : Math.min(took, lead + (now - seen) * 0.005);
+    seen = now;
+    // never before the frame ahead of it
+    queue.push({ due: Math.max(at + lead + wait, queue.at(-1)?.due ?? 0), frame });
+    if (timer == null) run();
+  };
+}
+
 export async function webBackend(url: string): Promise<Backend> {
   const ws = new WebSocket(url);
   ws.binaryType = 'arraybuffer';
@@ -256,6 +286,7 @@ export async function webBackend(url: string): Promise<Backend> {
   const listeners = new Map<string, Set<(p: unknown) => void>>();
   let next = 1;
   let telemetry: ((b: ArrayBuffer) => void) | null = null;
+  const pace = framePacer(b => telemetry?.(b));
   const player = new Player();
   /** Counters for tests and support: audio blocks received, telemetry frames. */
   const stats = { audioBlocks: 0, frames: 0 };
@@ -281,7 +312,7 @@ export async function webBackend(url: string): Promise<Backend> {
     }
     const buf = m.data as ArrayBuffer;
     const tag = new Uint8Array(buf, 0, 1)[0];
-    if (tag === 1) { stats.frames++; telemetry?.(buf.slice(1)); }
+    if (tag === 5) { stats.frames++; pace(new DataView(buf).getUint32(1, true), buf.slice(5)); }
     else if (tag === 2) stats.audioBlocks++, player.push(new Int16Array(buf.slice(1)));
     else if (tag === 3 || tag === 4) {
       const id = new DataView(buf).getUint32(1, true);

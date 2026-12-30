@@ -6,7 +6,9 @@
 //! - text `{"id":n,"ok":value}` / `{"id":n,"err":"message"}`: the reply to command `n`;
 //! - text `{"event":name,"payload":value}`: an engine event (`state`, `export-progress`, …),
 //!   `ready` once the session is set up, or `busy` when the server is full;
-//! - binary `[1, frame…]`: a telemetry frame, the same bytes the desktop UI's channel gets;
+//! - binary `[5, ms u32 LE, frame…]`: a telemetry frame, the same bytes the desktop UI's channel
+//!   gets, after the time it was made (from any start): the network brings frames in bursts, and
+//!   the browser shows them at the pace they were made;
 //! - binary `[2, i16 stereo interleaved…]`: 48 kHz audio, continuous while anything sounds
 //!   (and for a second after), so gaps keep their length;
 //! - binary `[3, id u32 LE, bytes…]`: the reply to a command whose answer is bytes
@@ -426,9 +428,11 @@ fn request(s: &Arc<Session>, text: &str) {
     };
     if cmd == "telemetry_subscribe" {
         let t = s.tx.clone();
+        let start = Instant::now();
         s.host.engine().set_frame_sink(Some(Box::new(move |bytes: Vec<u8>| {
-            let mut b = Vec::with_capacity(bytes.len() + 1);
-            b.push(1u8);
+            let mut b = Vec::with_capacity(bytes.len() + 5);
+            b.push(5u8);
+            b.extend_from_slice(&(start.elapsed().as_millis() as u32).to_le_bytes());
             b.extend_from_slice(&bytes);
             // a frame that does not fit is skipped: the next one carries the same meters
             let _ = t.try_send(Out::Bin(b));

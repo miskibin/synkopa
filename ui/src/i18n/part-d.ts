@@ -2308,7 +2308,7 @@ export const en = {
   'd.ch.left': 'L',
   'd.ch.right': 'R',
   'd.ch.stageLabel': 'The stage: {n} singers a note; {parts}',
-  'd.ch.stageTip': 'Every singer where you hear them, left to right. Lit = singing, higher = higher pitch, dashed = drawing breath. Drag sideways for Width',
+  'd.ch.stageTip': 'Every singer has a fixed place, the parts left to right as you hear them. Lit = singing. In front, in a light of their own: soloists, the choir channels with one voice. Drag sideways for Width',
 } as const;
 
 export const pl: Record<keyof typeof en, string> = {
@@ -4620,5 +4620,5 @@ export const pl: Record<keyof typeof en, string> = {
   'd.ch.left': 'L',
   'd.ch.right': 'P',
   'd.ch.stageLabel': 'Scena: {n} śpiewaków na nutę; {parts}',
-  'd.ch.stageTip': 'Każdy śpiewak tam, gdzie go słychać, od lewej do prawej. Świeci = śpiewa, wyżej = wyższy dźwięk, przerywany = bierze oddech. Przeciągnij w bok, żeby zmienić szerokość',
+  'd.ch.stageTip': 'Każdy śpiewak ma stałe miejsce, a głosy stoją od lewej do prawej tak, jak je słychać. Świeci = śpiewa. Z przodu, we własnym świetle: soliści, czyli kanały chóru z jednym głosem. Przeciągnij w bok, żeby zmienić szerokość',
 };

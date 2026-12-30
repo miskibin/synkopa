@@ -63,3 +63,21 @@ test('a choir is added, its vowel and singers are set, and the stage shows who s
   await panel.getByRole('switch').click();
   await pollEngine(app, s => choir(s)?.solo).toBe(0);
 });
+
+test('a soloist of another choir channel stands in front and lights up with their own notes', async ({ app }) => {
+  await app.keyboard.press('Shift+F6');
+  await app.locator('.fxp-li', { hasText: 'Synkopa Choir' }).click();
+  const stage = app.locator('.ch-panel .ch-stage');
+  await expect(stage).toBeVisible();
+  const alone = await stage.screenshot();
+  await app.evaluate(async () => {
+    const w = (window as unknown as { __waveMock: { getState(): Promise<StateDto>; applyOps(o: object[]): Promise<unknown> } }).__waveMock;
+    const c = (await w.getState()).project.channels!.find(x => x.kind === 'choir') as { choir: ChoirState };
+    await w.applyOps([{ op: 'putChannel', channel: { ...c, id: 9000, name: 'Solo', choir: { ...c.choir, voices: 1, section: 3, solo: 1 } } }]);
+  });
+  await expect.poll(async () => (await stage.screenshot()).equals(alone)).toBe(false);
+  await app.waitForTimeout(300);
+  const waiting = await stage.screenshot();
+  await app.evaluate(() => (window as unknown as { __waveMock: { typingNote(a: object): Promise<void> } }).__waveMock.typingNote({ ch: 9000, key: 77, vel: 0.9, on: true }));
+  await expect.poll(async () => (await stage.screenshot()).equals(waiting)).toBe(false);
+});

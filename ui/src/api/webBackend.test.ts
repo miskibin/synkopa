@@ -141,3 +141,31 @@ it('puts a reply sent in pieces back together, also between other replies', asyn
   expect([...await b]).toEqual([9]);
   vi.unstubAllGlobals();
 }, 30_000); // loads the whole mock, slow on a busy machine
+
+describe('the pace of telemetry', () => {
+  const play = async (arrivals: [at: number, arrives: number][]) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const { framePacer } = await import('./webBackend');
+    const shown: [number, number][] = [], pace = framePacer(b => { shown.push([new Uint32Array(b)[0], performance.now() - t0]); }, 70), t0 = performance.now();
+    for (const [at, arrives] of arrivals) { await vi.advanceTimersByTimeAsync(arrives - (performance.now() - t0)); pace(at, new Uint32Array([at]).buffer); }
+    await vi.advanceTimersByTimeAsync(500);
+    vi.useRealTimers();
+    return shown;
+  };
+
+  it('evens out bursts and keeps every frame in order', async () => {
+    // a frame every 16 ms, 20 ms on the way, and one hold-up of 60 ms that lets five go at once
+    const sent = Array.from({ length: 40 }, (_, i): [number, number] => [i * 16, i * 16 + 20]);
+    for (let i = 10; i < 14; i++) sent[i][1] = sent[14][1];
+    const shown = await play(sent), gaps = shown.slice(1).map((x, i) => x[1] - shown[i][1]);
+    expect(shown.map(x => x[0])).toEqual(sent.map(x => x[0]));
+    expect(Math.max(...gaps)).toBeLessThanOrEqual(20);
+    expect(shown.at(-1)![1] - sent.at(-1)![1]).toBeLessThanOrEqual(75);
+  });
+
+  it('follows a server clock that starts over after a pause', async () => {
+    const shown = await play([[90_000, 0], [90_016, 16], [5, 3000], [21, 3016]]);
+    expect(shown.map(x => x[0])).toEqual([90_000, 90_016, 5, 21]);
+    expect(shown[3][1]).toBeLessThan(3100);
+  });
+});

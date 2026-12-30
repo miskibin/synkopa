@@ -83,11 +83,48 @@ export function partOf(section: number, key: number): Part {
   if (s === 2) return key < 54 ? 3 : 2;
   return (s - 3) as Part;
 }
+const MIDDLE = [-0.55, 0.3, -0.2, 0.55];
 /** Where singer `i` of a part stands between the speakers, −1 left .. 1 right (`ChoirInst::begin`). */
 export function choirSeat(c: Pick<ChoirState, 'voices' | 'width'>, part: Part, i: number): number {
-  const n = Math.round(c.voices), middle = [-0.55, 0.3, -0.2, 0.55][part] * (n === 1 ? 0.3 : 1);
+  const n = Math.round(c.voices), middle = MIDDLE[part] * (n === 1 ? 0.3 : 1);
   const spread = n > 1 ? ((i / (n - 1)) * 2 - 1) * 0.42 : 0;
   return Math.max(-1, Math.min(1, middle + spread)) * (c.width / 100);
+}
+
+/** One voice of one part: a soloist. (One voice in every part is a quartet.) */
+export const isSoloist = (c: Pick<ChoirState, 'voices' | 'section'>) => Math.round(c.voices) === 1 && Math.round(c.section) >= 3;
+
+/** One singer's place on the stage: `row` 0 is the front; `size` is about a head's height. */
+export interface Place { part: Part; i: number; row: number; x: number; y: number; size: number }
+/** The parts as the mix has them, left to right. */
+const ORDER: Part[] = [0, 2, 1, 3];
+/**
+ * Where a choir of `n` a part stands in a picture `W` × `H`: a block per part, singers left to right
+ * as they are heard, on up to four risers so that no head hides another. The places depend on the
+ * settings alone, never on what is sung.
+ */
+export function choirPlaces(parts: Part[], n: number, width: number, W: number, H: number): Place[] {
+  const spread = 0.6 + 0.4 * Math.min(1, width / 100), block = ((W - 12) * spread) / parts.length, bend = n * parts.length > 1 ? H * 0.08 : 0;
+  // heads of one row apart, and every row inside the picture
+  const fits = (rows: number) => Math.min((block * 0.94 * rows) / n / 1.9, (H - bend - 6) / (2.1 + 1.05 * (rows - 1)), n === 1 ? 42 : 26);
+  // as few risers as still give the largest singers
+  let rows = 1;
+  for (let r = 2; r <= Math.min(4, n); r++) if (fits(r) > fits(rows) * 1.05) rows = r;
+  const size = fits(rows), base = (H + size * (2.1 + 1.05 * (rows - 1)) + bend) / 2;
+  // shoulders of the outermost stay inside
+  const reach = (parts.length / 2 - 0.03 - 0.47 / n) * block, fit = reach > 0 ? Math.min(1, (W / 2 - 1 - size) / reach) : 1;
+  return ORDER.filter(p => parts.includes(p)).flatMap((part, b) => Array.from({ length: n }, (_, i) => {
+    const x = W / 2 + (b - parts.length / 2 + 0.03 + (0.94 * (i + 0.5)) / n) * block * fit, row = (b * n + i) % rows, off = (x - W / 2) / (W / 2);
+    return { part, i, row, x, y: base - bend - size * (0.95 + 1.05 * row) + bend * off * off, size };
+  }));
+}
+/** Which of a part's `n` places a singer has: read from where they are heard, or, in a choir too
+ *  narrow to tell, their turn `k` in the note. */
+export function placeOf(s: Pick<Singer, 'part' | 'seat'>, n: number, width: number, k: number): number {
+  if (n < 2) return 0;
+  if (width < 40) return k % n;
+  const i = ((s.seat / (width / 100) - MIDDLE[s.part]) / 0.42 + 1) / 2;
+  return Math.max(0, Math.min(n - 1, Math.round(i * (n - 1))));
 }
 
 /** One singer of the telemetry (`choir::bank::Seen`). */
