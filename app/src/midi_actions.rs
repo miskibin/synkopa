@@ -491,6 +491,7 @@ pub(crate) fn voice(p: &Project, c: &Channel) -> Voice {
         }
         // General MIDI program 11 (0-indexed 10) is literally named Music Box
         ChannelSrc::MusicBox { .. } => Voice { drum_key: None, program: Some(10) },
+        ChannelSrc::Piano { .. } => Voice { drum_key: None, program: Some(0) },
         // General MIDI program 13 (0-indexed 12) is Marimba — closest match for Resonator
         ChannelSrc::Resonator { .. } => Voice { drum_key: None, program: Some(12) },
         // a hosted plugin's sound is its own: no General MIDI program stands for it

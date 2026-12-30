@@ -3939,6 +3939,43 @@ button.chip { color: var(--fg); }
   --amber: #ffc14d; --blue: #5ec3e8;
 }
 
+/* ---- Synkopa Piano: black lacquer and one brass line, from the title bar to the knobs, in every theme ---- */
+.chanwin:has(.gp-panel), .gp-panel { --gp-black: #0b0b0d; --gp-brass: #d9bd7c; --gp-ink: #ece5d6; --gp-dim: #a29b8e; }
+.chanwin:has(.gp-panel) > .winhd {
+  --fg-hi: var(--gp-ink); --fg: var(--gp-ink); --fg2: #cdc6b8; --fg3: var(--gp-dim); --fg4: var(--gp-dim); --fg5: #857f74;
+  --blue: var(--gp-brass); --line2: rgba(236, 229, 214, .14); --line3: rgba(236, 229, 214, .16); --knob-ptr: var(--gp-ink);
+  background: var(--gp-black); border-bottom-color: transparent; color: var(--gp-ink);
+}
+.chanwin:has(.gp-panel) > .winhd .chicon, .chanwin:has(.gp-panel) > .winhd .devicon { color: var(--gp-brass) !important; }
+.gp-panel { background: var(--gp-black); color: var(--gp-ink); }
+.gp-stage { position: relative; }
+.gp-view { display: block; width: 100%; height: clamp(300px, 54vh, 520px); touch-action: none; }
+.gp-over { position: absolute; top: 10px; left: 12px; }
+.gp-over .syn-preset .name, .gp-over .syn-preset .arrow { background: transparent; border-color: transparent; color: var(--gp-ink); }
+.gp-over .syn-preset .name { width: 126px; font: 500 13px var(--sans); }
+.gp-over .syn-preset .arrow { color: var(--gp-dim); }
+.gp-over .syn-preset button:hover, .gp-over .syn-preset .name.open { color: var(--gp-brass); }
+.gp-presets { display: flex; flex-direction: column; width: 190px; margin-top: 4px; padding: 6px; border-radius: 6px; background: rgba(18, 18, 20, .96); }
+.gp-presets button { padding: 6px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--gp-dim); font: 500 12.5px var(--sans); text-align: left; }
+.gp-presets button:hover { color: var(--gp-ink); background: rgba(236, 229, 214, .06); }
+.gp-presets button.on { color: var(--gp-brass); }
+.gp-legend { position: absolute; left: 22px; bottom: 14px; display: flex; flex-direction: column; gap: 5px; font: 400 11px var(--sans); color: var(--gp-dim); pointer-events: none; }
+.gp-legend span::before { content: ''; display: inline-block; width: 14px; height: 2px; margin-right: 8px; border-radius: 1px; vertical-align: middle; background: #ff9a3c; }
+.gp-legend .along::before { background: #6cc6ff; }
+.gp-knobs { display: flex; gap: 26px; padding: 12px 22px 18px; }
+.gp-group { flex: 1 1 0; min-width: 0; }
+.gp-group > header { margin-bottom: 10px; font: 400 11px var(--sans); color: #857f74; text-align: center; white-space: nowrap; }
+.gp-row { display: flex; justify-content: space-between; }
+.gp-row .knob { --knob-track: rgba(236, 229, 214, .15); position: relative; flex: 1 1 0; min-width: 0; gap: 6px; }
+.gp-row .knob circle { stroke-width: 1.5px !important; }
+.gp-row .knob .cap { background: transparent; box-shadow: none; }
+.gp-row .knob .ptr { background: var(--gp-ink); --knob-ptr-len: 9px; }
+.gp-row .knob .lab, .gp-row .knob .val { font: 400 11px/14px var(--sans); letter-spacing: 0; text-transform: none; }
+.gp-row .knob .lab { color: var(--gp-dim); }
+.gp-row .knob .val { position: absolute; bottom: 0; color: var(--gp-ink); opacity: 0; font-variant-numeric: tabular-nums; }
+.gp-row .knob:is(:hover, :active) .val { opacity: 1; }
+.gp-row .knob:is(:hover, :active) .lab { opacity: 0; }
+
 /* ---- Resonator physical-modeling instrument panel (Console faceplate) ---- */
 .res-panel { display: flex; flex-direction: column; gap: 0; background: var(--bg1); border-bottom: 1px solid var(--sep);
   --res-exc: #f59e0b; --res-res: #38bdf8; --res-life: #34d399; --res-space: #a78bfa; }

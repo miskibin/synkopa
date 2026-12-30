@@ -348,6 +348,11 @@ export const MB_BODY = { min: 0, max: 100, def: 30 } as const;
 export const MB_MECHANICAL = { min: 0, max: 100, def: 25 } as const;
 export const MB_SPREAD = { min: 0, max: 100, def: 35 } as const;
 export const MB_RELEASE = { min: 40, max: 3000, def: 400 } as const;
+/** Synkopa Piano's knobs (ranges and presets: lib/piano.ts, as `crates/engine/src/piano/params.rs`). */
+export type PianoParam =
+  | 'hammer' | 'dynamics' | 'unison' | 'sustain' | 'resonance' | 'action'
+  | 'lid' | 'distance' | 'width' | 'space' | 'room' | 'tune' | 'pedal' | 'soft';
+export type PianoState = { preset?: string | null } & Record<PianoParam, number>;
 /**
  * Resonator (physical-modeling instrument: exciter → 24-mode modal bank + String waveguide →
  * stereo BBD ensemble + acoustic space). Mirrors `crates/engine/src/resonator.rs` (verified by
@@ -484,6 +489,7 @@ export type ChannelSrc =
   | { kind: 'keys'; keys: KeysState }
   | { kind: 'musicbox'; musicBox: MusicBoxState }
   | { kind: 'resonator'; resonator: ResonatorState }
+  | { kind: 'piano'; piano: PianoState }
   | { kind: 'plugin'; plugin: PluginRef };
 /**
  * A Channel Rack row, global to the project (every pattern can have notes for it).
@@ -1008,6 +1014,8 @@ export type AutoTarget =
   | { kind: 'musicBox'; chanId: Id; param: 'ring' | 'brightness' | 'body' | 'mechanical' | 'spread' | 'release' }
   /** A Resonator channel's control (see `RES_*` in types.ts and `crates/engine/src/resonator.rs`). */
   | { kind: 'resonator'; chanId: Id; param: ResonatorParam }
+  /** A Synkopa Piano channel's knob (one that is `live` in lib/piano.ts). */
+  | { kind: 'piano'; chanId: Id; param: PianoParam }
   /** A hosted plugin parameter (`paramId` as `pluginParams` reports it: VST3 id, LV2 port index); values are normalized 0..1. */
   | { kind: 'plugin'; fxId: Id; paramId: number }
   /** A parameter of the plugin instrument a Channel Rack channel hosts (`chanId`); `paramId` and values as for `plugin`. */

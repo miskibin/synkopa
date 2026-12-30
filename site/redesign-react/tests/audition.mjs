@@ -26,7 +26,7 @@ try {
   const midi = instruments.locator('a[download]')
   await play.waitFor()
   assert.equal(requests.length, 0)
-  assert.equal(await page.locator('#catalog a').count(), 32)
+  assert.equal(await page.locator('#catalog a').count(), 33)
 
   // A failed request must be retryable with a single press.
   await page.route('**/prelude-ensemble-harp.mp3', (route) => route.abort(), {

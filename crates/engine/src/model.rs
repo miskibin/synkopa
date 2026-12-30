@@ -915,6 +915,11 @@ pub enum ChannelSrc {
         #[serde(default)]
         resonator: ResonatorState,
     },
+    /// Synkopa Piano: the concert grand computed from its strings (see `crate::piano`).
+    Piano {
+        #[serde(default)]
+        piano: PianoState,
+    },
     /// Hybrid: a recording of a Synkopa Instruments instrument layered with the synth's
     /// oscillators in one voice (see `crate::poly::voice::Layer`).
     Hybrid {
@@ -1556,6 +1561,8 @@ impl Default for MusicBoxState {
         }
     }
 }
+
+pub use crate::piano::params::PianoState;
 
 /// A Resonator channel's settings (percentages, seconds, and discrete indices; see `crate::resonator`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -2527,6 +2534,11 @@ pub enum AutoTarget {
     /// `structure`, `position`, `brightness`, `decay` (s, logarithmic), `dynamics`, `motion`,
     /// `motionTarget`, `life`, `ensemble`, `space`.
     Resonator {
+        chan_id: Id,
+        param: String,
+    },
+    /// A Synkopa Piano channel's knob (an id of `crate::piano::params::KNOBS` that is `live`).
+    Piano {
         chan_id: Id,
         param: String,
     },
@@ -3516,6 +3528,9 @@ impl Project {
         for ch in &mut self.channels {
             if let ChannelSrc::Resonator { resonator } = &mut ch.src {
                 resonator.normalize();
+            }
+            if let ChannelSrc::Piano { piano } = &mut ch.src {
+                piano.normalize();
             }
             if let ChannelSrc::Keys { keys } = &mut ch.src {
                 use crate::keys::{VIBRATO, VIBRATO_RATE};

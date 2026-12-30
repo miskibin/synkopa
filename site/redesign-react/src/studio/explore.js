@@ -1,5 +1,6 @@
 import { audition, choices } from './audition'
 import { catalog } from './catalog'
+import { initPiano } from './piano'
 import grand from '../../../../ui/src/art/keys/grand-piano.webp'
 import harp from '../../../../ui/src/art/keys/harp.webp'
 import celesta from '../../../../ui/src/art/keys/celesta.webp'
@@ -35,6 +36,11 @@ const effects = {
 }
 
 export function initExplore({ $, main, movie, audio, silence }) {
+  const nocturne = initPiano($('#piano'), () => {
+    silence()
+    piano.pause()
+    fx.pause()
+  })
   const piano = audition(
     $('#numbers'),
     'harp',
@@ -45,6 +51,7 @@ export function initExplore({ $, main, movie, audio, silence }) {
     },
     () => {
       silence()
+      nocturne.pause()
       fx.pause()
     },
   )
@@ -60,10 +67,12 @@ export function initExplore({ $, main, movie, audio, silence }) {
     },
     () => {
       silence()
+      nocturne.pause()
       piano.pause()
     },
   )
   function pause() {
+    nocturne.pause()
     piano.pause()
     fx.pause()
   }

@@ -1220,6 +1220,9 @@ u32 patRec          // 0, or 1 followed by the PAT-mode recording's notes so far
     // note = { u32 channel, u32 key, f32 velocity 0..1, f32 step, f32 len } — in the pattern's steps, as the take will land
 u32 chordAuditionId // last chord audition that reached audio (missing = 0)
 f32 chordAuditionPos // seconds into that audition, −1 once it finishes or is replaced (missing = −1)
+u32 nPianos × { u32 channel, f32 pedal,                      // Synkopa Pianos that sound (missing = none); pedal 0..1
+                u8 struck[88], u8 along[88] }                 // how strongly each note's strings move, from A0: after their
+                                                              // own hammers, and along with the others; 255 = full scale, 0.35 dB a step, 0 = still
 ```
 
 ## Performance budget

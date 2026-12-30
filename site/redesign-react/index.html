@@ -78,7 +78,7 @@
       </nav>
     </header>
     <main>
-      <a class="down" href="#numbers">Sounds &amp; plugins ↓</a>
+      <a class="down" href="#piano">Sounds &amp; plugins ↓</a>
       <div id="stage">
         <div id="scene">
           <img
@@ -212,6 +212,47 @@
     </main>
     <div id="mobile"></div>
     <div id="explore">
+      <section id="piano" aria-labelledby="nocturne">
+        <canvas
+          role="img"
+          aria-label="Synkopa Piano: an open concert grand whose strings light up as they sound"
+        ></canvas>
+        <div class="recital">
+          <div class="eyebrow">Synkopa Piano</div>
+          <h2 id="nocturne">Nocturne <em>in C♯ minor</em></h2>
+          <div class="composer">Frédéric Chopin</div>
+          <p>
+            There is no recording in this piano. Synkopa computes every string
+            as it plays: <span class="struck">struck</span> by its hammer, or
+            <span class="along">ringing along</span> with the others.
+          </p>
+          <div class="transport">
+            <button class="listen"><span aria-hidden="true"></span></button>
+            <input
+              type="range"
+              min="0"
+              max="46.6"
+              step="0.1"
+              value="0"
+              aria-label="Seek in the nocturne"
+            />
+            <small></small>
+            <span role="status"></span>
+          </div>
+          <div class="more-links">
+            <a href="./docs/instruments.html#synkopa-piano">About the piano</a>
+          </div>
+          <small class="credit"
+            >Performance from the
+            <a href="https://magenta.tensorflow.org/datasets/maestro"
+              >MAESTRO dataset</a
+            >,
+            <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/"
+              >CC BY-NC-SA 4.0</a
+            ></small
+          >
+        </div>
+      </section>
       <section id="numbers" aria-labelledby="prelude">
         <div class="spread">
           <div class="intro">
@@ -279,8 +320,8 @@
       <section id="tools" aria-labelledby="stock">
         <div class="spread">
           <div>
-            <div class="eyebrow">6 instruments · 26 effects</div>
-            <h2 id="stock">32 built-in plugins</h2>
+            <div class="eyebrow">7 instruments · 26 effects</div>
+            <h2 id="stock">33 built-in plugins</h2>
             <p>
               Turn the grand piano into a pad with Bloom or give it the crackle of an
               old record with Patina. Compare each effect with the original.
@@ -299,7 +340,7 @@
           </figure>
         </div>
         <details id="catalog">
-          <summary>Explore all 32 plugins</summary>
+          <summary>Explore all 33 plugins</summary>
           <div class="groups"></div>
         </details>
       </section>

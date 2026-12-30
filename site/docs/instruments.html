@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Play and shape Synkopa’s Sampler, Synthesizer, sampled instruments, Music Box and Resonator, and layer them in a Patcher.">
+  <meta name="description" content="Play and shape Synkopa’s Sampler, Synthesizer, Synkopa Piano, sampled instruments, Music Box and Resonator, and layer them in a Patcher.">
   <title>Free sampler, synth and orchestral instruments · Synkopa</title>
   <link rel="icon" href="images/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -109,6 +109,7 @@
           <a href="#glockenspiel">Glockenspiel</a>
           <a href="#tubular-bells">Tubular Bells</a>
           <a href="#kalimba">Kalimba</a>
+          <a href="#synkopa-piano">Synkopa Piano</a>
           <a href="#music-box">Music Box</a>
           <a href="#resonator">Resonator</a>
           <a href="#amber">Amber</a>
@@ -127,6 +128,7 @@
               <tr><td><a href="#sampler"><strong>Sampler</strong></a></td><td>Drums and one-shots, one sound per channel. Also a loop chopped into slices you can replay.</td><td><strong>Browse Samples…</strong> opens the Library</td></tr>
               <tr><td><a href="#synthesizer"><strong>Synthesizer</strong></a></td><td>808s, basses, leads, pads, plucks, arps and risers. Electronic sounds you can reshape.</td><td>A preset or <strong>Empty synth</strong> under <strong>Synthesizer</strong></td></tr>
               <tr><td><a href="#synkopa-instruments"><strong>Synkopa Instruments</strong></a></td><td>Parts that should sound played by a person: pianos, electric pianos, strings, guitars, harp, vibraphone.</td><td><strong>Synkopa Instruments</strong></td></tr>
+              <tr><td><a href="#synkopa-piano"><strong>Synkopa Piano</strong></a></td><td>Solo piano, accompaniment and anything that lives from the pedal: a concert grand computed string by string. Nothing to download.</td><td><strong>Synkopa Piano</strong></td></tr>
               <tr><td><a href="#music-box"><strong>Music Box</strong></a></td><td>Delicate bell-like melodies for intros and lullabies. Nothing to download.</td><td><strong>Music Box</strong></td></tr>
               <tr><td><a href="#resonator"><strong>Resonator</strong></a></td><td>Physical modeling: strike, pluck, bow or dust strings, wood bars, glass bells, metal plates and membranes on one screen. Nothing to download.</td><td><strong>Resonator</strong></td></tr>
               <tr><td><a href="#amber"><strong>Amber</strong></a></td><td>Warm analog-style keys, pads, basses and leads, quick to shape by hand. It is a VST3 plugin that comes with Synkopa.</td><td><strong>Synkopa Amber</strong> under <strong>Plugin instruments</strong></td></tr>
@@ -871,6 +873,25 @@
               </ol>
             </figcaption>
           </figure>
+        </section>
+
+        <section>
+          <h2 id="synkopa-piano" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#piano"></use></svg>Synkopa Piano</h2>
+          <p>A concert grand with no samples in it. Synkopa computes every string as you play, so notes answer each other the way they do in a real piano: hold a low key, play a short chord above it, and the open strings keep singing. Add it with <strong>+ Channel → Synkopa Piano</strong>.</p>
+          <figure class="plugin-shot">
+            <a class="shot" href="images/plugin-piano.webp"><img src="images/plugin-piano.webp" width="1960" height="1334" alt="Synkopa Piano window: an open concert grand seen from above the keyboard, with struck strings glowing orange and strings that ring along in blue, over knobs for Hammer, Strings, Lid &amp; mics, Room and Pedals." loading="lazy"></a>
+          </figure>
+          <p>The picture is live. <strong>Orange</strong> strings were struck by their hammers, <strong>blue</strong> ones ring along with them, and the dampers lift off the strings you hold. Click the drawn keys to play: lower on a key is louder.</p>
+          <ul>
+            <li><strong>Hammer</strong>: <strong>Hardness</strong> goes from soft, dark felt to a hard, bright one. <strong>Dynamics</strong> sets how much louder a harder strike gets; the tone follows your touch either way. <strong>Action</strong> is the knock of the hammers and the thud of keys, dampers and pedal.</li>
+            <li><strong>Strings</strong>: <strong>Ring</strong> is how long they sound. <strong>Resonance</strong> is how strongly open strings answer the ones you play. <strong>Unison</strong> spreads the three strings of a note, from perfectly still to honky-tonk. <strong>Tune</strong> moves the whole piano by up to a semitone.</li>
+            <li><strong>Lid &amp; mics</strong>: shut the <strong>Lid</strong> for a darker, more closed sound. <strong>Distance</strong> moves the microphones from the strings out into the hall, and <strong>Width</strong> sets how far bass and treble sit apart.</li>
+            <li><strong>Room</strong>: <strong>Level</strong> is how much of it you hear, <strong>Size</strong> how big it is, from a studio through a concert hall to a cathedral.</li>
+            <li><strong>Pedals</strong>: <strong>Sustain</strong> lifts all dampers, or half-lifts them in between; a MIDI sustain pedal works as well. <strong>Soft</strong> is the left pedal.</li>
+          </ul>
+          <p>Point at a knob to see its value. Start from a preset with <strong>‹</strong> and <strong>›</strong>, or click its name: <strong>Nocturne</strong> for quiet solo pieces, <strong>Close Strings</strong> for a dry sound to put your own reverb on, <strong>Bright Pop</strong> to cut through a mix, <strong>Felt</strong> for a muffled upright feel.</p>
+          <p>To play legato pedalling from a pattern, right-click <strong>Sustain</strong>, choose the automation command and draw the pedal under the notes: let it go as each new chord lands and press it again right after. Every knob can be automated or mapped to a MIDI controller except <strong>Size</strong>, because a new room takes a moment to compute.</p>
+          <p>The strings were measured on the <a href="https://github.com/sfzinstruments/SalamanderGrandPiano">Salamander Grand Piano</a> by Alexander Holm (CC BY 3.0). Your music contains none of its recordings.</p>
         </section>
 
         <section>

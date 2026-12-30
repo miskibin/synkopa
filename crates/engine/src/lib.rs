@@ -26,6 +26,7 @@ pub mod notation;
 pub mod note_track;
 pub mod ops;
 pub mod patch;
+pub mod piano;
 pub mod pitch;
 pub mod plug;
 pub mod poly;

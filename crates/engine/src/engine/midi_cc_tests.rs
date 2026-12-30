@@ -51,6 +51,7 @@ fn project() -> Project {
     p.channels.push(Channel::new(102, "Keys", "#00ff00", ChannelSrc::Keys { keys: Default::default() }));
     p.channels.push(Channel::new(103, "Box", "#0000ff", ChannelSrc::MusicBox { music_box: Default::default() }));
     p.channels.push(Channel::new(104, "Res", "#ffff00", ChannelSrc::Resonator { resonator: Default::default() }));
+    p.channels.push(Channel::new(105, "Grand", "#ffff00", ChannelSrc::Piano { piano: Default::default() }));
     let synth = p.channels.iter_mut().find(|c| c.id == 101).unwrap();
     synth.vol = 0.8;
     synth.pan = 0.5;
@@ -236,6 +237,10 @@ fn project_value_reads_every_parameter_family() {
     }
     for param in RES_PARAMS {
         assert!(project_value(&p, &AutoTarget::Resonator { chan_id: 104, param: param.into() }).is_some(), "resonator {param}");
+    }
+    for k in crate::piano::params::KNOBS.iter() {
+        let v = project_value(&p, &AutoTarget::Piano { chan_id: 105, param: k.id.into() });
+        assert_eq!(v.is_some(), k.live, "piano {}", k.id);
     }
     assert!(project_value(&p, &AutoTarget::Synth { chan_id: 101, param: sparam }).is_some());
     // nothing outside the project: raw selected-channel targets, hosted plugins, gone ids
