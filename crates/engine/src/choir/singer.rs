@@ -17,7 +17,7 @@ pub struct Rng(pub u32);
 
 impl Rng {
     /// −1..1, even.
-    pub fn next(&mut self) -> f32 {
+    pub fn draw(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
@@ -25,7 +25,7 @@ impl Rng {
     }
     /// About normal, variance 1.
     pub fn normal(&mut self) -> f32 {
-        (self.next() + self.next() + self.next()) * 1.0
+        (self.draw() + self.draw() + self.draw()) * 1.0
     }
 }
 
@@ -296,22 +296,22 @@ impl Singer {
         let mut r = Rng(seed | 1);
         self.on = true;
         (self.who, self.seat) = (who, seat);
-        self.late = (0.5 + 0.5 * r.next()) * 0.045 * d.human;
+        self.late = (0.5 + 0.5 * r.draw()) * 0.045 * d.human;
         self.wait = self.late;
         self.held = true;
         self.sings = false;
         self.off = r.normal() * if self.alone { 4.0 } else { 9.0 };
         self.miss = r.normal() * if self.alone { 5.0 } else { 14.0 };
-        self.rate = 5.45 + 0.42 * r.next() + if low_voice(who) { -0.15 } else { 0.1 };
-        self.depth = 1.0 + 0.35 * r.next();
-        self.quick = 1.0 + 0.3 * r.next();
-        self.colour = [0.07 * r.next(), 0.07 * r.next()];
+        self.rate = 5.45 + 0.42 * r.draw() + if low_voice(who) { -0.15 } else { 0.1 };
+        self.depth = 1.0 + 0.35 * r.draw();
+        self.quick = 1.0 + 0.3 * r.draw();
+        self.colour = [0.07 * r.draw(), 0.07 * r.draw()];
         // in a choir some voices stand out and others hide, which keeps it from sounding as one pipe
-        self.push = if self.alone { 0.10 } else { 0.28 } * r.next();
-        self.vib = r.next() * std::f32::consts::PI;
+        self.push = if self.alone { 0.10 } else { 0.28 } * r.draw();
+        self.vib = r.draw() * std::f32::consts::PI;
         self.goal = cents;
         // most singers reach the note from a little below
-        self.pitch = cents - (38.0 + 34.0 * r.next()) * d.human.min(1.5) / self.ease;
+        self.pitch = cents - (38.0 + 34.0 * r.draw()) * d.human.min(1.5) / self.ease;
         (self.from, self.way, self.give, self.swell) = (cents, 1.0, 0.0, 0.0);
         self.speed = 0.0;
         self.age = 0.0;
@@ -331,7 +331,7 @@ impl Singer {
         self.firm = 1.0;
         (self.shut, self.hold, self.draw) = ((say.onset != Onset::Open) as u8 as f32, say.onset.shape().0, 0.0);
         (self.vowel, self.hum) = (say.wanted(d), d.hum);
-        self.next = (0.5 + 0.5 * r.next()) * 100.0;
+        self.next = (0.5 + 0.5 * r.draw()) * 100.0;
         self.puff = 0.0;
         self.level = 0.0;
         self.was = [-9.0; 5];
@@ -348,13 +348,13 @@ impl Singer {
         let far = (cents - self.pitch).abs() * 0.01;
         // a section moves to the next note over a moment, a soloist nearly at once
         let spread = if self.alone { 0.014 } else { 0.055 } * d.human;
-        self.wait = (0.5 + 0.25 * (r.next() + r.next())) * spread;
+        self.wait = (0.5 + 0.25 * (r.draw() + r.draw())) * spread;
         self.goal = cents;
         (self.from, self.way) = (self.pitch, if far < 0.5 { 1.0 } else { 0.0 });
         // and slides there more broadly, which is what makes a choir's change of chord soft
         let base = if self.alone { 0.1 } else { 0.24 };
-        self.span = (base + 0.005 * far.min(12.0)) * (1.0 + 0.25 * r.next()) / d.glide.max(0.05);
-        self.give = if far < 0.5 { 0.0 } else { (0.3 * (far - 1.5)).clamp(0.2, 2.8) * (1.0 + 0.3 * r.next()) };
+        self.span = (base + 0.005 * far.min(12.0)) * (1.0 + 0.25 * r.draw()) / d.glide.max(0.05);
+        self.give = if far < 0.5 { 0.0 } else { (0.3 * (far - 1.5)).clamp(0.2, 2.8) * (1.0 + 0.3 * r.draw()) };
         if again {
             (self.way, self.span, self.give) = (0.0, 0.13, 6.0);
         }
@@ -363,7 +363,7 @@ impl Singer {
             self.miss = r.normal() * if self.alone { 5.0 } else { 14.0 };
         }
         self.age = 0.0;
-        self.hold = if say.onset != Onset::Open { say.onset.shape().0 * (1.0 + 0.2 * r.next()) } else { 0.0 };
+        self.hold = if say.onset != Onset::Open { say.onset.shape().0 * (1.0 + 0.2 * r.draw()) } else { 0.0 };
         self.say = say;
         self.firm = 0.6;
         self.vel = vel;
@@ -384,7 +384,7 @@ impl Singer {
         if self.held {
             let mut r = Rng(self.rng);
             self.held = false;
-            self.wait = (0.5 + 0.5 * r.next()) * 0.05 * d.human;
+            self.wait = (0.5 + 0.5 * r.draw()) * 0.05 * d.human;
             self.rng = r.0;
         }
     }
@@ -598,7 +598,7 @@ impl Singer {
         // no two beats of the folds are quite alike
         let (jitter, shimmer) = if self.alone { (0.0003, 0.004) } else { (0.001, 0.02) };
         while self.next < n as f32 {
-            let g = self.gain * self.period * 0.5 * (1.0 + shimmer * rng.next());
+            let g = self.gain * self.period * 0.5 * (1.0 + shimmer * rng.draw());
             for ((late, side), out) in ear.iter().zip([&mut *l, &mut *r]) {
                 let at = self.next + late;
                 let (i, t) = (at as usize, at.fract());
@@ -622,7 +622,7 @@ impl Singer {
             let step = if self.hum > 0.5 { HUM } else { near(self.vowel[1], OPEN) * FRONT + near(self.vowel[0], FRONT) };
             let x = sh.noise(low_voice(self.who), step);
             let at = self.puff as usize;
-            let from = ((rng.next() * 0.5 + 0.5) * (sh.noise_len - PUFF) as f32) as usize;
+            let from = ((rng.draw() * 0.5 + 0.5) * (sh.noise_len - PUFF) as f32) as usize;
             // the breath drawn after a phrase, a soft rush that opens and closes
             let draw =
                 if self.draw > 0.0 { (std::f32::consts::PI * (self.draw / DRAW).min(1.0)).sin().powi(2) * d.inhale * INHALE } else { 0.0 };

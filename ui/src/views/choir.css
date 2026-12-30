@@ -4,7 +4,7 @@
 .ch-top { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 250px) minmax(0, 1fr); gap: 18px; padding: 10px 20px 6px; }
 .ch-top > section { position: relative; display: flex; flex-direction: column; min-width: 0; height: 292px; }
 .ch-mouth .gp-over { top: 0; left: -8px; }
-.ch-tract { flex: 1; min-height: 0; margin-top: 30px; }
+.ch-tract { overflow: visible; flex: 1; min-height: 0; margin-top: 30px; }
 .ch-tract .flesh { fill: #231f2b; stroke: #847a90; stroke-width: 1.25; stroke-linejoin: round; }
 .ch-tract .faint { fill: none; stroke: #5b5366; }
 .ch-tract .nose { fill: #14121a; stroke: #5b5366; }

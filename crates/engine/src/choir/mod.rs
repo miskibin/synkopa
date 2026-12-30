@@ -60,6 +60,13 @@ pub struct Params {
     pub tone: f32,
 }
 
+impl Params {
+    /// Who sings: notes with the same can pass into each other.
+    fn cast(&self) -> [usize; 3] {
+        [self.section, self.voices, self.who]
+    }
+}
+
 impl Default for Params {
     fn default() -> Self {
         Self {
@@ -158,6 +165,8 @@ struct Note {
     /// What was asked, the key these singers came from, and when they turned to this one (0: they
     /// began on it).
     ask: Ask,
+    /// Who was asked to sing it ([`Params::cast`]).
+    cast: [usize; 3],
     from: u8,
     turned: u64,
     again: bool,
@@ -259,6 +268,7 @@ impl ChoirInst {
             n: 0,
             pan: (1.0, 1.0),
             ask: Ask::default(),
+            cast: p.cast(),
             from: 0,
             turned: 0,
             again: false,
@@ -408,8 +418,9 @@ impl ChoirInst {
         }
     }
 
-    /// Releases every live note and the pedal.
+    /// Releases every live note, the pedal and the wheel.
     pub fn all_notes_off(&mut self) {
+        self.bend = 0.0;
         self.sustain(false);
         for k in 0..128 {
             self.key_up(k);
@@ -453,7 +464,7 @@ impl ChoirInst {
 
     fn seed(&mut self) -> u32 {
         let mut r = Rng(self.rng);
-        r.next();
+        r.draw();
         self.rng = r.0;
         self.rng
     }
@@ -539,10 +550,16 @@ impl ChoirInst {
             if self.under.len() < self.under.capacity() {
                 self.under.push(ask);
             }
-            if let Some(v) = self.notes.iter_mut().find(|v| v.on && (v.held || v.freed != u64::MAX)) {
-                let again = v.key == key;
-                Self::turn(v, ask, say, again, self.now, &p.direct);
-                return;
+            for v in self.notes.iter_mut().filter(|v| v.on && (v.held || v.freed != u64::MAX)) {
+                if v.cast == p.cast() {
+                    let again = v.key == key;
+                    Self::turn(v, ask, say, again, self.now, &p.direct);
+                    return;
+                }
+                // somebody else is asked to go on
+                (v.held, v.freed) = (false, u64::MAX);
+                let n = v.n;
+                v.who[..n].iter_mut().for_each(|s| s.let_go(&p.direct));
             }
         } else if p.legato {
             self.lead(ask, say);
@@ -573,7 +590,8 @@ impl ChoirInst {
         let (mut old, mut new) = ([(0u8, 0usize); POLY], [(Ask::default(), usize::MAX); POLY + 1]);
         let (mut n, mut m) = (0, 1);
         new[0].0 = ask;
-        for (i, v) in self.notes.iter().enumerate().filter(|(_, v)| v.on) {
+        let cast = self.target.cast();
+        for (i, v) in self.notes.iter().enumerate().filter(|(_, v)| v.on && v.cast == cast) {
             if v.held && v.turned > 0 && now - v.turned <= window {
                 (old[n], new[m]) = ((v.from, i), (v.ask, i));
                 (n, m) = (n + 1, m + 1);
@@ -665,7 +683,7 @@ impl ChoirInst {
         for i in 0..n {
             let seed = self.seed();
             let mut r = Rng(seed | 1);
-            let k = key as f32 + 2.0 * r.next();
+            let k = key as f32 + 2.0 * r.draw();
             let section = match p.section {
                 0 => (k > 53.0) as usize + (k > 59.0) as usize + (k > 66.0) as usize,
                 1 => (k > 66.0) as usize ^ 1,
@@ -681,7 +699,7 @@ impl ChoirInst {
             // sopranos and tenors left, altos and basses right, everyone overlapping a little
             let middle = [-0.55, 0.3, -0.2, 0.55][section] * if p.voices == 1 { 0.3 } else { 1.0 };
             let spread = if n > 1 { (i as f32 / (n - 1) as f32 * 2.0 - 1.0) * 0.42 } else { 0.0 };
-            let seat = (middle + spread + 0.06 * r.next()).clamp(-1.0, 1.0);
+            let seat = (middle + spread + 0.06 * r.draw()).clamp(-1.0, 1.0);
             let s = &mut self.notes[slot].who[i];
             s.alone = n <= 3;
             s.ease(ease);
@@ -691,7 +709,7 @@ impl ChoirInst {
         let v = &mut self.notes[slot];
         v.who[n..].iter_mut().for_each(|s| s.on = false);
         (v.on, v.held, v.key, v.id, v.born, v.freed, v.n, v.pan) = (true, true, key, id, self.now, 0, n, pan);
-        (v.ask, v.from, v.turned, v.again) = (a, key, 0, false);
+        (v.ask, v.cast, v.from, v.turned, v.again) = (a, p.cast(), key, 0, false);
     }
 
     pub fn process(&mut self, n: usize, gl: f32, gr: f32, mut sink: impl FnMut(usize, &[f32], &[f32])) {

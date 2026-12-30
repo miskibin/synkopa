@@ -34,6 +34,12 @@ test('a choir is added, its vowel and singers are set, and the stage shows who s
   await app.keyboard.press('Control+z');
   await pollEngine(app, s => [choir(s)?.front, choir(s)?.open]).toEqual([50, 95]);
 
+  // each axis of the pad has a knob's menu
+  await pad.click({ button: 'right', position: { x: 60, y: 60 } });
+  await app.locator('.ctxmenu').getByText(/^Mouth/).click();
+  await expect(app.locator('.ctxmenu')).toContainText('Link to controller');
+  await app.keyboard.press('Escape');
+
   const still = await stage.screenshot();
   await sing(app, [48, 55, 64, 72]);
   await expect.poll(async () => (await stage.screenshot()).equals(still)).toBe(false);

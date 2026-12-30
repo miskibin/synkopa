@@ -90,6 +90,33 @@ fn a_slide_note_and_the_wheel_bend_a_sounding_voice() {
 }
 
 #[test]
+fn stop_puts_the_wheel_back() {
+    let mut c = dry(plain);
+    c.set_bend(-2.0);
+    c.all_notes_off();
+    c.note(0, SR * 2, 60, 0.7, DEST, 0.0, 1.0, 0.0);
+    run(&mut c, 0.9);
+    assert!((sings(&mut c) - 60.0).abs() < 0.12);
+}
+
+#[test]
+fn another_cast_takes_over_with_the_next_note() {
+    for solo in [0.0, 1.0] {
+        let mut s = ChoirState { space: 0.0, voices: 12.0, solo, ..Default::default() };
+        let mut c = build(&s, SR as f32);
+        c.note(0, SR, 72, 0.8, DEST, 0.0, 1.0, 0.0);
+        c.note(SR, SR * 2, 74, 0.8, DEST, 0.0, 1.0, 0.0);
+        run(&mut c, 0.5);
+        assert_eq!(c.sounding(), 12);
+        (s.voices, s.section, s.singer) = (1.0, 3.0, 2.0);
+        c.set_knobs(&s.values());
+        run(&mut c, 2.0);
+        assert_eq!(c.sounding(), 1, "solo {solo}: the old singers went on");
+        c.singers(|x| assert_eq!(x[0] & 15, 1, "solo {solo}: not the voice asked for"));
+    }
+}
+
+#[test]
 fn live_keys_hold_until_let_go_and_the_pedal_holds_longer() {
     let mut c = dry(|s| s.voices = 2.0);
     c.key_down(60, 0.8, DEST);

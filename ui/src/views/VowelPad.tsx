@@ -6,13 +6,14 @@ import { onCleanup, onMount } from '../lib/reactive';
 import type { ChoirParam } from '../api/types';
 import { gather, type Mouth, type Part } from '../lib/choir';
 import { t } from '../lib/i18n';
-import { captureArmed, capturePair, noteManualTweak } from '../state/automation';
+import { CHOIR_LABEL_KEY } from '../lib/automation';
+import { captureArmed, capturePair, noteManualTweak, paramMenu } from '../state/automation';
 import { commit, Gesture } from '../state/edit';
 import { tele } from '../state/telemetry';
-import { say } from '../state/ui';
+import { openMenu, say } from '../state/ui';
 import { track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
-import { shown, type InstPanel } from './instPanel';
+import { gestName, setOps, shown, type InstPanel } from './instPanel';
 
 /** Letter, tongue front 0..100, mouth open 0..100; the first five were measured, the rest lie between them. */
 const VOWELS: [string, number, number, boolean][] = [
@@ -69,6 +70,18 @@ export function VowelPad(props: { p: InstPanel<ChoirParam> }) {
     const n = e.shiftKey ? 1 : 5;
     set(front() + d[0] * n, open() + d[1] * n);
   };
+  /** Each axis has the menu of a knob: automation, MIDI, a typed value. */
+  const menu = (e: MouseEvent) => {
+    e.preventDefault();
+    const x = e.clientX, y = e.clientY;
+    openMenu(x, y, [
+      { t: 'title', label: t('d.ch.vowel') },
+      ...(['front', 'open'] as const).map(id => ({
+        t: 'item' as const, label: t(CHOIR_LABEL_KEY[id]) + ' · ' + p.text(id, shown(p, id)),
+        act: () => paramMenu(x, y, p.target(id), () => commit(setOps(p, id, p.table.knob(id).def), gestName(p, id)), p.chan().color),
+      })),
+    ]);
+  };
   onMount(() => {
     const m: Mouth = { level: 0, front: 0, open: 0, shut: 0, inhales: false }, was = [0, 0, 0, 0];
     const stop = addFrameTask(() => {
@@ -85,7 +98,7 @@ export function VowelPad(props: { p: InstPanel<ChoirParam> }) {
   });
   return (
     <div class="ch-plane">
-      <div class="ch-pad" role="group" tabindex="0" aria-label={t('d.ch.vowelLabel', { front: Math.round(front()), open: Math.round(open()) })} title={t('d.ch.vowelTip')} onPointerDown={down} onKeyDown={key}
+      <div class="ch-pad" role="group" tabindex="0" aria-label={t('d.ch.vowelLabel', { front: Math.round(front()), open: Math.round(open()) })} title={t('d.ch.vowelTip')} onPointerDown={down} onKeyDown={key} onContextMenu={menu}
         onDblClick={() => set(p.table.knob('front').def, p.table.knob('open').def)}>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0H100V45L50 100L0 40Z" /><path d="M50 0V100M0 40L50 50L100 45" /></svg>
         <div class="ch-at" style={at(front(), open())} />
