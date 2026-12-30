@@ -1,5 +1,6 @@
 // Update dialog, "What's new" dialog, the toolbar button and the Settings → Updates rows.
 import { Usage } from './Usage';
+import { shouldOfferUsageInUpdate } from '../state/usage';
 import { createMemo, For, Match, Show, Switch } from 'solid-js';
 import { createSignal, onCleanup } from '../lib/reactive';
 import { dateLocale, lang, t } from '../lib/i18n';
@@ -203,7 +204,7 @@ function WhatsNew(p: { news: Release[]; from: string | null }) {
             )}</For>
           </div>
         </div>
-        <Show when={p.from}><Usage /></Show>
+        <Show when={p.from && shouldOfferUsageInUpdate(upd().current, p.from)}><Usage hotfix /></Show>
         <footer class="newsfoot dlgfoot">
           <ReleaseLink version={active() || (p.news[0]?.version ?? null)} />
           <button class="smallbtn" title={t('d.news.discord.tip')}

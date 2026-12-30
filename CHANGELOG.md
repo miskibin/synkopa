@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## 0.9.72 - 2026-12-30
+
+### Fixed
+
+- **Optional launch reports.** The optional usage statistics checkbox now saves your choice immediately. This update offers the choice once more.
+
 ## 0.9.71 — 2026-12-30
 
 ### Added
