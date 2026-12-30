@@ -59,6 +59,24 @@ nav {
   pointer-events: auto;
   font-size: 0.94em;
 }
+.repo-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+.repo-actions .sponsor-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 6px;
+  pointer-events: auto;
+}
+.repo-actions .sponsor-badge img {
+  display: block;
+  width: 103px;
+  height: 29px;
+  color-scheme: dark;
+}
 .repo-star {
   display: inline-flex;
   align-items: center;
@@ -831,8 +849,14 @@ video {
     margin-left: auto;
   }
 }
+@media (min-width: 861px) and (max-width: 1240px) {
+  header > span { display: none; }
+}
 @media (max-width: 860px) {
-  .repo-star { min-height: 44px; }
+  .repo-star, .repo-actions .sponsor-badge { min-height: 44px; }
+}
+@media (max-width: 600px) {
+  .repo-actions .sponsor-badge img { width: 89px; height: 25px; }
 }
 @media (max-width: 520px) {
   header {
@@ -841,7 +865,7 @@ video {
     align-items: center;
     gap: 4px 8px;
   }
-  .repo-star { justify-self: end; }
+  .repo-actions { justify-self: end; }
   #mode {
     order: 0;
     justify-content: flex-start;
@@ -854,4 +878,10 @@ video {
     font-size: 13px;
     white-space: nowrap;
   }
+}
+
+@media (max-width: 360px) {
+  header h1 { font-size: 23px; }
+  .repo-actions { gap: 5px; }
+  .repo-actions .sponsor-badge img { width: 76px; height: auto; }
 }
