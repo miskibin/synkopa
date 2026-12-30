@@ -83,13 +83,6 @@ export function partOf(section: number, key: number): Part {
   if (s === 2) return key < 54 ? 3 : 2;
   return (s - 3) as Part;
 }
-const MIDDLE = [-0.55, 0.3, -0.2, 0.55];
-/** Where singer `i` of a part stands between the speakers, −1 left .. 1 right (`ChoirInst::begin`). */
-export function choirSeat(c: Pick<ChoirState, 'voices' | 'width'>, part: Part, i: number): number {
-  const n = Math.round(c.voices), middle = MIDDLE[part] * (n === 1 ? 0.3 : 1);
-  const spread = n > 1 ? ((i / (n - 1)) * 2 - 1) * 0.42 : 0;
-  return Math.max(-1, Math.min(1, middle + spread)) * (c.width / 100);
-}
 
 /** One voice of one part: a soloist. (One voice in every part is a quartet.) */
 export const isSoloist = (c: Pick<ChoirState, 'voices' | 'section'>) => Math.round(c.voices) === 1 && Math.round(c.section) >= 3;
@@ -118,30 +111,21 @@ export function choirPlaces(parts: Part[], n: number, width: number, W: number, 
     return { part, i, row, x, y: base - bend - size * (0.95 + 1.05 * row) + bend * off * off, size };
   }));
 }
-/** Which of a part's `n` places a singer has: read from where they are heard, or, in a choir too
- *  narrow to tell, their turn `k` in the note. */
-export function placeOf(s: Pick<Singer, 'part' | 'seat'>, n: number, width: number, k: number): number {
-  if (n < 2) return 0;
-  if (width < 40) return k % n;
-  const i = ((s.seat / (width / 100) - MIDDLE[s.part]) / 0.42 + 1) / 2;
-  return Math.max(0, Math.min(n - 1, Math.round(i * (n - 1))));
-}
-
 /** One singer of the telemetry (`choir::bank::Seen`). */
-export interface Singer { part: Part; inhales: boolean; seat: number; level: number; key: number; front: number; open: number; shut: number }
+export interface Singer { part: Part; inhales: boolean; i: number; level: number; key: number; front: number; open: number; shut: number }
 export const SINGER_BYTES = 8;
 export function singerAt(cast: Uint8Array, i: number, out: Singer): Singer {
   const o = i * SINGER_BYTES;
   out.part = ((cast[o] & 15) >> 2) as Part;
   out.inhales = (cast[o] & 16) !== 0;
-  out.seat = cast[o + 1] / 127.5 - 1;
+  out.i = cast[o + 1]; // of those who sing the note, so the place of theirs in the part
   // −40 dB .. full
   out.level = Math.max(0, (cast[o + 2] - 140) / 115);
   out.key = (cast[o + 3] | (cast[o + 4] << 8)) / 100;
   out.front = cast[o + 5] / 255; out.open = cast[o + 6] / 255; out.shut = cast[o + 7] / 255;
   return out;
 }
-export const newSinger = (): Singer => ({ part: 0, inhales: false, seat: 0, level: 0, key: 0, front: 0, open: 0, shut: 0 });
+export const newSinger = (): Singer => ({ part: 0, inhales: false, i: 0, level: 0, key: 0, front: 0, open: 0, shut: 0 });
 
 /** The mouths of a choir as one, each singer counting by how loud they are; `part`: only that part's. */
 export interface Mouth { level: number; front: number; open: number; shut: number; inhales: boolean }

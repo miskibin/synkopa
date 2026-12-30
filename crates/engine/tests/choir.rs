@@ -108,6 +108,9 @@ fn another_cast_takes_over_with_the_next_note() {
         c.note(SR, SR * 2, 74, 0.8, DEST, 0.0, 1.0, 0.0);
         run(&mut c, 0.5);
         assert_eq!(c.sounding(), 12);
+        let mut places = vec![];
+        c.singers(|x| places.push(x[1]));
+        assert_eq!(places, (0..12).collect::<Vec<u8>>(), "every singer has a number of their own");
         (s.voices, s.section, s.singer) = (1.0, 3.0, 2.0);
         c.set_knobs(&s.values());
         run(&mut c, 2.0);

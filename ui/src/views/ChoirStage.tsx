@@ -4,7 +4,7 @@
 // larger and in a light of their own. Dragging across the stage spreads the choir (Width).
 import { onCleanup, onMount } from '../lib/reactive';
 import type { Channel, ChoirParam } from '../api/types';
-import { choirParts, choirPlaces, isSoloist, newSinger, placeOf, singerAt, type Part, type Place } from '../lib/choir';
+import { choirParts, choirPlaces, isSoloist, newSinger, singerAt, type Part, type Place } from '../lib/choir';
 import { t, type TranslationKey } from '../lib/i18n';
 import { noteName } from '../lib/pitch';
 import { wakeFrames } from '../lib/wake';
@@ -19,7 +19,6 @@ import { dprOf } from '../ui/surfaces';
 import { gestName, setOps, shown, type InstPanel } from './instPanel';
 
 const PARTS: TranslationKey[] = ['d.ch.sopranos', 'd.ch.altos', 'd.ch.tenors', 'd.ch.basses'];
-const MAX_SOLOISTS = 5;
 type ChoirChannel = Extract<Channel, { kind: 'choir' }>;
 
 /** What a place shows, eased from frame to frame: how loud, how open the mouth, drawing breath. */
@@ -42,7 +41,7 @@ export function ChoirStage(props: { p: InstPanel<ChoirParam> }) {
   };
   onMount(() => {
     const s = newSinger(), names: Set<number>[] = [new Set(), new Set(), new Set(), new Set()];
-    let was = '', last = 0, moving = false, places: Place[] = [], looks: Look[] = [], fronts: Look[] = [];
+    let was = '', last = 0, moving = false, sounded = false, places: Place[] = [], looks: Look[] = [], fronts: Look[] = [];
     let color: string[] = [], dim = '', black = '', line = '', ink = '', font = '';
     const hear = (l: Look) => {
       if (s.level > l.toLevel) { l.toLevel = s.level; l.toOpen = s.open * (1 - s.shut); }
@@ -51,9 +50,11 @@ export function ChoirStage(props: { p: InstPanel<ChoirParam> }) {
     const stop = addFrameTask(now => {
       const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
       const c = p.state(), id = p.chan().id, width = shown(p, 'width'), f = tele.frame.choirs.get(id), n = Math.round(c.voices), parts = choirParts(c.section);
-      const own = isSoloist(c), solos = own ? [] : channels().filter((x): x is ChoirChannel => x.kind === 'choir' && x.id !== id && isSoloist(x.choir)).slice(0, MAX_SOLOISTS);
+      const own = isSoloist(c), solos = own ? [] : channels().filter((x): x is ChoirChannel => x.kind === 'choir' && x.id !== id && isSoloist(x.choir));
       const key = [W, H, dprOf(cv), c.section, n, width, ...solos.flatMap(x => [x.id, x.name, x.choir.section])].join('|'), fresh = key !== was;
-      if (!f && !moving && !fresh && !solos.some(x => tele.frame.choirs.has(x.id))) return;
+      const sounds = !!f || solos.some(x => tele.frame.choirs.has(x.id)), ended = sounded && !sounds;
+      sounded = sounds;
+      if (!sounds && !ended && !moving && !fresh) return;
       if (fresh) {
         was = key;
         const css = getComputedStyle(cv), v = (x: string) => css.getPropertyValue(x).trim();
@@ -68,11 +69,10 @@ export function ChoirStage(props: { p: InstPanel<ChoirParam> }) {
       for (const l of looks) l.toLevel = l.toOpen = l.toBreath = 0;
       for (const l of fronts) l.toLevel = l.toOpen = l.toBreath = 0;
       for (const x of names) x.clear();
-      for (let i = 0, k = 0, note = -1; f && i < f.n; i++, k++) {
+      for (let i = 0; f && i < f.n; i++) {
         singerAt(f.cast, i, s);
-        if (k === n || Math.round(s.key) !== note) { k = 0; note = Math.round(s.key); }
-        if (s.level > 0.05) names[s.part].add(note);
-        const at = places.findIndex(q => q.part === s.part && q.i === placeOf(s, n, width, k));
+        if (s.level > 0.05) names[s.part].add(Math.round(s.key));
+        const at = places.findIndex(q => q.part === s.part && q.i === s.i);
         if (at >= 0) hear(looks[at]);
       }
       const front = solos.map((x, i) => {
@@ -135,7 +135,7 @@ export function ChoirStage(props: { p: InstPanel<ChoirParam> }) {
       solos.forEach((x, i) => {
         const cx = each * (i + 0.5), cy = H - 32 - size * 0.95, hue = color[choirParts(x.choir.section)[0] as Part];
         light(cx, cy, size, fronts[i], hue, under + 18); person(cx, cy, size, fronts[i], hue);
-        said(cx, H - 21, x.name, front[i], hue, each - 8);
+        said(cx, H - 21, each < 30 ? '' : x.name, front[i], hue, each - 8);
       });
     });
     onCleanup(() => { stop(); releaseCanvases(cv); });

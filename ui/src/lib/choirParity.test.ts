@@ -1,7 +1,7 @@
 // The choir's knobs and presets live in Rust (`crates/engine/src/choir/params.rs`) and in
 // `lib/choir.ts`: this reads the Rust source, so the two cannot drift apart.
 import { describe, expect, it } from 'vitest';
-import { CHOIR, CHOIR_KNOBS, CHOIR_PRESETS, choirParts, choirPlaces, choirSeat, gather, isSoloist, newSinger, partOf, placeOf, singerAt, type Part } from './choir';
+import { CHOIR, CHOIR_KNOBS, CHOIR_PRESETS, choirParts, choirPlaces, gather, isSoloist, newSinger, partOf, singerAt, type Part } from './choir';
 import source from '../../../crates/engine/src/choir/params.rs?raw';
 
 describe('Synkopa Choir settings', () => {
@@ -21,13 +21,8 @@ describe('Synkopa Choir settings', () => {
 });
 
 describe('the choir on its panel', () => {
-  it('stands sopranos left and basses right, a soloist near the middle', () => {
-    const c = { voices: 12, width: 100 };
-    expect(choirParts(0)).toEqual([0, 1, 2, 3]);
-    expect(choirSeat(c, 0, 0)).toBeLessThan(choirSeat(c, 0, 11));
-    expect(choirSeat(c, 0, 5)).toBeLessThan(choirSeat(c, 3, 5));
-    expect(Math.abs(choirSeat({ voices: 1, width: 100 }, 0, 0))).toBeLessThan(0.2);
-    expect(choirSeat({ voices: 12, width: 0 }, 0, 0)).toBeCloseTo(0);
+  it('has the parts of its section', () => {
+    expect([0, 1, 2, 4].map(choirParts)).toEqual([[0, 1, 2, 3], [0, 1], [2, 3], [1]]);
   });
   it('gives each key to the part that sings it', () => {
     expect([40, 57, 62, 72].map(k => partOf(0, k))).toEqual([3, 2, 1, 0]);
@@ -35,8 +30,8 @@ describe('the choir on its panel', () => {
     expect(partOf(5, 90)).toBe(2);
   });
   it('reads singers and gathers their mouths by loudness', () => {
-    const cast = Uint8Array.from([5 | 16, 0, 255, 0x70, 0x17, 255, 0, 0, /**/ 13, 255, 140, 0x88, 0x13, 0, 255, 255]);
-    expect(singerAt(cast, 0, newSinger())).toEqual({ part: 1, inhales: true, seat: -1, level: 1, key: 60, front: 1, open: 0, shut: 0 });
+    const cast = Uint8Array.from([5 | 16, 11, 255, 0x70, 0x17, 255, 0, 0, /**/ 13, 0, 140, 0x88, 0x13, 0, 255, 255]);
+    expect(singerAt(cast, 0, newSinger())).toEqual({ part: 1, inhales: true, i: 11, level: 1, key: 60, front: 1, open: 0, shut: 0 });
     const m = gather(cast, 2, { level: 0, front: 0, open: 0, shut: 0, inhales: false });
     expect(m).toEqual({ level: 1, front: 1, open: 0, shut: 0, inhales: true });
     expect(gather(undefined, 0, m).level).toBe(0);
@@ -55,12 +50,6 @@ describe('the stage', () => {
         for (const o of at) if (o !== q && o.row === q.row) expect(Math.abs(o.x - q.x)).toBeGreaterThan(q.size);
       }
     }
-  });
-
-  it('finds the place of a singer from where they are heard', () => {
-    const c = { voices: 12, width: 80 };
-    for (const part of [0, 1, 2, 3] as Part[]) for (let i = 0; i < 12; i++) expect(placeOf({ part, seat: choirSeat(c, part, i) }, 12, 80, 0)).toBe(i);
-    expect(placeOf({ part: 0, seat: 0 }, 12, 0, 13)).toBe(1); // too narrow to tell: their turn
   });
 
   it('tells a soloist from a quartet', () => {

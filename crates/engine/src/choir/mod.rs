@@ -452,12 +452,11 @@ impl ChoirInst {
     pub fn singers(&self, mut f: impl FnMut(bank::Seen)) {
         let byte = |x: f32| (x * 255.0).clamp(0.0, 255.0).round() as u8;
         for v in self.notes.iter().filter(|v| v.on) {
-            for s in v.who[..v.n].iter().filter(|s| s.on) {
+            for (i, s) in v.who[..v.n].iter().enumerate().filter(|(_, s)| s.on) {
                 let level = (255.0 + 20.0 * s.level.max(1e-9).log10() / 0.35).clamp(0.0, 255.0) as u8;
                 let [lo, hi] = ((s.cents() + 6900.0 + 100.0 * (self.p.direct.tune + self.bend)).clamp(0.0, 12_800.0) as u16).to_le_bytes();
                 let [front, open, shut] = s.shape().map(byte);
-                let seat = byte(0.5 + 0.5 * s.seat * self.p.width);
-                f([s.who as u8 | (s.inhales() as u8) << 4, seat, level, lo, hi, front, open, shut]);
+                f([s.who as u8 | (s.inhales() as u8) << 4, i as u8, level, lo, hi, front, open, shut]);
             }
         }
     }
