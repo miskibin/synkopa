@@ -1273,6 +1273,8 @@ pub struct NoteRt {
     pub glide: f32,
     /// The string its player chose, 1 = the highest (see [`crate::model::Note::string`]).
     pub string: Option<u8>,
+    /// What a choir pronounces on it (see [`crate::choir::words`]).
+    pub sung: Option<crate::choir::words::Sung>,
 }
 
 impl NoteRt {
@@ -1309,6 +1311,8 @@ pub struct PatRt {
     /// Insert index of the track of the first clip that plays this pattern (where auditions
     /// of track-routed channels go while no pattern loops; the loop itself skips it).
     pub home: Option<usize>,
+    /// Whether some note opens with consonants, which a choir has to be told of ahead.
+    pub sings: bool,
 }
 
 /// A sampler channel's settings, resolved for the audio thread (see `SamplerState`).
@@ -3691,6 +3695,8 @@ impl Rt {
                     }
                     if let Some(s) = self.synths.guitars.get(ch.id) {
                         s.choose(nt.string);
+                    } else if let Some(s) = self.synths.choirs.get(ch.id) {
+                        s.say(nt.sung);
                     }
                     play(
                         &mut self.voices,
@@ -3713,6 +3719,18 @@ impl Rt {
         }
         if !self.synths.guitars.is_empty() {
             foresee_pattern(&mut self.synths.guitars, tl, pat, la, span, b1, skip as usize + n, self.sr, bps);
+        }
+        if pat.sings && !self.synths.choirs.is_empty() {
+            // the consonants before a beat (this pass of the loop, or the next)
+            let ahead = f64::from(crate::choir::AHEAD * self.sr) * bps;
+            let pos = b1.rem_euclid(span);
+            for nt in pat.notes.iter().filter(|nt| nt.beat >= la && nt.beat < la + span && nt.origin >= la) {
+                let to = (nt.beat - la - pos).rem_euclid(span);
+                if to < ahead {
+                    let dest = tl.chans.get(nt.chan).map_or(0, |c| c.insert.unwrap_or(0));
+                    foretell(&mut self.synths, tl, nt, Dest::Insert(dest), 1.0, skip + n as u32 + (to / bps) as u32);
+                }
+            }
         }
         // MIDI clock in PAT mode too: the transport start (a pattern loop always begins at
         // its start), then pulses on the looped pattern phase
@@ -4133,6 +4151,9 @@ impl Rt {
                 self.schedule(b0, b1.min(le), p, seg, bps, spb);
                 if !self.synths.guitars.is_empty() {
                     self.foresee_song(b1.min(le), p + seg, le);
+                }
+                if !self.synths.choirs.is_empty() {
+                    self.foretell_song(b1.min(le), p + seg, le);
                 }
                 // MIDI clock (issue #477): the transport start once the downbeat is reached (a
                 // count-in runs first, silent to the slave), then `F8` at every 24th of a beat
@@ -4731,6 +4752,36 @@ impl Rt {
         });
     }
 
+    /// Tells the choirs the syllables of the song that begin soon after beat `b1` (`at` samples into
+    /// this block): their consonants come before the beat. `end`: where the song, or its loop, turns
+    /// back.
+    fn foretell_song(&mut self, b1: f64, at: usize, end: f64) {
+        let tl = &*self.timeline;
+        let tempo = &tl.tempo;
+        let last = (b1 + f64::from(crate::choir::AHEAD) * tempo.bpm_at(b1) / 60.0).min(end);
+        for c in tl.clips.iter().filter(|c| c.end > b1 && c.start < last) {
+            let ClipSrc::Pat(pi) = &c.src else { continue };
+            let Some(pat) = tl.pats.get(*pi).filter(|p| p.len > 0.0 && p.sings) else { continue };
+            let Some(gain) = self.graph.tracks.get(c.track).filter(|t| t.on).map(|t| t.gain) else { continue };
+            let base = c.start - c.offset;
+            let (lo, hi) = (b1.max(c.start), last.min(c.end));
+            for r in ((lo - base) / pat.len).floor() as i64..=((hi - base) / pat.len).floor() as i64 {
+                for nt in pat.notes.iter() {
+                    let nb = base + r as f64 * pat.len + nt.beat;
+                    let src = nb - (nt.beat - nt.origin);
+                    if nb >= lo && nb < hi && src >= c.start && src < c.end {
+                        let (dest, gain) = match tl.chans.get(nt.chan).and_then(|c| c.insert) {
+                            None => (Dest::Track(c.track), 1.0),
+                            Some(k) => (Dest::Insert(k), gain),
+                        };
+                        let delay = (tempo.seconds_between(b1, nb) * f64::from(self.sr)) as u32 + at as u32;
+                        foretell(&mut self.synths, tl, nt, dest, gain, delay);
+                    }
+                }
+            }
+        }
+    }
+
     fn schedule(&mut self, b0: f64, b1: f64, at: usize, n: usize, bps: f64, spb: f64) {
         let chase = std::mem::take(&mut self.chase_notes);
         // beat → frames goes through the map: with ramps the segment-start spb is only the
@@ -4887,6 +4938,8 @@ impl Rt {
                                     }
                                     if let Some(s) = self.synths.guitars.get(ch.id) {
                                         s.choose(nt.string);
+                                    } else if let Some(s) = self.synths.choirs.get(ch.id) {
+                                        s.say(nt.sung);
                                     }
                                     play(
                                         &mut self.voices,
@@ -5118,6 +5171,16 @@ fn foresee_pattern(
         }
         g.coming(&next);
     });
+}
+
+/// Tells the choir `nt` belongs to that it comes in `delay` samples, if it opens with a consonant.
+fn foretell(synths: &mut SynthBank, tl: &Timeline, nt: &NoteRt, dest: Dest, gain: f32, delay: u32) {
+    let Some(sung) = nt.sung.filter(|s| s.lead() > 0.0) else { return };
+    let plays = |c: &&ChanRt| c.on && !c.frozen && c.midi_out.is_none() && crate::chanfunc::in_range(&c.func, nt.key);
+    let Some(ch) = tl.chans.get(nt.chan).filter(plays) else { return };
+    if let Some(s) = synths.choirs.get(ch.id) {
+        s.coming(delay, nt.key, nt.vel, dest, nt.pan, gain, nt.fine, sung);
+    }
 }
 
 /// Whether `nt` will pluck a string of guitar channel `chan`.

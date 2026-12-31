@@ -10,6 +10,7 @@ export const CHOIR_KNOBS: TableKnob<ChoirParam>[] = [
   k('singer', 1, 4, 1, false, false),
   k('text', 0, 3, 0, false, false),
   k('solo', 0, 1, 0, false, false),
+  k('lyrics', 0, 1, 0, false, false),
   k('front', 0, 100, 50),
   k('open', 0, 100, 95),
   k('hum', 0, 100, 0),
@@ -53,7 +54,7 @@ export const CHOIR = knobTable('choir', CHOIR_KNOBS, CHOIR_PRESETS);
 const signed = (x: number) => (x > 0 ? '+' : '') + x;
 export function choirText(id: ChoirParam, x: number): string {
   switch (id) {
-    case 'section': case 'voices': case 'singer': case 'text': case 'solo': return String(Math.round(x));
+    case 'section': case 'voices': case 'singer': case 'text': case 'solo': case 'lyrics': return String(Math.round(x));
     case 'tune': return signed(Math.round(x)) + ' ct';
     case 'vibrato': return Math.round(x) + ' ct';
     case 'tone': return signed(Number(x.toFixed(1))) + ' dB';

@@ -1957,9 +1957,10 @@ pub struct Note {
     /// for the pattern's length.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub muted: bool,
-    /// Lyric syllable sung by this note on a Voice channel (`you`, `sun`, `br` for a breath,
-    /// `-` for a rest). Notes without one carry the previous note's vowel. Ignored by every
-    /// other channel kind.
+    /// Lyric syllable sung by this note (`you`, `sun`, `br` for a breath, `-` for a rest). Notes
+    /// without one carry the previous note's vowel. A choir channel whose `lyrics` are on
+    /// sings it as Latin (see `crate::choir::words`; a hyphen at its end joins it to the next syllable of the word), the
+    /// voice bake through its voicebank; every other channel ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lyric: Option<String>,
     /// The string this note is played on in the Score view's tablature, 1 = the highest. Set
