@@ -58,13 +58,41 @@ describe('glider', () => {
     expect(made[1].currentTime).toBe(made[0].currentTime);
   });
 
+  /** Where the newest animation puts the element, on a display where lengths end at 2^25 / `scale` px. */
+  const shown = (made: ReturnType<typeof animated>['made'], scale: number) => {
+    const { frames, opts, currentTime } = made[made.length - 1], cap = 2 ** 25 / scale;
+    const [a, b] = frames.map(f => Math.min(cap, Math.max(-cap, parseFloat(String(f.transform).slice('translateX('.length)))));
+    return a + (currentTime! / (opts.duration as number)) * (b - a);
+  };
+
+  it('is exact on scaled displays, where Chromium clamps lengths sooner (#910)', async () => {
+    const { glider, GLIDE_PX } = await load('Chrome/159.0');
+    for (const scale of [1, 1.75, 2, 3, 4]) {
+      const { el, made } = animated();
+      const move = glider(el, px, GLIDE_PX);
+      for (const x of [0, 1440, 60_000, 500_000, 8_000_000, 1440, -3000]) { move(x); expect(shown(made, scale)).toBeCloseTo(x, 2); }
+    }
+  });
+
   it('reaches the end of the longest song at the closest zoom', async () => {
     const { glider, GLIDE_PX } = await load('Chrome/159.0');
     const { el, made } = animated();
-    const [from, to] = GLIDE_PX, end = 16384 * 1024;
-    expect(Math.max(-from, to)).toBeLessThan(2 ** 25); // Chromium clamps longer lengths, and every position with them
+    const end = 16384 * 1024;
     glider(el, px, GLIDE_PX)(end);
-    expect(from + (made[0].currentTime! as number) / (made[0].opts.duration as number) * (to - from)).toBeCloseTo(end, 2);
+    expect(shown(made, 1)).toBeCloseTo(end, 2);
+  });
+
+  it('keeps one animation while a wide movement stays near, and replaces it when it leaves', async () => {
+    const { glider, GLIDE_PX, GLIDE_SPAN } = await load('Chrome/159.0');
+    const { el, made } = animated();
+    const move = glider(el, px, GLIDE_PX);
+    for (let x = 0; x <= GLIDE_SPAN / 2; x += 1024) move(x);
+    expect(made).toHaveLength(1);
+    move(GLIDE_SPAN / 2 + 1);
+    expect(made).toHaveLength(2);
+    expect(made[0].cancel).toHaveBeenCalled();
+    move(GLIDE_SPAN / 2 - 1); // back over the edge: no second replacement
+    expect(made).toHaveLength(2);
   });
 
   it('writes the style in other webviews', async () => {
