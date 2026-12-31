@@ -269,10 +269,10 @@ impl Travel {
 }
 
 /// A moving pad bridges two crowns briefly. At speed the next contact starts
-/// before the last has quite settled. On a slow slide the steps stand apart.
+/// before the last has quite settled. The frets stay audible: a smoother run sounded like rubber.
 fn stopped(place: f32, speed: f32) -> f32 {
     let base = place.floor();
-    let width = (0.048 + 0.0025 * speed).min(0.44);
+    let width = (0.048 + 0.0025 * speed).min(0.07);
     let mix = ((place - base - 0.5) / (2.0 * width) + 0.5).clamp(0.0, 1.0);
     base + ease(mix)
 }
@@ -1457,7 +1457,7 @@ impl GuitarInst {
                 0.7 + 12.0 * x.powi(3)
             } else {
                 let pressure_loss = 4.0 * x * (1.0 - x);
-                (pressure_loss * 6.0).round() * if s < 3 { 0.14 } else { 0.23 }
+                (pressure_loss * 6.0).round() * if s < 3 { 0.084 } else { 0.138 }
             };
             t.flesh = t.flesh.max(loose);
         }
@@ -1591,7 +1591,7 @@ impl GuitarInst {
             self.strings[s].run(m, &mut out, side, local, tension);
         }
         if skin > 0.0 {
-            let gain = rub_gain * if wound > 0.0 { 0.58 } else { 0.105 };
+            let gain = rub_gain * if wound > 0.0 { 0.435 } else { 0.079 };
             let mut rub = [0.0; CHUNK];
             self.rub[s].run(skin, gain, self.sr, &mut rub[..m]);
             for i in 0..m {
