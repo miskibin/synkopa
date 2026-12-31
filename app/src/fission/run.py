@@ -1,5 +1,6 @@
 """One private process per separation. Input is a WAV snapshot, never the project."""
 import os
+import platform
 import sys
 from pathlib import Path
 
@@ -106,8 +107,8 @@ def checkpoint(url, *, model_dir, **kwargs):
 
 
 def check(worker, reference):
-    """A wrong result on the GPU raises no error, so compare two seconds with the CPU first."""
-    sound = 0.1 * torch.randn(1, 2, 2 * SAMPLE_RATE, generator=torch.Generator().manual_seed(1))
+    """A wrong result on the GPU raises no error, so compare a second with the CPU first."""
+    sound = 0.1 * torch.randn(1, 2, SAMPLE_RATE, generator=torch.Generator().manual_seed(1))
     results = []
     with torch.inference_mode():
         for w in (reference, worker):
@@ -136,8 +137,11 @@ def separate(device, model, names, audio, rate):
     if device != "cuda":
         for network in worker.separators.values():
             limit_memory(network)
-    if device == "mps":
+    # once for these networks on this system
+    checked = root / "-".join(["gpu-checked", model, *sorted(names), platform.mac_ver()[0], torch.__version__])
+    if device == "mps" and not checked.exists():
         check(worker, Worker.from_pretrained(model, stems=names, weights_dir=root, device="cpu", quality="medium"))
+        checked.touch()
     print(0, flush=True)
     outputs = worker.separate(audio, rate)
     for name in names:

@@ -4,6 +4,7 @@ import type { Channel, Id, Insert, Op, Track } from '../api/types';
 import { VOL_UNITY } from '../api/types';
 import { planGroupTracks, unusedChannels, unusedInserts, unusedTracks } from '../lib/bulk';
 import { t } from '../lib/i18n';
+import { linkedNames, type Named } from '../lib/linkedNames';
 import { rangeSelect, routeNewChannels, toggleSelect, trackInsertsOf } from '../lib/mixer';
 import { canSend, sendsOf, toMaster } from '../lib/routing';
 import { closePlug, insertOp, reorderTracks, selectedInserts, trackOp } from './actions';
@@ -19,8 +20,6 @@ const routedTo = (n: number, id: Id) => {
 };
 
 // ---------- Playlist tracks ----------
-/** Where a Shift+click range starts: the header clicked last. */
-let anchor: Id | null = null;
 /** The selected tracks, as lane indices from the top. */
 export function selectedTracks(): number[] {
   const sel = new Set(U.trackSel);
@@ -29,9 +28,12 @@ export function selectedTracks(): number[] {
 /** A press on a track header: plain clears the selection, Shift takes the range, Ctrl adds or removes. True when it selected. */
 export function pressTrack(id: Id, e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean {
   const ids = S.project.tracks.map(x => x.id);
-  if (e.shiftKey) setU('trackSel', rangeSelect(ids, anchor != null && ids.includes(anchor) ? anchor : id, id));
-  else if (e.ctrlKey || e.metaKey) { setU('trackSel', toggleSelect(U.trackSel.filter(x => ids.includes(x)), null, id)); anchor = id; }
-  else { anchor = id; if (U.trackSel.length) setU('trackSel', []); return false; }
+  const cur = U.trackSel.filter(x => ids.includes(x));
+  if (e.shiftKey) {
+    const from = [U.trackAnchor, cur[0]].find(x => x != null && ids.includes(x)) ?? id;
+    setU({ trackSel: rangeSelect(ids, from, id), trackAnchor: from });
+  } else if (e.ctrlKey || e.metaKey) setU({ trackSel: toggleSelect(cur, null, id), trackAnchor: id });
+  else { setU('trackAnchor', id); if (U.trackSel.length) setU('trackSel', []); return false; }
   say(t('a.bk.sel', { n: U.trackSel.length }));
   return true;
 }
@@ -41,18 +43,27 @@ export const colorTracks = (lanes: readonly number[], colors: readonly string[])
   putTracks(lanes, (_, k) => ({ color: colors[k % colors.length] }), t('a.pl.trackColor'));
 export const muteTracks = (lanes: readonly number[], muted: boolean) =>
   putTracks(lanes, () => (muted ? { muted, solo: false } : { muted }), 'Mute');
+/** An Instrument track and its channel share one insert: they are routed together (engine `sync_instrument_tracks`). */
+const linkedChannels = (lanes: readonly number[]) => lanes.flatMap(i => { const c = chanById(S.project.tracks[i].instrumentChannel ?? -1); return c ? [c] : []; });
+const linkedLanes = (cs: readonly Channel[]) => S.project.tracks.flatMap((x, i) => (cs.some(c => c.id === x.instrumentChannel) ? [i] : []));
+/** Whether a track or channel already has an insert that carries nothing else. */
+const ownsInsert = (what: Named) => !!linkedNames(rawOf(S.project), what).insert?.id;
+/** What *Each to its own insert* did, and how many it left as they were. */
+const sayOwn = (n: number, left: number) => say([n ? t('a.bk.ownDone', { n }) : '', left ? t('a.bk.ownLeft', { n: left }) : ''].filter(Boolean).join(' · '));
 export function routeTracks(lanes: readonly number[], insert: Id) {
-  putTracks(lanes, () => ({ insert }), 'Routing');
+  commit(real([...lanes.map(i => trackOp(i, { insert })), ...linkedChannels(lanes).map(c => chanOp(c, { insert }))]), 'Routing');
   routedTo(lanes.length, insert);
 }
-/** Every selected track into a mixer insert of its own (free ones first), playing on into what it played into before. */
-export function routeTracksOwn(lanes: readonly number[]) {
+/** Every selected track into a mixer insert of its own (free ones first), playing on into what it played
+ *  into before. One that already has an insert to itself (an Instrument track always does) keeps it. */
+export function routeTracksOwn(all: readonly number[]) {
+  const lanes = all.filter(i => S.project.tracks[i].instrumentChannel == null && !ownsInsert({ kind: 'track', id: S.project.tracks[i].id }));
   const ts = lanes.map(i => S.project.tracks[i]), plan = routeNewChannels(rawOf(S.project), ts, allocId);
   commit(real([
     ...plan.inserts.map((insert, k): Op => ({ op: 'putInsert', insert: { ...insert, ...onward(ts[k].insert) } })),
     ...lanes.map((i, k) => trackOp(i, { insert: plan.ids[k] })),
   ]), 'Routing');
-  say(t('a.bk.ownDone', { n: lanes.length }));
+  sayOwn(lanes.length, all.length - lanes.length);
 }
 export function groupTracks(lanes: readonly number[]) {
   const ts = rawOf(S.project).tracks, plan = planGroupTracks(ts, lanes);
@@ -124,14 +135,20 @@ export function groupChannels(cs: readonly Channel[], group: string | undefined)
 }
 /** A Patcher's inner instruments play into its bus: their routing is the Patcher's. */
 export const routable = (cs: readonly Channel[]) => cs.every(c => patchBus(c) == null);
-export function routeChannels(cs: readonly Channel[], insert: Id) { putChans(cs, () => ({ insert }), t('c.mv.undoRoute')); routedTo(cs.length, insert); }
-/** Every channel into a mixer insert of its own (free ones first), playing on into what it played into before. */
-export function routeChannelsOwn(cs: readonly Channel[]) {
-  const p = rawOf(S.project), plan = routeNewChannels(p, cs, allocId);
-  const before = (c: Channel) => { const on = c.insert != null ? [c.insert] : trackInsertsOf(p, c.id); return on.length === 1 ? on[0] : 0; };
+export function routeChannels(cs: readonly Channel[], insert: Id) {
+  commit(real([...linkedLanes(cs).map(i => trackOp(i, { insert })), ...cs.map(c => chanOp(c, { insert }))]), t('c.mv.undoRoute'));
+  routedTo(cs.length, insert);
+}
+/** Every channel into a mixer insert of its own (free ones first), playing on into what it played into before.
+ *  One that already has an insert to itself keeps it; so does one heard through several tracks' inserts, which no single insert can stand for. */
+export function routeChannelsOwn(all: readonly Channel[]) {
+  const p = rawOf(S.project);
+  const cs = all.filter(c => !linkedLanes([c]).length && !(c.insert != null && ownsInsert({ kind: 'channel', id: c.id }))
+    && (c.insert != null || trackInsertsOf(p, c.id).length <= 1));
+  const plan = routeNewChannels(p, cs, allocId), before = (c: Channel) => c.insert ?? trackInsertsOf(p, c.id)[0] ?? 0;
   commit([...plan.inserts.map((insert, k): Op => ({ op: 'putInsert', insert: { ...insert, ...onward(before(cs[k])) } })),
     ...cs.map((c, k) => chanOp(c, { insert: plan.ids[k] }))], t('c.mv.undoRoute'));
-  say(t('a.bk.ownDone', { n: cs.length }));
+  sayOwn(cs.length, all.length - cs.length);
 }
 export function deleteChannels(cs: readonly Channel[]) {
   const n = cs.length;

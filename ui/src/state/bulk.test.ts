@@ -77,11 +77,15 @@ describe('bulk edits', () => {
     expect(store.S.project.tracks).toHaveLength(n);
   });
   it('gives each track an insert of its own that plays on into the old one', async () => {
-    const old = [0, 1].map(i => store.S.project.tracks[i].insert);
+    // on an insert of their own already: nothing to do
+    const own = [0, 1].map(i => store.S.project.tracks[i].insert);
+    B.routeTracksOwn([0, 1]); await sync();
+    expect([0, 1].map(i => store.S.project.tracks[i].insert)).toEqual(own);
+    B.routeTracks([0, 1], 1); await sync();
     await oneStep(() => B.routeTracksOwn([0, 1]), () => {
       const now = [0, 1].map(i => store.S.project.inserts.find(m => m.id === store.S.project.tracks[i].insert)!);
       expect(now[0].id).not.toBe(now[1].id);
-      now.forEach((m, i) => { expect(m.name).toBe(store.S.project.tracks[i].name); if (old[i]) expect(m.sends).toEqual([{ to: old[i], gain: 1 }]); });
+      now.forEach((m, i) => { expect(m.name).toBe(store.S.project.tracks[i].name); expect(m.sends).toEqual([{ to: 1, gain: 1 }]); });
     });
   });
   it('groups, colours and mutes tracks', async () => {
@@ -114,6 +118,33 @@ describe('bulk edits', () => {
     });
     await oneStep(() => B.groupChannels(cs, 'Drums'), () => expect(P.channels().filter(c => c.group === 'Drums')).toHaveLength(2));
     await oneStep(() => B.deleteChannels(cs), () => expect(P.channels().some(c => ids.includes(c.id))).toBe(false));
+  });
+  it('keeps an Instrument track linked: routed with its channel, and left on its own insert', async () => {
+    B.routeTracks([0, 1], 1); await sync(); // a shared insert, so there is something to split
+    P.linkInstrument({ kind: 'musicbox' }, 7); await sync();
+    const at = store.S.project.tracks.findIndex(t => t.instrumentChannel != null), lane = () => store.S.project.tracks[at];
+    const c = () => P.chanById(lane().instrumentChannel!)!;
+    expect(at).toBeGreaterThanOrEqual(0);
+    const own = lane().insert, other = P.channels().find(x => x.id !== c().id)!;
+    await oneStep(() => B.routeTracksOwn([0, at]), () => { expect(lane()).toMatchObject({ insert: own }); expect(c().insert).toBe(own); });
+    await oneStep(() => B.routeChannelsOwn([other, c()]), () => { expect(lane()).toMatchObject({ insert: own }); expect(c().insert).toBe(own); });
+    await oneStep(() => B.routeTracks([0, at], 3), () => { expect(lane().insert).toBe(3); expect(c().insert).toBe(3); });
+  });
+  it('leaves a channel heard through two different inserts as it is', async () => {
+    const p = store.S.project, pat = p.patterns.find(x => x.notes.some(n => P.chanById(n.ch)?.insert == null))!;
+    const c = P.chanById(pat.notes.find(n => P.chanById(n.ch)?.insert == null)!.ch)!;
+    const src = store.plain(p.clips.find(x => x.kind === 'pat' && x.ref === pat.id)!), lane = p.tracks.findIndex(x => x.insert !== p.tracks[src.track].insert);
+    edit.commit([{ op: 'putClips', clips: [{ ...src, id: 99001, track: lane, start: 200 }] }], 'test'); await sync();
+    B.routeChannelsOwn([c]); await sync();
+    expect(P.chanById(c.id)!.insert ?? null).toBeNull();
+  });
+  it('forgets the selected tracks on undo: the lanes move back, the slots do not', async () => {
+    const ids = store.S.project.tracks.map(t => t.id);
+    press(ids[1], { ctrlKey: true }); press(ids[3], { ctrlKey: true });
+    B.groupTracks(B.selectedTracks()); await sync();
+    expect(B.selectedTracks()).toEqual([1, 2]);
+    await A.undo(); await sync();
+    expect(B.selectedTracks()).toEqual([]);
   });
   it('selects a range of strips from the current one', () => {
     const ids = store.mixerInserts().map(m => m.id);

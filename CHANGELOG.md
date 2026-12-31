@@ -10,7 +10,7 @@ shown in the app after an update and is published as the release notes (see
 
 - **Work on many tracks, mixer inserts or channels at once.** Shift+click takes a range and Ctrl+click single Playlist tracks (in the mixer, Shift+click and Ctrl+Shift+click). Right-click the selection to delete, colour, mute, route or group all of them in one undo step. **Select unused** finds the ones nothing uses, so an old project is tidy in a few clicks.
 - **Audio straight to the Playlist.** **File → Import → Audio to the Playlist…** puts the files you pick at the song position, one free track each.
-- **Stem Fission on Apple silicon uses the Mac's GPU.** If the GPU runs out of memory, the separation starts again on the processor.
+- **Stem Fission on Apple silicon uses the Mac's GPU.** The first separation checks the GPU against the processor; if the GPU fails or gets it wrong, the processor does the work.
 
 ### Changed
 

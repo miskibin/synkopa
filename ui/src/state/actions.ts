@@ -351,6 +351,8 @@ export const historyMoving = () => travelling;
 const travelled = (dto: Parameters<typeof acceptReply>[0]) => {
   travelling = true;
   try { acceptReply(dto); } finally { travelling = false; }
+  // lanes may have moved between the slots the selection names: better none than the wrong tracks
+  if (U.trackSel.length || U.trackAnchor != null) setU({ trackSel: [], trackAnchor: null });
 };
 export async function undo() {
   // an edit made a moment ago can be undone before the engine has said so
@@ -706,7 +708,7 @@ export function afterProjectLoad() {
   batch(() => {
     // back where this project was last saved (FL): its pattern, channel and start marker; else the first ones
     const v = viewFor(loadProjViews(), S.path, S.project, TOTAL);
-    setU({ sel: [], chSel: [], srcSel: [], plugs: [], editor: null, start: v.start, paused: null, menu: null, mixMulti: [], trackSel: [] });
+    setU({ sel: [], chSel: [], srcSel: [], plugs: [], editor: null, start: v.start, paused: null, menu: null, mixMulti: [], trackSel: [], trackAnchor: null });
     const m = S.project.inserts[1] ?? S.project.inserts[0];
     if (m) setU({ mixSel: m.id, fxSel: m.fx[0]?.id ?? null });
     setU({ cur: v.pat != null ? { kind: 'pat', ref: v.pat, clipId: null } : null, pat: v.pat, selCh: v.selCh });
@@ -1196,6 +1198,7 @@ export function reorderTracks(plan: { order: number[]; grouped: boolean[] }, say
   const open = Object.fromEntries(plan.order.map((old, k) => [ids[k], U.takesOpen[ids[old]]]));
   commit(ops, label);
   const sel = new Set(U.trackSel);
+  setU('trackAnchor', null);
   if (sel.size) setU('trackSel', plan.order.flatMap((old, k) => (sel.has(ids[old]) ? [ids[k]] : [])));
   setU('takesOpen', { ...U.takesOpen, ...open });
   say(say_);

@@ -113,6 +113,8 @@ export async function importToPlaylist() {
     const r = await loadSources(paths.map(path => ({ path })));
     const failed = () => say(t('d.br.partial', { names: r.errors.map(e => baseName(e.path)).join(', ') }));
     if (!r.sourceIds.length) return failed();
+    // without their lengths the clips would be cut short: nothing is placed (the files are in the project)
+    if (!r.sourceIds.every(id => S.project.sources.some(s => s.id === id))) return say(t('d.br.notplaced'));
     openPlaylist();
     const lens = r.sourceIds.map(id => srcLenBeats('audio', id)), longest = Math.max(...lens);
     const start = clamp(U.start, 0, TOTAL_BEATS - Math.min(longest, TOTAL_BEATS)), p = rawOf(S.project), n = p.tracks.length;

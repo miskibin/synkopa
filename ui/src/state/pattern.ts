@@ -802,7 +802,7 @@ async function importSources(files: SampleFile[]): Promise<Id[]> { return (await
 export async function loadSources(files: SampleFile[]) {
   stopPreviewSound(); // it was heard to be picked: now it is in the song
   const r = await journal.track('Import audio', () => be().importAudio({ paths: files.map(f => f.path), step: false })); // the channel made from them is the undo step
-  for (let k = 0; k < 50 && !r.sourceIds.every(id => S.project.sources.some(s => s.id === id)); k++) await new Promise(res => setTimeout(res, 20));
+  for (let k = 0; k < 1500 && !r.sourceIds.every(id => S.project.sources.some(s => s.id === id)); k++) await new Promise(res => setTimeout(res, 20));
   if (r.sourceIds.length) for (const f of files) if (!r.errors.some(e => e.path === f.path)) rememberSample(f);
   return r;
 }
