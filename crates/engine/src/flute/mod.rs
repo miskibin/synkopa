@@ -256,18 +256,19 @@ impl FluteInst {
     }
 
     fn begin(&mut self, e: Event) {
-        let body = params::Body::from_index(self.knobs[12]);
-        let key = body.key(e.key as i32);
         if e.slide {
+            // a held note stays on its own body, whichever is chosen for the next one
             if let Some(top) = self.players.iter().filter(|p| p.voice.held).map(|p| p.voice.key).max() {
                 for v in self.players.iter_mut().map(|p| &mut p.voice).filter(|v| v.held) {
-                    v.key = v.body.key(v.key as i32 + key as i32 - top as i32);
+                    v.key = v.body.key(v.key as i32 + e.key as i32 - top as i32);
                     v.slide = (v.key as f32 - v.pitch) / e.len as f32;
                     v.remaining = e.len;
                 }
             }
             return;
         }
+        let body = params::Body::from_index(self.knobs[12]);
+        let key = body.key(e.key as i32);
         let live = e.len == 0;
         let now = self.now;
         let legato = self.knobs[6];

@@ -404,6 +404,18 @@ fn a_full_queue_cannot_lose_note_offs() {
 }
 
 #[test]
+fn a_slide_stays_on_the_body_the_note_began_on() {
+    let mut c = dry(|_| {});
+    c.key_down(69, 0.8, DEST);
+    run(&mut c, 0.3);
+    // the piccolo starts at 74, above the slide's target
+    c.set_knob(12, 3.0);
+    c.slide(0, 71, 2400);
+    run(&mut c, 0.3);
+    assert_eq!(c.motion()[0], 71);
+}
+
+#[test]
 fn a_live_edit_and_a_slide_do_not_restart_the_jet() {
     let mut c = dry(|_| {});
     c.key_down(64, 0.8, DEST);
