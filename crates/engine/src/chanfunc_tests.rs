@@ -29,6 +29,7 @@ fn n(chan: usize, beat: f64, key: u8, len: f64) -> NoteRt {
         origin: -1.0,
         glide: 0.0,
         string: None,
+        sung: None,
     }
 }
 

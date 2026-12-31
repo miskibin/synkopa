@@ -18,6 +18,8 @@ knobs! {
     text: 0.0, 3.0, 0.0, false, false;
     /// 1: one line, as one person sings.
     solo: 0.0, 1.0, 0.0, false, false;
+    /// 1: sing the lyrics of the notes, as Latin (beta).
+    lyrics: 0.0, 1.0, 0.0, false, false;
     /// The vowel: tongue back .. front.
     front: 0.0, 100.0, 50.0, false, true;
     /// The vowel: mouth closed .. open.
@@ -59,7 +61,7 @@ pub fn index_of(id: &str) -> Option<usize> {
 
 /// What the knobs mean to the instrument.
 pub fn resolve(v: &[f32; N]) -> Params {
-    let [section, voices, singer, text, solo, front, open, hum, strength, vibrato, human, life, breath, tone, attack, release, glide, inhale, width, space, room, tune] =
+    let [section, voices, singer, text, solo, _lyrics, front, open, hum, strength, vibrato, human, life, breath, tone, attack, release, glide, inhale, width, space, room, tune] =
         *v;
     let pick = |x: f32| x.max(0.0).round() as usize;
     Params {

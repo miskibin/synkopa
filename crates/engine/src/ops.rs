@@ -950,7 +950,8 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         // a Resonator's knobs ride the fast path (Cmd::ResParams), so held notes follow
                         (ChannelSrc::Resonator { .. }, ChannelSrc::Resonator { .. }) => true,
                         (ChannelSrc::Piano { .. }, ChannelSrc::Piano { .. }) => true,
-                        (ChannelSrc::Choir { .. }, ChannelSrc::Choir { .. }) => true,
+                        // whether a choir sings the notes' words is in the notes the timeline carries
+                        (ChannelSrc::Choir { choir: a }, ChannelSrc::Choir { choir: b }) => a.lyrics == b.lyrics,
                         (ChannelSrc::Guitar { .. }, ChannelSrc::Guitar { .. }) => true,
                         // a Hybrid's recordings are in the channel table, which the timeline carries
                         (ChannelSrc::Hybrid { hybrid: a }, ChannelSrc::Hybrid { hybrid: b }) => a.layer_source() == b.layer_source(),

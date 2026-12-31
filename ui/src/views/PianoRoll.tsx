@@ -31,6 +31,7 @@ import { noteName } from '../lib/pitch';
 import { HarmonizeDialog, type HarmonizeRequest } from './HarmonizeDialog';
 
 /** The project key/scale as a setKey op (the roll header's key selectors commit it). */
+import { layLyrics, syllablesOf } from '../lib/lyrics';
 import {
   applyProps, fineLine, fineOf, fineText, fitRange, fmtLen, fmtStart, followPage, invertSelection, laneStemAt, legato, MAX_STEP, notesSpan, nudgeNotes, nudgeVelocity, panLine, pasteStart, stretchNotes, velocityLine,
   parseKey, parseLen, parseStart, quantizeStarts, readProps, wheelNotches,
@@ -1256,6 +1257,7 @@ function Roll(props: { z: number; docked?: boolean }) {
       const bad = (msg: string, name: string) => { setErr(msg); say(msg); (box.querySelector(`[name=${name}]`) as HTMLInputElement).select(); };
       // a field left as shown (or empty when the notes differ) changes nothing
       const s = val('start'), l = val('len'), k = val('key'), lyr = val('lyric');
+      let syllables: string[] = [], left = 0;
       if (s && s !== shown.start) { const x = parseStart(s); if (x == null) return bad(t('b.pr.pBadStart'), 'start'); ch0.start = x; }
       if (l && l !== shown.len) { const x = parseLen(l); if (x == null) return bad(t('b.pr.pBadLen'), 'len'); ch0.len = x; }
       if (k && k !== shown.key) { const x = parseKey(k); if (x == null) return bad(t('b.pr.pBadKey'), 'key'); ch0.key = x; }
@@ -1263,17 +1265,21 @@ function Roll(props: { z: number; docked?: boolean }) {
         // the engine refuses a lyric over 64 UTF-8 bytes or with control
         // characters — the whole PutPattern would bounce and take the other
         // property edits with it, so validate here where it can be corrected
-        if (new TextEncoder().encode(lyr).length > 64) return bad(t('b.pr.pLyricLong'), 'lyric');
+        syllables = syllablesOf(lyr, rawOf(ch())?.kind === 'choir');
+        const longest = syllables.length ? syllables : [lyr];
+        if (longest.some(s => new TextEncoder().encode(s).length > 64)) return bad(t('b.pr.pLyricLong'), 'lyric');
         if (/[\u0000-\u001f\u007f-\u009f]/u.test(lyr)) return bad(t('b.pr.pLyricChars'), 'lyric');
-        ch0.lyric = lyr;
+        ch0.lyric = syllables.length === 1 ? syllables[0] : '';
       }
       if (Object.keys(ch0).length) {
-        const notes = applyProps(notesRaw(), pp.idx, rawOf(ch()), ch0);
+        let notes = applyProps(notesRaw(), pp.idx, rawOf(ch()), ch0);
         if (!notes) { setErr(t('b.pr.pRange')); say(t('b.pr.pRange')); return; }
+        // a whole line goes on from note to note
+        if (ch0.lyric != null && (syllables.length > 1 || pp.idx.length > 1)) ({ notes, left } = layLyrics(notes, pp.idx, rawOf(ch()), syllables));
         commitNotes(notes, t('b.pr.props'));
         if (ch0.len != null) setLastLen(ch0.len);
       }
-      if (Object.keys(ch0).length || changed()) say(t('b.pr.pDone', { x: notesText(pp.idx.length) }));
+      if (Object.keys(ch0).length || changed()) say(left ? t('b.pr.pLyricLeft', { n: left }) : t('b.pr.pDone', { x: notesText(pp.idx.length) }));
       close();
     };
     onMount(() => setTimeout(() => { first.focus(); first.select(); }, 0));

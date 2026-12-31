@@ -412,3 +412,139 @@ fn telemetry_shows_every_singer() {
     }
     assert!(cast[0][1] < cast[1][1] && cast[1][1] < cast[2][1], "seats run from left to right");
 }
+
+/// One soloist who sings `notes` = (step, length, key, syllable), in a dry room.
+fn words(notes: &[(f32, f32, u8, Option<&str>)]) -> Project {
+    let mut s = ChoirState { space: 0.0, lyrics: 1.0, ..Default::default() };
+    plain(&mut s);
+    let mut p = project(s);
+    p.patterns[0].notes = notes
+        .iter()
+        .map(|(step, len, key, lyric)| Note { v: 0.8, lyric: lyric.map(str::to_string), ..Note::new(CH, *step, *len, Some(*key)) })
+        .collect();
+    p
+}
+
+/// Level between seconds `a` and `b` of an interleaved render: all of it, and what lies high, dB.
+fn heard(x: &[f32], a: f64, b: f64) -> [f64; 2] {
+    let at = |t: f64| (t * SR as f64) as usize;
+    let y: Vec<f32> = x.iter().step_by(2).copied().collect();
+    let high: Vec<f32> = y.windows(5).map(|w| (w[0] - 4.0 * w[1] + 6.0 * w[2] - 4.0 * w[3] + w[4]) / 16.0).collect();
+    [rms(&y[at(a)..at(b)]), rms(&high[at(a)..at(b)])].map(|v| 20.0 * v.max(1e-9).log10())
+}
+
+/// At 120 beats a minute a step lasts 0.125 s: step 8 is one second in.
+#[test]
+fn consonants_come_before_the_beat_and_the_vowel_on_it() {
+    // after a rest, and inside a phrase
+    for lead in [&[][..], &[(0.0, 8.0, 57, Some("a-"))]] {
+        let with = |s: &'static str| render(words(&[lead, &[(8.0, 6.0, 57, Some(s))]].concat()));
+        let (sa, a) = (with("sa"), with("a"));
+        assert!(heard(&sa, 0.90, 0.98)[1] > heard(&a, 0.90, 0.98)[1] + 15.0, "the s hisses before the beat");
+        let (x, y) = (heard(&sa, 1.08, 1.5)[0], heard(&a, 1.08, 1.5)[0]);
+        assert!((x - y).abs() < 3.0, "the vowel sounds from the beat on: {x:.1} against {y:.1} dB");
+        assert!(heard(&sa, 1.08, 1.5)[1] < heard(&sa, 0.90, 0.98)[1] - 6.0, "the hiss is over");
+    }
+}
+
+#[test]
+fn a_syllable_ends_with_its_note_and_holds_through_a_melisma() {
+    let x = render(words(&[(0.0, 4.0, 57, Some("pas")), (4.0, 4.0, 59, None)]));
+    let hiss = |a: f64, b: f64| heard(&x, a, b)[1];
+    assert!(hiss(0.90, 0.97) > hiss(0.42, 0.49) + 12.0, "the s waits for the last note of its syllable");
+    assert!(heard(&x, 1.15, 1.3)[0] < heard(&x, 0.6, 0.8)[0] - 30.0, "and nothing sounds after it");
+}
+
+#[test]
+fn a_rest_in_the_lyrics_is_silent_and_other_channels_do_not_read_them() {
+    assert!(peak(&render(words(&[(0.0, 8.0, 57, Some("-"))]))) < 1e-6);
+    let mut p = words(&[(0.0, 8.0, 57, Some("-"))]);
+    p.channels[0].src = ChannelSrc::Piano { piano: PianoState::default() };
+    assert!(peak(&render(p)) > 0.001);
+}
+
+/// A note begun early for its consonant is the same note when its beat comes, in the song and in
+/// every pass of a loop, and one whose beat never comes falls silent.
+#[test]
+fn a_note_begun_early_sounds_once() {
+    let mut c = dry(plain);
+    let sung = choir::words::read(&words(&[(0.0, 8.0, 57, Some("sa"))]).patterns[0].notes, |_| true)[0].unwrap();
+    let block = SR / 100;
+    for k in (1..=30).rev() {
+        c.coming(k * block, 57, 0.8, DEST, 0.0, 1.0, 0.0, sung);
+        run(&mut c, 0.01);
+    }
+    assert_eq!(c.sounding(), 1);
+    c.say(Some(sung));
+    c.note(0, SR / 2, 57, 0.8, DEST, 0.0, 1.0, 0.0);
+    run(&mut c, 0.3);
+    assert_eq!(c.sounding(), 1, "not a second singer");
+    run(&mut c, 0.9);
+    assert_eq!(c.sounding(), 0, "it ends where the note does");
+
+    c.coming(block, 57, 0.8, DEST, 0.0, 1.0, 0.0, sung);
+    run(&mut c, 1.0);
+    assert_eq!(c.sounding(), 0, "the note was taken back");
+}
+
+#[test]
+fn every_lyric_a_note_can_carry_is_sung_without_harm() {
+    for text in ["", "_", "br", "xxxxxxxxxxxxxxxxxxxxxxxx", "strengst", "aeiouaeiouaeiou", "\u{1F3B5}", "ccccch", "Ā-", "qu", "ti-"] {
+        let x = render(words(&[(0.0, 1.0, 57, Some(text)), (1.0, 0.1, 81, Some(text)), (1.1, 4.0, 36, Some(text))]));
+        assert!(x.iter().all(|v| v.is_finite()) && peak(&x) < 1.0, "{text:?}: peak {}", peak(&x));
+    }
+}
+
+/// The same in a pattern that loops by itself: in its first pass and across the turn.
+#[test]
+fn a_looping_pattern_sings_its_consonants_ahead_too() {
+    let play = |s: &str| {
+        let p = words(&[(0.0, 4.0, 57, Some(s))]);
+        render(p.clone()); // the choir's numbers are worked out: the engine need not wait for them
+        let e = Engine::new(p, Arc::new(NoPlugins));
+        let mut rt = e.create_rt(SR as f32, 256);
+        e.pattern_play(Some(1), 0.5, None).unwrap();
+        let mut out = Vec::new();
+        while out.len() < SR as usize * 2 * 4 {
+            let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
+            rt.process(&mut l, &mut r, None);
+            out.extend(l.iter().zip(&r).flat_map(|(l, r)| [*l, *r]));
+        }
+        out
+    };
+    // beat 0.5 of 4 at 120 a minute: the loop turns 1.75 s in
+    let (sa, a) = (play("sa"), play("a"));
+    assert!(heard(&sa, 1.65, 1.73)[1] > heard(&a, 1.65, 1.73)[1] + 15.0, "the s hisses before the turn");
+    assert!((heard(&sa, 1.85, 2.1)[0] - heard(&a, 1.85, 2.1)[0]).abs() < 3.0, "the vowel sounds from it on");
+}
+
+/// Lyrics are off until they are turned on, also while a pattern plays.
+#[test]
+fn lyrics_are_sung_only_when_turned_on() {
+    let song = |on: f32, text: Option<&str>| {
+        let mut p = words(&[(0.0, 4.0, 57, text), (4.0, 4.0, 59, text.map(|_| "-"))]);
+        let ChannelSrc::Choir { choir } = &mut p.channels[0].src else { panic!("expected a choir") };
+        choir.lyrics = on;
+        p
+    };
+    assert_eq!(ChoirState::default().lyrics, 0.0);
+    assert_eq!(render(song(0.0, Some("sa"))), render(song(0.0, None)), "text without the switch changes nothing");
+
+    let e = Engine::new(song(0.0, Some("a")), Arc::new(NoPlugins));
+    let mut rt = e.create_rt(SR as f32, 256);
+    e.pattern_play(Some(1), 0.0, None).unwrap();
+    let mut out = Vec::new();
+    for on in [false, true] {
+        if on {
+            e.apply(&[Op::PutChannel { channel: song(1.0, Some("a")).channels[0].clone(), index: None }], false, None).unwrap();
+        }
+        // one pass of four beats
+        for _ in 0..SR as usize * 2 / 256 {
+            let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
+            rt.process(&mut l, &mut r, None);
+            out.extend(l.iter().zip(&r).flat_map(|(l, r)| [*l, *r]));
+        }
+    }
+    let (off, on) = (heard(&out, 0.75, 0.95)[0], heard(&out, 2.8, 2.95)[0]);
+    assert!(off > on + 20.0, "the rest is sung at {off:.0} dB without lyrics, {on:.0} dB with them");
+}
