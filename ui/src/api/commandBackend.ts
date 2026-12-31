@@ -166,7 +166,7 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     previewSynthPreset: (ch, name) => invoke('preview_synth_preset', { ch, name }),
     previewStop: token => invoke('preview_stop', { token }),
     previewSource: (id, span) => invoke('preview_source', { id, from: span?.[0] ?? null, to: span?.[1] ?? null }),
-    typingNote: a => invoke('typing_note', { ch: a.ch, key: a.key, vel: a.vel ?? null, on: a.on }),
+    typingNote: a => invoke('typing_note', { ch: a.ch, key: a.key, vel: a.vel ?? null, on: a.on, string: a.string ?? null }),
     noteAudition: a => invoke('note_audition', { ch: a.ch, key: a.key ?? null, vel: a.vel ?? null, pattern: a.pattern ?? null }),
     patternPlay: (pattern, o) => invoke('pattern_play', { pattern, from: o?.from ?? null, range: o?.range ? [o.range.a, o.range.b] : null }),
     patternLoop: range => invoke('pattern_loop', { range: range ? [range.a, range.b] : null }),

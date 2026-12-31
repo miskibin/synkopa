@@ -109,6 +109,10 @@ impl<T: Inst> InstBank<T> {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.insts.is_empty()
+    }
+
     pub fn each(&mut self, f: impl FnMut(&mut Box<T>)) {
         self.insts.iter_mut().for_each(f);
     }

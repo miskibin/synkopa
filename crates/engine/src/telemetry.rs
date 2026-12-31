@@ -173,5 +173,12 @@ pub fn frame(
         w.u32(cast.len() as u32);
         w.0.extend(cast.iter().flatten());
     }
+    // trailing: the sounding guitars: channel, then 4 bytes a string (`guitar::bank::Seen`)
+    let guitars = shared.guitars.read();
+    w.u32(guitars.len() as u32);
+    for (chan, strings) in &guitars {
+        w.u32(*chan as u32);
+        w.0.extend(strings.iter().flatten());
+    }
     w.0
 }

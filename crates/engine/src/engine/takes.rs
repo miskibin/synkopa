@@ -314,6 +314,11 @@ impl Engine {
         midi_channel(&self.core.lock())
     }
 
+    /// The string (1 = the highest) guitar channel `chan` plays the next key on, as pointed at on its fretboard.
+    pub fn point_at_string(&self, chan: Id, string: u8) {
+        self.midi_fast.send(Cmd::GuitarString { chan, string });
+    }
+
     /// A note from the computer keyboard used as a piano (FL "typing keyboard"): plays `chan`
     /// like a MIDI key, through the same lock-free ring, whether or not a MIDI device is connected.
     pub fn typing_note(&self, chan: Id, key: u8, vel: f32, on: bool) {

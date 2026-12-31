@@ -27,14 +27,15 @@ fn a_callback_that_fits_its_period_is_not_an_underrun() {
 
 #[test]
 fn an_empty_frame_has_the_layout_the_ui_decodes() {
-    // ui/src/api/telemetry.ts reads the same 88 bytes (logic.test.ts checks its side):
+    // ui/src/api/telemetry.ts reads the same 92 bytes (logic.test.ts checks its side):
     // 32 header · u32 nIns · u32 nFx · u32 rec · f64 patBeat · u32 underruns · u32 nCol ·
-    // f64 patCountIn · u32 patRec · u32 chordAuditionId · f32 chordAuditionPos · u32 nPianos · u32 nChoirs
+    // f64 patCountIn · u32 patRec · u32 chordAuditionId · f32 chordAuditionPos · u32 nPianos · u32 nChoirs ·
+    // u32 nGuitars
     let s = rt::Shared::new();
     s.add_underrun();
     s.add_underrun();
     let f = telemetry::frame(7, &s, &[], None, None, &[], None);
-    assert_eq!(f.len(), 88);
+    assert_eq!(f.len(), 92);
     assert_eq!(f64::from_le_bytes(f[44..52].try_into().unwrap()), -1.0);
     assert_eq!(u32::from_le_bytes(f[52..56].try_into().unwrap()), 2);
     assert_eq!(u32::from_le_bytes(f[56..60].try_into().unwrap()), 0);
@@ -53,7 +54,7 @@ fn a_pattern_recordings_notes_follow_the_count_in() {
     let f = telemetry::frame(1, &s, &[], None, None, &[], Some(&r));
     let u = |o: usize| u32::from_le_bytes(f[o..o + 4].try_into().unwrap());
     let x = |o: usize| f32::from_le_bytes(f[o..o + 4].try_into().unwrap());
-    assert_eq!(f.len(), 68 + 4 + 12 + 4 + 20 + 4 + 20 + 8 + 8);
+    assert_eq!(f.len(), 68 + 4 + 12 + 4 + 20 + 4 + 20 + 8 + 8 + 4);
     assert_eq!((u(68), u(72), u(76), u(80)), (1, 9, 3, 1));
     assert_eq!(u(84), 1);
     assert_eq!((u(88), u(92), x(96), x(100), x(104)), (77, 61, 0.5, 4.0, 2.0));

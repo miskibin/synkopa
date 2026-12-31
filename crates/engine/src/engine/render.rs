@@ -593,6 +593,9 @@ impl Engine {
                 let _ = cmd_tx.push(Cmd::ChoirAdd(Box::new(crate::choir::ChoirInst::from_knobs(ch.id, &knobs, shapes, ir))));
                 continue;
             }
+            if let ChannelSrc::Guitar { guitar } = &ch.src {
+                let _ = cmd_tx.push(Cmd::GuitarAdd(Box::new(crate::guitar::GuitarInst::from_knobs(ch.id, &guitar.values(), sr))));
+            }
             let patch = match &ch.src {
                 ChannelSrc::Synth { synth } => crate::poly::params::resolve(synth),
                 ChannelSrc::Hybrid { hybrid } => crate::poly::params::resolve_hybrid(hybrid),

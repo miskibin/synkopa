@@ -147,6 +147,7 @@ PATTERNS & CHANNELS  (steps: x = on, 1-9 = velocity 10-90 %, . = off; spaces and
   channels --resonator                     add Resonator, the physical-modeling instrument
   channels --piano                         add Synkopa Piano, the concert grand computed from its strings
   channels --choir                         add Synkopa Choir, singers computed one by one; --ch C --preset Soprano makes it a soloist
+  channels --guitar                        add Synkopa Guitar (beta), a classical guitar computed from its strings
   channels --plugin "NAME|CID"             add a scanned VST3 instrument (name, start of a name, or class id)
   channels --synth "PRESET"                add a synth channel ("" = blank patch); --ch C --preset NAME loads one
   channels --hybrid "PRESET"               add a Hybrid: a sample layer (an instrument, a built-in texture or your own
@@ -164,6 +165,8 @@ PATTERNS & CHANNELS  (steps: x = on, 1-9 = velocity 10-90 %, . = off; spaces and
                                            basses; voices 1..16 a note; singer 1..4; text 0..3: vowel, ma, la, words; solo 0|1;
                                            front, open, hum, strength, human, life, breath, glide, inhale, width, space, room %;
                                            vibrato, tune cents; tone dB; attack, release ms)
+                                           or of Synkopa Guitar (nail, pluck, mute, hold, space, room, dynamics, vibrato, width, fingers,
+                                           resonance, sustain in %; strum in ms; tune in cents)
   channels --remove ID|NAME                remove a channel and its notes
   pattern [--id N]                         a pattern as step strings per channel
   pattern --id N --ch C --steps "x... x... x... x..." [--vel 0.8]   replace channel C's notes with step triggers
@@ -394,6 +397,7 @@ const SWITCHES: &[&str] = &[
     "fit",
     "flatten",
     "force",
+    "guitar",
     "once",
     "full",
     "help",
@@ -1092,6 +1096,9 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             }
             if a.has("choir") {
                 args["choir"] = json!(true);
+            }
+            if a.has("guitar") {
+                args["guitar"] = json!(true);
             }
             if a.has("synth") {
                 args["synth"] = json!(a.get("synth").unwrap_or(""));

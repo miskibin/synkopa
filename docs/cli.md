@@ -306,6 +306,9 @@ synkopa channels --ch "Synkopa Piano" --param lid --value 40  # its knobs: hamme
 synkopa channels --choir                             # Synkopa Choir: soloists and choir computed singer by singer (see docs/choir.md)
 synkopa channels --ch "Synkopa Choir" --preset "Soprano"   # load a factory preset
 synkopa channels --ch "Synkopa Choir" --param voices --value 4   # its knobs: section 0..6, voices, singer, text 0..3, solo; front, open, hum, strength, human, life, breath, glide, inhale, width, space, room (%); vibrato, tune (cents); tone (dB); attack, release (ms)
+synkopa channels --guitar                            # Synkopa Guitar (beta): a classical guitar computed from its strings (see docs/guitar.md)
+synkopa channels --ch "Synkopa Guitar" --preset "Flamenco"  # load a factory preset
+synkopa channels --ch "Synkopa Guitar" --param nail --value 80   # its knobs: nail, pluck, mute, hold, space, room, dynamics, vibrato, width, fingers, resonance, sustain (%); strum (ms); tune (cents)
 synkopa channels --resonator                         # Resonator: the physical-modeling instrument (see docs/resonator.md)
 synkopa channels --ch "Resonator" --preset "Midnight Kalimba"  # load one of the 22 starter presets
 synkopa channels --ch "Resonator" --param material --value 50  # its knobs: exciter 0..3; hardness, grit, sustain, material, structure, position, brightness, dynamics, motion, life, ensemble, space (%); decay (0.08..10 s); motionTarget 0..2

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Play and shape Synkopa’s Sampler, Synthesizer, Synkopa Piano, Synkopa Choir, sampled instruments, Music Box and Resonator, and layer them in a Patcher.">
+  <meta name="description" content="Play and shape Synkopa’s Sampler, Synthesizer, Synkopa Piano, Synkopa Choir, Synkopa Guitar, sampled instruments, Music Box and Resonator, and layer them in a Patcher.">
   <title>Free sampler, synth and orchestral instruments · Synkopa</title>
   <link rel="icon" href="images/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -111,6 +111,7 @@
           <a href="#kalimba">Kalimba</a>
           <a href="#synkopa-piano">Synkopa Piano</a>
           <a href="#synkopa-choir">Synkopa Choir</a>
+          <a href="#synkopa-guitar">Synkopa Guitar (beta)</a>
           <a href="#music-box">Music Box</a>
           <a href="#resonator">Resonator</a>
           <a href="#amber">Amber</a>
@@ -131,6 +132,7 @@
               <tr><td><a href="#synkopa-instruments"><strong>Synkopa Instruments</strong></a></td><td>Parts that should sound played by a person: pianos, electric pianos, strings, guitars, harp, vibraphone.</td><td><strong>Synkopa Instruments</strong></td></tr>
               <tr><td><a href="#synkopa-piano"><strong>Synkopa Piano</strong></a></td><td>Solo piano, accompaniment and anything that lives from the pedal: a concert grand computed string by string. Nothing to download.</td><td><strong>Synkopa Piano</strong></td></tr>
               <tr><td><a href="#synkopa-choir"><strong>Synkopa Choir</strong></a></td><td>A soprano over a quiet song, held choir chords, humming: singers computed one by one. Nothing to download.</td><td><strong>Synkopa Choir</strong></td></tr>
+              <tr><td><a href="#synkopa-guitar"><strong>Synkopa Guitar</strong></a> (beta)</td><td>Classical guitar pieces, broken chords, slides and legato lines, with a fretboard to play on. Nothing to download.</td><td><strong>Synkopa Guitar (beta)</strong></td></tr>
               <tr><td><a href="#music-box"><strong>Music Box</strong></a></td><td>Delicate bell-like melodies for intros and lullabies. Nothing to download.</td><td><strong>Music Box</strong></td></tr>
               <tr><td><a href="#resonator"><strong>Resonator</strong></a></td><td>Physical modeling: strike, pluck, bow or dust strings, wood bars, glass bells, metal plates and membranes on one screen. Nothing to download.</td><td><strong>Resonator</strong></td></tr>
               <tr><td><a href="#amber"><strong>Amber</strong></a></td><td>Warm analog-style keys, pads, basses and leads, quick to shape by hand. It is a VST3 plugin that comes with Synkopa.</td><td><strong>Synkopa Amber</strong> under <strong>Plugin instruments</strong></td></tr>
@@ -922,6 +924,38 @@
           <p><strong>For smooth chords</strong>, let each chord end where the next begins. The singers then walk to the nearest note of the new chord, and a note that both chords share is held. Leave a gap where they should breathe.</p>
           <p><strong>For a swell</strong>, right-click <strong>Strength</strong>, choose the automation command and draw it under the phrase. For the vowel, right-click the pad and pick <strong>Tongue</strong> or <strong>Mouth</strong>. The vowel and every knob except <strong>Size</strong> can be automated or mapped to a MIDI controller. Who sings and the text cannot.</p>
           <p>The voices were measured on singers of <a href="https://zenodo.org/records/1442513">VocalSet</a> by Wilkins, Seetharaman, Wahl and Pardo (CC BY 4.0). Your music contains none of its recordings.</p>
+        </section>
+
+        <section>
+          <h2 id="synkopa-guitar" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#synth"></use></svg>Synkopa Guitar (beta)</h2>
+          <p>A classical guitar that Synkopa computes string by string as you play. Add it with <strong>+ Channel → Synkopa Guitar (beta)</strong>.</p>
+          <p><strong>It is a beta.</strong> Its sound will still change, and a song that uses it may sound different after an update. Before you finish a song with it, turn the part into audio with <a href="arrangement.html#consolidate">Consolidate this track</a>. Fast runs high up the neck are its weakest spot for now.</p>
+          <figure class="plugin-shot">
+            <a class="shot" href="images/plugin-guitar.webp"><img src="images/plugin-guitar.webp" width="1960" height="1028" alt="Synkopa Guitar window: a classical guitar from the nut to the bridge, three glowing finger contacts holding a C major chord, five strings vibrating, and a row of knobs for the right hand, left hand, strings and room." loading="lazy"></a>
+          </figure>
+          <h3>Play the fretboard</h3>
+          <ul>
+            <li>Press a string at a fret to hear it. Left of the first fret, or past the last one, the string is open. The highest string is on top, as in a tablature.</li>
+            <li>Drag along a string for hammer-ons and pull-offs, or across the strings for a chord.</li>
+            <li>The thin line with a pick at its end over the soundhole is the right hand. Drag it towards the bridge for a thin, nasal sound, or towards the fretboard for a soft one. It is the same setting as <strong>Position</strong>.</li>
+          </ul>
+          <p>While a song plays, the fingers and strings show what the guitar does: which string it chose for each note, and how a slide travels.</p>
+          <h3>Slides, legato and other ways to play</h3>
+          <ul>
+            <li><strong>Slide:</strong> draw a slide note in the Piano roll. The finger glides along the string that sounds.</li>
+            <li><strong>Legato:</strong> let two notes overlap a little. The second one is hammered on or pulled off.</li>
+            <li><strong>Everything else</strong> is on the keys under the range. Hold one, or draw it as a long note, and it changes the notes above it: <kbd>C1</kbd> legato, <kbd>C♯1</kbd> vibrato, <kbd>D1</kbd> palm mute, <kbd>D♯1</kbd> strum down, <kbd>E1</kbd> harmonic, <kbd>F1</kbd> slide in, <kbd>F♯1</kbd> strum up, <kbd>G1</kbd> slide out, <kbd>G♯1</kbd> knock on the wood, <kbd>A1</kbd> dead note, <kbd>A♯1</kbd> bend. Turn on the keyboard in the window's header to see them in red.</li>
+          </ul>
+          <p>A chord takes at most six notes, one to a string. If you set the string of a note in a tablature, the guitar uses it. Panning a note moves the whole guitar while that note sounds, because all strings share one body.</p>
+          <h3>Knobs</h3>
+          <ul>
+            <li><strong>Right hand</strong>: <strong>Nail</strong> goes from the flesh of the finger to a long nail, <strong>Position</strong> is where it plucks, <strong>Dynamics</strong> how much louder a strong note is, <strong>Strum</strong> how long a chord takes from the first string to the last, <strong>Palm mute</strong> rests the palm on the strings.</li>
+            <li><strong>Left hand</strong>: <strong>Vibrato</strong> on held notes, <strong>Let ring</strong> for notes that last past their end, <strong>Fingers</strong> for the sounds of the hands between the notes.</li>
+            <li><strong>Strings</strong>: <strong>Ring</strong> is how long they sound, <strong>Resonance</strong> how much the other strings answer, <strong>Tune</strong> moves the whole guitar.</li>
+            <li><strong>Room</strong>: <strong>Level</strong> and <strong>Size</strong> of the room, and the <strong>Width</strong> of the guitar.</li>
+          </ul>
+          <p>Every knob can be automated or mapped to a MIDI controller: right-click it. The ten presets run from <strong>Fingertips</strong> to <strong>Flamenco</strong> and <strong>Chapel</strong>.</p>
+          <p>The sounds of the hands are short pieces of <a href="https://archive.org/details/jamendo-170782">Mark Bodino's recordings</a> of <em>Lágrima</em> and <em>Romance</em> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>), so credit him when you publish music made with this guitar, or turn <strong>Fingers</strong> to 0. The boxes were fitted to <a href="https://zenodo.org/records/4604577">Robert Mores' measurements</a> (CC BY 4.0) and to guitar notes of the University of Iowa.</p>
         </section>
 
         <section>

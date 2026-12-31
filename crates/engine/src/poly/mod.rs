@@ -1069,11 +1069,13 @@ pub struct SynthBank {
     pub pianos: crate::piano::bank::PianoBank,
     /// The channels that are choirs.
     pub choirs: crate::choir::bank::ChoirBank,
+    /// The channels that are guitars.
+    pub guitars: crate::guitar::bank::GuitarBank,
 }
 
 impl Default for SynthBank {
     fn default() -> Self {
-        Self { insts: Vec::with_capacity(MAX_SYNTHS), pianos: Default::default(), choirs: Default::default() }
+        Self { insts: Vec::with_capacity(MAX_SYNTHS), pianos: Default::default(), choirs: Default::default(), guitars: Default::default() }
     }
 }
 
@@ -1119,39 +1121,48 @@ impl SynthBank {
         if let Some(s) = self.choirs.get(chan) {
             s.key_up(key);
         }
+        if let Some(s) = self.guitars.get(chan) {
+            s.key_up(key);
+        }
     }
 
     pub fn sustain(&mut self, down: bool) {
         self.insts.iter_mut().for_each(|s| s.sustain(down));
         self.pianos.each(|s| s.sustain(down));
         self.choirs.each(|s| s.sustain(down));
+        self.guitars.each(|s| s.sustain(down));
     }
 
     pub fn set_bend(&mut self, st: f32) {
         self.insts.iter_mut().for_each(|s| s.set_bend(st));
         self.choirs.each(|s| s.set_bend(st));
+        self.guitars.each(|s| s.set_bend(st));
     }
 
     pub fn set_wheel(&mut self, v: f32) {
         self.insts.iter_mut().for_each(|s| s.set_wheel(v));
+        self.guitars.each(|s| s.set_wheel(v));
     }
 
     pub fn all_notes_off(&mut self) {
         self.insts.iter_mut().for_each(|s| s.all_notes_off());
         self.pianos.each(|s| s.all_notes_off());
         self.choirs.each(|s| s.all_notes_off());
+        self.guitars.each(|s| s.all_notes_off());
     }
 
     pub fn stop_all(&mut self) {
         self.insts.iter_mut().for_each(|s| s.stop_all());
         self.pianos.each(|s| s.stop_all());
         self.choirs.each(|s| s.stop_all());
+        self.guitars.each(|s| s.stop_all());
     }
 
     pub fn silence(&mut self) {
         self.insts.iter_mut().for_each(|s| s.silence());
         self.pianos.each(|s| s.silence());
         self.choirs.each(|s| s.silence());
+        self.guitars.each(|s| s.silence());
     }
 
     /// Adds every instance's output into where its notes were played (a track buffer or an
