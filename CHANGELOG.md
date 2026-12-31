@@ -4,6 +4,12 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
+## Unreleased
+
+### Fixed
+
+- **The playhead is where the song is on scaled displays.** With Windows scaling at 175% or more, the white line fell further behind the ruler the later you were in the song. It now stands exactly on the beat, in the Playlist, the Piano roll and the editors.
+
 ## 0.9.72 - 2026-12-30
 
 ### Fixed
