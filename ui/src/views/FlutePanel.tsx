@@ -14,11 +14,19 @@ import { say } from '../state/ui';
 import { motionOK } from '../ui/editMotion';
 import { addFrameTask, fitCanvas, Layer, releaseCanvases } from '../ui/frameLoop';
 import { dprOf } from '../ui/surfaces';
+import { art, picture } from '../ui/art';
+import lake from '../art/flute/lake.webp';
+import concert from '../art/flute/concert.webp';
+import alto from '../art/flute/alto.webp';
+import traverso from '../art/flute/traverso.webp';
+import piccolo from '../art/flute/piccolo.webp';
 import { gestName, KnobGroups, PresetBar, setOps, type InstPanel } from './instPanel';
 import './flute.css';
 
 type FluteChannel = Extract<Channel, { kind: 'flute' }>;
 
+/** By `fluteBodies` index. */
+const flutes = [concert, alto, traverso, piccolo];
 const groups: { name: TranslationKey; params: FluteParam[] }[] = [
   { name: 'd.fl.air', params: ['breath', 'brightness', 'flutter'] },
   { name: 'd.ch.gLine', params: ['attack', 'release', 'legato', 'dynamics'] },
@@ -74,14 +82,14 @@ function FluteView(props: { chan: Id; body: number }) {
     const stop = addFrameTask(now => {
       const w = cv.clientWidth, h = cv.clientHeight, dpr = dprOf(cv);
       if (!w || !h) return;
-      const frame = tele.frame.flutes.get(props.chan), size = w + 'x' + h + '@' + dpr + ':' + props.body;
+      const frame = tele.frame.flutes.get(props.chan), size = w + 'x' + h + '@' + dpr + ':' + props.body + ':' + art.epoch;
       if (!frame && !moving && size === last && down == null) return;
       moving = !!frame || down != null;
       last = size;
       fitCanvas(cv, w, h);
       const g = cv.getContext('2d');
       if (!g) return;
-      const back = still.get(w, h, size, x => { x.save(); x.scale(w / 980, h / 350); drawFlute(x, props.body); x.restore(); }, dpr);
+      const back = still.get(w, h, size, x => { x.save(); x.scale(w / 980, h / 350); drawFlute(x, props.body, picture(lake), picture(flutes[props.body])); x.restore(); }, dpr);
       g.setTransform(1, 0, 0, 1, 0, 0);
       if (back) g.drawImage(back as CanvasImageSource, 0, 0);
       g.setTransform(cv.width / 980, 0, 0, cv.height / 350, 0, 0);

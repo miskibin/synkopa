@@ -13,6 +13,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Changed
 
+- **The computed instruments each have a look of their own.** Synkopa Guitar lies on a luthier's bench, Synkopa Flute floats over a lake at dawn, Synkopa Choir stands in a chapel with the vowels on a rose window, and Synkopa Piano has a new soundboard, casting and lacquer. Everything still plays and moves as before.
 - **Synkopa Choir sounds softer.** A choir or a section sings with less edge, so big chords no longer sound rough. The Soprano, Alto, Tenor and Baritone presets have a wider vibrato and hold their loudness more evenly. Songs that already use the choir will sound a little different.
 
 ### Fixed

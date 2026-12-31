@@ -1,6 +1,6 @@
-// Synkopa Choir: the mouth that shapes the sound, the plane of vowels it moves on, and the stage with
-// every singer where the mix has them, over the knobs. Mouth, plane and stage show what the engine's
-// singers do (telemetry `choirs`); at rest, how they stand ready.
+// Synkopa Choir: a chapel at night. The face that shapes the sound, the rose window with the plane of
+// vowels it moves on, and the choir stalls with every singer where the mix has them, over the knobs.
+// Face, window and stage show what the engine's singers do (telemetry `choirs`); at rest, how they stand ready.
 import { For, Show } from 'solid-js';
 import type { Channel, ChoirParam } from '../api/types';
 import { CHOIR_LABEL_KEY } from '../lib/automation';
@@ -75,17 +75,17 @@ export function ChoirPanel(props: { c: ChoirChannel }) {
         </section>
         <section class="ch-vowels">
           <VowelPad p={p} />
-          {pick('text', TEXTS, 'd.ch.textTip')}
         </section>
         <section class="ch-room">
           {pick('section', SECTIONS, 'd.ch.sectionTip')}
           <ChoirStage p={p} />
-          <div class="ch-cast">
-            {step('voices', 'd.ch.voicesTip')}
-            <Show when={parts().length === 1 || v('voices') === 1}>{step('singer', 'd.ch.singerTip')}</Show>
-            <button class="ch-line" role="switch" aria-checked={v('solo') ? 'true' : 'false'} title={t('d.ch.soloTip')} onClick={() => set('solo', v('solo') ? 0 : 1)}>{t('d.ch.solo')}</button>
-          </div>
         </section>
+      </div>
+      <div class="ch-cast">
+        {pick('text', TEXTS, 'd.ch.textTip')}
+        {step('voices', 'd.ch.voicesTip')}
+        <Show when={parts().length === 1 || v('voices') === 1}>{step('singer', 'd.ch.singerTip')}</Show>
+        <button class="ch-line" role="switch" aria-checked={v('solo') ? 'true' : 'false'} title={t('d.ch.soloTip')} onClick={() => set('solo', v('solo') ? 0 : 1)}>{t('d.ch.solo')}</button>
       </div>
       <KnobGroups p={p} groups={GROUPS} bipolar={['strength', 'tone', 'tune']} />
     </div>

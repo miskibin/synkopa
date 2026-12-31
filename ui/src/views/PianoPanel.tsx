@@ -7,6 +7,7 @@ import { PIANO, pianoText } from '../lib/piano';
 import { chanById, chanOp } from '../state/pattern';
 import { GrandPianoView } from './GrandPianoView';
 import { KnobGroups, PresetBar, shown, type InstPanel } from './instPanel';
+import './piano.css';
 
 type PianoChannel = Extract<Channel, { kind: 'piano' }>;
 
@@ -31,7 +32,7 @@ export function PianoPanel(props: { c: PianoChannel }) {
     write: next => [chanOp(live(), { piano: next } as Partial<Channel>)],
   };
   return (
-    <div class="gp-panel">
+    <div class="gp-panel pn-panel">
       <div class="gp-stage">
         <GrandPianoView chan={props.c.id} lid={() => shown(p, 'lid') / 100} pedal={() => shown(p, 'pedal') / 100} />
         <PresetBar p={p} />

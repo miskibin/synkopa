@@ -35,76 +35,31 @@ function box(g: Pen, x: number, y: number, w: number, h: number, r: number, ink:
 function oval(g: Pen, x: number, y: number, w: number, h: number, ink: Ink) {
   g.fillStyle = ink; g.beginPath(); g.ellipse(x, y, w, h, 0, 0, Math.PI * 2); g.fill();
 }
-function silver(g: Pen, y: number, h: number) {
-  const grad = g.createLinearGradient(0, y, 0, y + h);
-  ['#586268', '#d2dedc', '#fcfff9', '#a8b8ba', '#626e77', '#283139', '#647278', '#c4ceca', '#353b41']
-    .forEach((v, i) => grad.addColorStop(i / 8, v));
-  return grad;
-}
 function axis(g: Pen, body: number) {
   const { scale } = fluteBodies[body];
   g.translate(490, 136); g.rotate(slope); g.scale(scale, scale); g.translate(-490, 0);
 }
 
-export function drawFlute(g: Pen, body = 0) {
-  const bg = g.createRadialGradient(515, 135, 0, 515, 135, 555);
-  bg.addColorStop(0, '#253036'); bg.addColorStop(1, '#0b0c0f');
-  g.fillStyle = bg; g.fillRect(0, 0, 980, 350);
-  g.save(); axis(g, body);
-  g.shadowColor = '#000c'; g.shadowBlur = 18; g.shadowOffsetY = 13;
-  const wood = body === 2, dark = body === 3;
-  const tube = g.createLinearGradient(0, -16, 0, 16);
-  (wood ? ['#6c361d', '#dda568', '#975128', '#3e1f15', '#6c381e'] : ['#12161a', '#484848', '#211d1e', '#050505', '#272122'])
-    .forEach((v, i) => tube.addColorStop(i / 4, v));
-  const radius = body === 1 ? 17 : 14;
-  box(g, 58, -radius, 864, radius * 2, 4, wood || dark ? tube : silver(g, -radius, radius * 2));
-  g.shadowColor = 'transparent';
-  if (wood) {
-    for (const x of [54, 267, 522, 756, 906]) {
-      box(g, x - 3, -17, 26, 34, 6, tube);
-      box(g, x, -18, 19, 36, 5, '#d7bd93');
-      box(g, x, -12, 19, 6, 2, '#fff0d6');
-      box(g, x, 6, 19, 9, 3, '#91704f');
-    }
-    oval(g, 127, -4, 12, 8, '#22130c');
-    for (const x of holes) {
-      oval(g, x, 1, 8, 8, '#b67844');
-      oval(g, x, 0, 7, 7, '#21130d');
-    }
-    box(g, 782, -12, 87, 6, 3, silver(g, -12, 6));
-    oval(g, 798, 0, 10, 10, silver(g, -10, 20));
-    oval(g, 868, -8, 15, 6, silver(g, -14, 12));
+/** The lake and the flute over it, in a 980 x 350 space. A flute's picture covers x 40..940 and 50 to
+ *  either side of its axis; null while a picture loads. */
+export function drawFlute(g: Pen, body: number, lake: CanvasImageSource | null, flute: CanvasImageSource | null) {
+  g.fillStyle = '#a9cbd8'; g.fillRect(0, 0, 980, 350);
+  g.imageSmoothingQuality = 'high';
+  if (lake) g.drawImage(lake, 0, 0, 980, 350);
+  if (!flute) return;
+  // its image in the water: upside down, flatter, and smeared by the ripples
+  g.save();
+  g.beginPath(); g.rect(0, 158, 980, 192); g.clip();
+  g.globalAlpha = 0.075;
+  for (const d of [-5, -3, -1, 1, 3, 5]) {
+    g.save(); g.translate(0, 214 + d); g.scale(1, -0.42); g.translate(0, -136);
+    axis(g, body); g.drawImage(flute, 40, -50, 900, 100);
     g.restore();
-    return;
   }
-  for (const [x, w, h] of [[54, 15, 32], [72, 4, 30], [263, 41, 32], [770, 16, 31], [914, 10, 31]]) {
-    box(g, x, -h / 2, w, h, 2, silver(g, -h / 2, h));
-    for (const d of [1, w - 3]) box(g, x + d, -h / 2, 1, h, 0, '#101720ab');
-  }
-  box(g, 96, -20, 62, 40, 17, silver(g, -21, 47));
-  oval(g, 127, -3, 14, 9, '#d7e1df'); oval(g, 127, -4, 12, 8, '#172025');
-  g.fillStyle = '#303d42'; g.font = 'italic bold 11px Georgia'; g.fillText('Synkopa', 192, -2);
-  for (const y of [-20, -14, 13]) box(g, y > 0 ? 446 : 309, y, y > 0 ? 335 : 578, 5, 2, silver(g, y, 5));
-  for (const x of [311, 377, 459, 497, 570, 657, 704, 778, 884]) {
-    box(g, x - 4, -23, 8, 15, 3, silver(g, -23, 15));
-    oval(g, x, -19, 3, 3, '#eef4ef');
-    box(g, x - 2, -20, 4, 1, 0, '#505761');
-  }
-  const face = silver(g, -15, 32);
-  for (const [i, x] of pads.entries()) {
-    const r = [0, 2, 6, 11].includes(i) ? 11 : 15;
-    box(g, x - 4, -19, 8, 20, 2, face);
-    oval(g, x, 4, r + 1, r, '#11171d');
-    oval(g, x, 1, r, r, face);
-    oval(g, x, 1, r - 2, r - 2, '#4e6067');
-    oval(g, x, 0, r - 3, r - 3, silver(g, -6, 26));
-    oval(g, x, 0, 6, 6, '#d8e6e3');
-    oval(g, x, 0, 4.3, 4.3, '#162329');
-  }
-  for (const x of [405, 508, 742, 855, 875]) {
-    box(g, x - 2, 8, 5, 15, 2, face);
-    box(g, x - 11, 18, 22, 8, 4, silver(g, 18, 8));
-  }
+  g.restore();
+  g.save(); axis(g, body);
+  g.shadowColor = '#04112f66'; g.shadowBlur = 16; g.shadowOffsetY = 10;
+  g.drawImage(flute, 40, -50, 900, 100);
   g.restore();
 }
 
@@ -121,16 +76,16 @@ export function drawPlaying(g: Pen, players: Uint8Array, down: number | null, ti
     const fingering = key - fluteBodies[body].lo;
     const points = body === 2 ? holes : pads;
     const closed = Math.round(points.length * (12 - (fingering % 12)) / 12);
-    g.shadowColor = '#80f6de'; g.shadowBlur = 7;
+    g.shadowColor = '#5ff5da'; g.shadowBlur = 11;
     points.forEach((x, i) => {
-      if (i < closed && (fingering < 12 || i !== Math.floor(fingering / 12) - 1)) oval(g, x, 0, 5, 5, '#aaffec');
+      if (i < closed && (fingering < 12 || i !== Math.floor(fingering / 12) - 1)) oval(g, x, 0, 5, 5, '#8dfbe4');
     });
     g.shadowBlur = 0;
     const wind = g.createLinearGradient(127, 0, 885, 0);
-    wind.addColorStop(0, '#b8fff6'); wind.addColorStop(1, '#60d9c000');
+    wind.addColorStop(0, '#f2ffff'); wind.addColorStop(1, '#c4fff400');
     g.strokeStyle = wind;
     for (let j = 0; j < 5; j++) {
-      g.globalAlpha = jet / 295;
+      g.globalAlpha = Math.min(1, jet / 210);
       g.beginPath(); g.moveTo(97, -48 + j * 5);
       g.quadraticCurveTo(121, -38, 127, -4);
       for (let x = 128; x < 885; x += 3)
@@ -141,12 +96,12 @@ export function drawPlaying(g: Pen, players: Uint8Array, down: number | null, ti
   }
   g.font = '11px sans-serif'; g.textAlign = 'center';
   const ivory = g.createLinearGradient(0, top, 0, top + 76);
-  ivory.addColorStop(0, '#aeb4b6'); ivory.addColorStop(.21, '#d6d8d6');
-  ivory.addColorStop(.94, '#eeeee8'); ivory.addColorStop(1, '#a5aba9');
+  ivory.addColorStop(0, '#c6ced1'); ivory.addColorStop(.21, '#eceeec');
+  ivory.addColorStop(.94, '#f8f8f4'); ivory.addColorStop(1, '#bcc4c5');
   for (let i = 0; i < keys.length; i++) {
     const x = left + i * width, k = keys[i];
     box(g, x, top, width - 1, 76, 3, lit(k) ? '#86e6cf' : ivory);
-    if (k % 12 === 0) { g.fillStyle = '#424b4c'; g.fillText('C' + (k / 12 - 1), x + width / 2, 319); }
+    if (k % 12 === 0) { g.fillStyle = '#04112f'; g.fillText('C' + (k / 12 - 1), x + width / 2, 319); }
   }
   for (let i = 0; i < keys.length - 1; i++) if (black(i))
     box(g, left + (i + 1) * width - 10, top, 20, 45, 2, lit(keys[i] + 1) ? '#38b8a2' : '#12171b');

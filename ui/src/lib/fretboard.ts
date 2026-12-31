@@ -51,155 +51,39 @@ function shadow(g: G, y: number, blur: number, alpha: string) {
   g.shadowColor = alpha; g.shadowOffsetY = scale * y; g.shadowBlur = scale * blur;
 }
 
-// Long fibres and short pores. Stable across repaints, clipped to the piece of wood.
-function grain(g: G, x: number, y: number, w: number, h: number, spruce = false) {
-  let seed = 7521;
-  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  g.save();
-  for (let v = 0; v < h; v += 0.32 + rand() * 0.78) {
-    const light = rand() > 0.6, dy = Math.sin(v * 0.07) * 1.3;
-    g.globalAlpha = rand() * (spruce ? 0.104 : 0.062);
-    g.beginPath(); g.moveTo(x, y + v);
-    g.bezierCurveTo(x + w * 0.3, y + v + dy, x + w * 0.7, y + v - dy, x + w, y + v + 1);
-    stroke(g, light ? '#ffe4ba' : '#220800', 0.3 + rand() ** 3 * 1.6);
-    for (let i = 0; i < 6; i++) {
-      g.globalAlpha = rand() * (spruce ? 0.086 : 0.075);
-      bar(g, x + rand() * w, y + v + rand(), rand() ** 3 * w * 0.14, 0.45, light ? '#ffebcc' : '#080304');
-    }
-  }
-  g.restore();
-}
+/** The guitar's pictures (`views/FretboardView.tsx`), null while they load. */
+export type GuitarArt = Record<'bench' | 'body' | 'rosette' | 'neck' | 'bridge', CanvasImageSource | null>;
 
-function soundboard(g: G, n: Neck) {
-  const { w, h, mid } = n, joint = xOf(n, 12);
-  bar(g, 0, 0, w, h, ramp(g.createRadialGradient(w * 0.38, h * 0.45, 0, w * 0.38, h * 0.45, w * 0.46), '#323031', '#1b1b1f', '#0d0e12'));
-  g.save(); g.beginPath(); g.moveTo(joint, mid);
-  g.translate(0, mid); g.scale(w, h);
-  g.bezierCurveTo(0.49, -0.34, 0.55, -0.504, 0.634, -0.504);
-  g.bezierCurveTo(0.714, -0.504, 0.74, -0.388, 0.816, -0.388);
-  g.bezierCurveTo(0.89, -0.388, 0.923, -0.62, 1.02, -0.65);
-  g.lineTo(1.02, 0.65);
-  g.bezierCurveTo(0.923, 0.62, 0.89, 0.388, 0.816, 0.388);
-  g.bezierCurveTo(0.74, 0.388, 0.714, 0.504, 0.634, 0.504);
-  g.bezierCurveTo(0.55, 0.504, 0.49, 0.34, joint / w, 0);
-  g.scale(1 / w, 1 / h); g.translate(0, -mid);
-  g.closePath();
-  shadow(g, 9, 21, '#000c'); stroke(g, '#130a09', 16);
-  shadow(g, 0, 0, 'transparent');
-  stroke(g, ramp(g.createLinearGradient(0, 0, 0, h), '#aea097', '#36262a', '#160c0a', '#48332b', '#110908'), 14);
-  stroke(g, '#1e0e0b', 10); stroke(g, '#c5945e', 6); stroke(g, '#321511', 4); stroke(g, '#dfbb80', 1.5);
-  g.clip();
-  const top = g.createRadialGradient(w * 0.652, h * 0.29, 0, w * 0.70, h * 0.35, w * 0.37);
-  bar(g, joint, 0, w - joint, h, ramp(top, '#e2b778', '#c18646', '#905027', '#69361c', '#2a140d'));
-  grain(g, joint, 0, w - joint, h, true);
-  bar(g, joint, 0, w - joint, h, ramp(g.createLinearGradient(w * 0.58, 0, w * 0.77, h), '#fff4da50', '#fed09206', '#40180d20', '#210d0a94'));
-  g.restore();
-}
-
-function rosette(g: G, x: number, y: number, r: number) {
-  g.save(); g.translate(x, y); g.scale(r / 90, r / 90);
-  const disk = (size: number, color: Paint) => {
-    g.beginPath(); g.arc(0, 0, size, 0, TAU); g.fillStyle = color; g.fill();
+/** Bench, guitar and fret numbers. The pictures were painted over this geometry at 980 x 336, so each
+ *  lies at its place there and stretches with the view as the strings do; only the rosette stays round. */
+export function drawGuitar(g: G, n: Neck, art: GuitarArt) {
+  const { w, h, mid } = n;
+  bar(g, 0, 0, w, h, '#26100a');
+  const put = (im: CanvasImageSource | null, x: number, y: number, pw: number, ph: number) => {
+    if (im) g.drawImage(im, (x / 980) * w, (y / 336) * h, (pw / 980) * w, (ph / 336) * h);
   };
-  const maple = '#eac18a', rose = '#743326', dark = '#251715';
-  for (const [size, c] of [[122, dark], [120, maple], [119, rose], [118, dark], [116, maple], [115, dark],
-    [112, maple], [111, dark], [102, maple], [101, dark], [98, maple], [97, dark], [95, rose], [94, dark], [93, '#c48245']] as const) disk(size, c);
-  for (let i = 0; i < 72; i++) {
-    g.rotate(TAU / 72);
-    g.beginPath(); g.moveTo(-4.6, 106.5); g.lineTo(0, 103); g.lineTo(4.6, 106.5); g.lineTo(0, 110); g.closePath();
-    g.fillStyle = rose; g.fill(); stroke(g, maple, 0.95);
-    bar(g, -1, 105.5, 2, 2, '#de975a');
-    for (let j = -3; j <= 3; j += 3) {
-      g.beginPath(); g.moveTo(j - 1, 112); g.lineTo(j + 1, 115); g.moveTo(j + 1, 98); g.lineTo(j - 1, 101);
-      stroke(g, '#c89b64', 1.2);
-    }
-  }
-  disk(122, ramp(g.createLinearGradient(0, -122, 0, 122), '#ffdfbb1a', '#360d0733', '#180703a8'));
-  disk(91, ramp(g.createLinearGradient(0, -91, 0, 91), '#160b08', '#48250e', '#e3a15e'));
-  disk(87, ramp(g.createRadialGradient(25, 30, 2, 0, 0, 88), '#261612', '#100b0b', '#040304', '#020203'));
-  g.restore();
-}
+  g.imageSmoothingQuality = 'high';
+  put(art.bench, 0, 0, 980, 336);
+  put(art.body, 420, 0, 560, 336);
+  const r = Math.min(w * 0.088, h * 0.27) * 1.36, x = w * 0.723;
+  if (art.rosette) g.drawImage(art.rosette, x - r, mid - r, 2 * r, 2 * r);
+  put(art.neck, 0, 74, 680, 246);
+  put(art.bridge, 875, 44, 105, 296);
 
-function bridge(g: G, n: Neck) {
-  const { bridge: x, mid, atBridge: gap } = n, h = 2.98 * gap;
-  g.save(); g.translate(x, mid); g.scale(n.w / 980, 1);
-  const band = (x: number, w: number, ...colors: string[]) => ramp(g.createLinearGradient(x, 0, x + w, 0), ...colors);
-  shadow(g, 6, 8, '#160703bf');
-  bar(g, -10, -4.4 * gap, 49, 8.8 * gap, band(-10, 49, '#180d0b', '#542f23', '#291716', '#462418', '#190f0c'), 2);
-  shadow(g, 0, 0, 'transparent');
-  bar(g, -9, -4.4 * gap, 47, 8.8 * gap, ramp(g.createLinearGradient(0, -4.4 * gap, 0, 4.4 * gap), '#ffdfb743', '#16080500', '#0007'), 1);
-  bar(g, -10, -h, 49, h * 2, '#130a09', 1);
-  bar(g, -9, -h, 18, h * 2 - 2, band(-9, 18, '#765040', '#2a1812', '#160d0a', '#593528', '#28150f'), 2);
-  bar(g, -2.7, -h + 3, 5, h * 2 - 7, band(-3, 6, '#9d8261', '#fff6db', '#d2b88e', '#61442c'), 1);
-  bar(g, 14, -h, 24, h * 2 - 2, band(14, 24, '#694835', '#311c19', '#48261a', '#211210'));
-  for (const i of [15, 35]) bar(g, i, -h, 1.6, h * 2 - 2, '#c2a57a');
-  g.save(); g.beginPath(); g.rect(-10, -4.4 * gap, 49, 8.8 * gap); g.clip();
-  g.rotate(TAU / 4); grain(g, -4.4 * gap, -39, gap * 8.8, 49); g.restore();
-  for (let s = 0; s < STRINGS; s++) {
-    const y = yOf(n, s, x) - mid, sign = wound(s) ? 1 : -1;
-    g.save(); g.translate(0, y); g.scale(1, sign);
-    g.beginPath(); g.moveTo(0, 0); g.lineTo(13, 0);
-    g.moveTo(11, 0); g.quadraticCurveTo(10, -4, 15, -3);
-    g.lineTo(35, 1); g.quadraticCurveTo(39, 2, 40, 10 + s * 0.8);
-    g.moveTo(13, 1); g.lineTo(37, -2);
-    stroke(g, '#130908', GAUGE[s] + 1.1); stroke(g, wound(s) ? '#bcb09d' : '#a9906d', GAUGE[s]);
-    stroke(g, '#fff3d7', 0.55);
-    for (let j = 0; j < (wound(s) ? 1 : 3); j++) {
-      const u = 32 - j * 5;
-      g.beginPath(); g.moveTo(u - 2, -2.4); g.quadraticCurveTo(u, -1, u, 1.5);
-      stroke(g, '#2c1e19', 2.8); stroke(g, '#e2d5b9', 1.5);
-    } g.restore();
-  }
-  g.restore();
-}
-
-function fingerboard(g: G, n: Neck) {
-  const { mid, nut } = n, end = xOf(n, FRETS) + 6;
-  const edge = (x: number) => yOf(n, 0, x) - mid + n.atNut * 0.62;
-  const a = edge(nut), b = edge(end);
   g.save();
-  g.beginPath(); g.moveTo(-2, mid - a - 13); g.quadraticCurveTo(nut - 14, mid - a - 1, nut, mid - a);
-  g.lineTo(nut, mid + a); g.quadraticCurveTo(nut - 14, mid + a + 1, -2, mid + a + 13); g.closePath();
-  g.fillStyle = ramp(g.createLinearGradient(0, mid - a, nut, mid + a), '#754331', '#221414', '#472316', '#160c0a');
-  g.fill(); stroke(g, '#936749', 1);
-  g.save(); g.clip();
-  grain(g, 0, mid - a - 13, nut, 2 * a + 26);
-  bar(g, -10, mid - a - 13, nut, 2 * a + 26, ramp(g.createLinearGradient(0, 0, nut, 0), '#050404b0', '#09070700'));
-  g.restore();
-  g.beginPath(); g.moveTo(nut, mid - a); g.lineTo(end, mid - b); g.lineTo(end, mid + b); g.lineTo(nut, mid + a); g.closePath();
-  shadow(g, 10, 14, '#000b'); g.fillStyle = '#090709'; g.fill();
-  shadow(g, 4, 3, '#000c'); stroke(g, '#100c0c', 3);
-  shadow(g, 0, 0, 'transparent'); g.clip();
-  bar(g, nut, mid - b, end - nut, 2 * b, ramp(g.createLinearGradient(0, mid - b, 0, mid + b), '#48413e', '#2c2726', '#241e1c', '#191515', '#110f10'));
-  grain(g, nut, mid - b, end - nut, 2 * b);
-  bar(g, nut, mid - b, end - nut, 2 * b, ramp(g.createLinearGradient(0, mid - b, end, mid + b), '#05050a77', '#b3c9f009', '#30212100', '#0b090838'));
-  stroke(g, '#d6c1a14a', 2);
-  g.restore();
-  const bone = ramp(g.createLinearGradient(nut - 8, 0, nut + 1, 0), '#654a38', '#dfc9a5', '#fff0d3', '#d7c4a4', '#745948');
-  bar(g, nut - 8, mid - a, 9, 2 * a, bone, 1.5);
-  for (let f = 1; f <= FRETS; f++) {
-    const x = xOf(n, f), e = edge(x) - 0.8;
-    bar(g, x - 2, mid - e, 6, 2 * e, ramp(g.createLinearGradient(x - 2, 0, x + 4, 0), '#0002', '#000c', '#0000'));
-    const wire = ramp(g.createLinearGradient(x - 1.6, 0, x + 1.6, 0), '#383439', '#f4e3c9', '#ae9f8b', '#655953', '#32292a');
-    bar(g, x - 1.6, mid - e, 3.2, 2 * e, wire, 1.5);
-    const shine = ramp(g.createLinearGradient(0, mid - e, 0, mid + e), '#fff9e0aa', '#dce4ff15', '#18100e55', '#ffedca30', '#1d161577');
-    bar(g, x - 1.5, mid - e, 2.8, 2 * e, shine, 1);
-  }
-  g.save(); shadow(g, 1, 2, '#000');
-  g.font = '500 10px system-ui, sans-serif'; g.textAlign = 'center';
+  g.textAlign = 'center';
+  g.font = '500 11px system-ui, sans-serif';
   for (const f of [3, 5, 7, 9, 12, 15]) {
-    const x = (xOf(n, f - 1) + xOf(n, f)) / 2;
-    g.fillStyle = f === 15 ? '#ffdfab' : '#b6afa4'; g.fillText(String(f), x, mid + edge(x) + 20);
+    // the last one stands on the pale top, the others on the bench
+    const pale = f === 15, at = (xOf(n, f - 1) + xOf(n, f)) / 2;
+    shadow(g, pale ? 0 : 1, pale ? 0 : 3, pale ? 'transparent' : '#000');
+    g.fillStyle = pale ? '#2a1209' : '#f9f2e1';
+    g.fillText(String(f), at, yOf(n, 0, at) + n.atNut * 0.62 + 20);
   }
+  shadow(g, 1, 4, '#000c');
+  g.font = '500 19px Georgia, "Times New Roman", serif'; g.fillStyle = '#f9f2e1';
+  g.fillText('Synkopa', w * 0.42, 27);
   g.restore();
-}
-
-/** Wood, inlay and hardware share the view's size- and density-keyed layer. */
-export function drawGuitar(g: G, n: Neck) {
-  soundboard(g, n);
-  rosette(g, n.w * 0.723, n.mid, Math.min(n.w * 0.088, n.h * 0.27));
-  bridge(g, n);
-  fingerboard(g, n);
 }
 
 /** Per-string state. Keep the last moving fret separate from a new, directly struck note. */
