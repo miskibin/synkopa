@@ -74,8 +74,9 @@ export function FretboardView(props: { p: InstPanel<GuitarParam> }) {
   onMount(() => {
     const stop = addFrameTask(now => {
       const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
-      const change = follow(m, tele.frame.guitars.get(p.chan().id) ?? null), pluck = shown(p, 'pluck'), mute = shown(p, 'mute') / 100, dpr = dprOf(cv);
-      const is = [W, H, dpr, pluck, mute, over?.string, over?.fret, grip].join();
+      const time = motionOK() ? now / 1000 : 0;
+      const change = follow(m, tele.frame.guitars.get(p.chan().id) ?? null, time), pluck = shown(p, 'pluck'), mute = shown(p, 'mute') / 100, dpr = dprOf(cv);
+      const is = [W, H, dpr, pluck, mute, over?.string, over?.fret, grip, !!time].join();
       if (is === was && !moving && change < 0.01) return;
       moving = change >= 0.01; if (moving) wakeFrames();
       if (!n || n.w !== W || n.h !== H) n = neck(W, H);
@@ -86,7 +87,7 @@ export function FretboardView(props: { p: InstPanel<GuitarParam> }) {
       g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
       if (back) g.drawImage(back as CanvasImageSource, 0, 0);
       g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
-      drawStrings(g, q, m, { pluck, mute, over, grip }, motionOK() ? now / 1000 : 0);
+      drawStrings(g, q, m, { pluck, mute, over, grip }, time);
     });
     onCleanup(() => { release(); stop(); releaseCanvases(cv, still); });
   });
