@@ -37,6 +37,8 @@ pub const CHUNK: usize = 64;
 const MAX_EVENTS: usize = 1024;
 const PAD: usize = 256;
 const HEADROOM: f32 = 0.16;
+/// Up to this many singers on a note each sing as a soloist; more are a section.
+const SOLOISTS: usize = 3;
 /// Decibels taken out of the middle of a section's sound.
 const SOFT: f32 = -4.5;
 
@@ -706,7 +708,7 @@ impl ChoirInst {
             let spread = if n > 1 { (i as f32 / (n - 1) as f32 * 2.0 - 1.0) * 0.42 } else { 0.0 };
             let seat = (middle + spread + 0.06 * r.draw()).clamp(-1.0, 1.0);
             let s = &mut self.notes[slot].who[i];
-            s.alone = n <= 3;
+            s.alone = n <= SOLOISTS;
             s.ease(ease);
             s.start(who, seat, cents, vel, say, &p.direct, self.rng ^ seed.rotate_left(9));
             s.plan(long);
@@ -746,6 +748,7 @@ impl ChoirInst {
                 *seed = r.0;
                 Common { push: 0.08 * a, mouth: [0.08 * b, 0.09 * c] }
             });
+            let (mut sections, mut sounding) = (0, 0);
             let [bl, br] = &mut self.buf;
             for v in self.notes.iter_mut().filter(|v| v.on) {
                 let k = 1.0 / (v.n as f32).sqrt();
@@ -765,6 +768,8 @@ impl ChoirInst {
                     s.render(&d, &sh, m, ear, bl, br, self.fast);
                 }
                 v.on = any;
+                sounding += any as usize;
+                sections += (any && v.n > SOLOISTS) as usize;
             }
             let (mut l, mut r) = ([0f32; CHUNK], [0f32; CHUNK]);
             for (b, o) in self.buf.iter_mut().zip([&mut l, &mut r]) {
@@ -772,6 +777,11 @@ impl ChoirInst {
                 b.copy_within(m.., 0);
                 let e = b.len() - m;
                 b[e..].fill(0.0);
+            }
+            // by the notes that sound: a held one keeps its singers when others are asked for
+            if sounding > 0 {
+                let soft = SOFT * sections as f32 / sounding as f32;
+                self.blend.0 += (soft - self.blend.0) * k;
             }
             self.stage(&mut l, &mut r, m);
             let (g0, g1) = self.gain;
@@ -801,9 +811,7 @@ impl ChoirInst {
     fn stage(&mut self, l: &mut [f32; CHUNK], r: &mut [f32; CHUNK], m: usize) {
         // many trained voices together pile up energy around 1..4 kHz, where their partials beat
         // against each other and sound rough; the lows and the air above stay
-        let soft = if self.p.voices > 1 { SOFT } else { 0.0 };
         let (db, state) = &mut self.blend;
-        *db += (soft - *db) * (1.0 - (-(m as f32) / (0.02 * self.sr)).exp());
         for (ear, z) in [&mut l[..m], &mut r[..m]].into_iter().zip(state) {
             singer::bell(ear, std::f32::consts::TAU * 1750.0 / self.sr, 2.45, *db, z);
         }
@@ -892,6 +900,21 @@ mod tests {
         let mut v: Vec<_> = c.notes.iter().filter(|v| v.on && v.held).map(|v| (v.from, v.key)).collect();
         v.sort_unstable();
         v
+    }
+
+    #[test]
+    fn only_a_sounding_section_is_softened() {
+        for (voices, db) in [(1, 0.0), (3, 0.0), (4, SOFT), (12, SOFT)] {
+            let mut c = choir(|p| p.voices = voices);
+            c.note(0, SR as u32 * 2, 60, 0.7, DEST, 0.0, 1.0, 0.0);
+            let (mut l, mut r) = (vec![0.0; SR as usize / 2], vec![0.0; SR as usize / 2]);
+            c.render_into(&mut l, &mut r);
+            assert!((c.blend.0 - db).abs() < 0.05, "{voices} singers: {} dB", c.blend.0);
+            // another cast is for the next note: the held one keeps its sound
+            c.target.voices = if voices > SOLOISTS { 1 } else { 12 };
+            c.render_into(&mut l, &mut r);
+            assert!((c.blend.0 - db).abs() < 0.05, "{voices} singers, then others: {} dB", c.blend.0);
+        }
     }
 
     #[test]
