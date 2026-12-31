@@ -28,9 +28,8 @@ mod touch;
 use std::sync::Arc;
 
 use crate::instbank::{Inst, Scratch};
-use crate::model::Id;
 use crate::piano::hall::Ir;
-use crate::synth::{pan_gains, Dest};
+use crate::{pan_gains, Dest, Id};
 
 use body::Body;
 use hand::{Hand, Seen, Want};

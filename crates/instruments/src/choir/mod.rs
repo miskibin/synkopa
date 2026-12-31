@@ -24,9 +24,8 @@ pub mod table;
 use std::sync::Arc;
 
 use crate::instbank::{Inst, Scratch};
-use crate::model::Id;
 use crate::piano::hall::{self, Hall};
-use crate::synth::{pan_gains, Dest};
+use crate::{pan_gains, Dest, Id};
 use singer::{Common, Direct, Rng, Singer, Wander};
 pub use singer::{Onset, Syllable};
 use table::Shapes;

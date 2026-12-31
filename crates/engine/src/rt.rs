@@ -9,6 +9,7 @@ use std::sync::atomic::{
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::instbank::RenderBank;
 use crate::model::{ButtonMode, CcControl, CcCurve, FxKind, Id, SamplerState};
 use crate::plug::{PlugBank, PlugInst};
 use crate::poly::{Patch, SynthBank, SynthInst};

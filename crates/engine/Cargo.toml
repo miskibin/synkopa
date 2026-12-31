@@ -27,6 +27,7 @@ path = "tests/rt_workers.rs"
 
 [dependencies]
 wave-audio-file.workspace = true
+wave-instruments.workspace = true
 wave-stretch.workspace = true
 rtrb.workspace = true
 realfft.workspace = true

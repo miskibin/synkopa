@@ -1,4 +1,4 @@
-// The Synkopa Guitar's knobs and factory presets, as `crates/engine/src/guitar/params.rs` has them
+// The Synkopa Guitar's knobs and factory presets, as `crates/instruments/src/guitar/params.rs` has them
 // (compared by guitarParity.test.ts), and how the engine shows its strings.
 import type { GuitarParam } from '../api/types';
 import { t, type TranslationKey } from './i18n';
@@ -52,7 +52,7 @@ const WAYS: [number, TranslationKey][] = [
 /** The keys that, held, change how the notes above them are played. */
 export const guitarSwitches = () => WAYS.map(([key, name]) => ({ key, name: t(name), on: false }));
 
-/** Telemetry of one guitar: four bytes a string (`crates/engine/src/guitar/bank.rs` `Seen`). */
+/** Telemetry of one guitar: four bytes a string (`crates/instruments/src/guitar/bank.rs` `Seen`). */
 export const GUITAR_BYTES = STRINGS * 4;
 export interface StringSeen { level: number; fret: number; held: boolean; moving: boolean; node: boolean; aside: number }
 /** String `s` of `strings`: level 0..1 (-89 dB .. full), finger in frets (0 open), how far it is pulled aside in semitones. */

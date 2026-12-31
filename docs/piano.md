@@ -1,7 +1,7 @@
 # Synkopa Piano
 
 A built-in concert grand, channel kind `piano`, computed string by string while it plays. There are no
-samples in it and nothing to install: `crates/engine/src/piano/`, with a 200 kB table of numbers.
+samples in it and nothing to install: `crates/instruments/src/piano/`, with a 200 kB table of numbers.
 
 ## Sound engine
 

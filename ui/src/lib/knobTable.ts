@@ -1,4 +1,4 @@
-// A computed instrument's settings as one table (`crates/engine/src/knobs.rs`): ranges, defaults and
+// A computed instrument's settings as one table (`crates/instruments/src/knobs.rs`): ranges, defaults and
 // factory presets, and the travel of a knob between 0 and 1.
 export interface TableKnob<P extends string> { id: P; min: number; max: number; def: number; log: boolean; live: boolean }
 export type KnobState<P extends string> = { preset?: string | null } & Record<P, number>;

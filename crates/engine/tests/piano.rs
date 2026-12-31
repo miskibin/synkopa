@@ -317,6 +317,21 @@ fn the_foot_pedal_belongs_to_the_piano_being_played() {
 }
 
 #[test]
+fn silence_is_silent_with_the_pedal_down() {
+    let mut p = dry(|_| ());
+    let knob = piano::params::KNOBS.iter().position(|k| k.id == "pedal").unwrap();
+    p.set_knob(knob, 100.0);
+    p.key_down(48, 0.9, DEST);
+    run(&mut p, 0.5);
+    p.set_knob(knob, 0.0); // the dampers start to fall
+    p.silence();
+    p.key_down(84, 0.01, DEST);
+    p.key_up(84);
+    p.silence();
+    assert_eq!(peak(&run(&mut p, 0.5)), 0.0);
+}
+
+#[test]
 fn stopping_ringing_strings_does_not_click() {
     let mut p = dry(|s| {
         s.pedal = 100.0;

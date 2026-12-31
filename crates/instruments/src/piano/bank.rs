@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 
 use super::{PianoInst, KEYS};
 use crate::instbank::InstBank;
-use crate::model::Id;
+use crate::Id;
 
 /// Piano channels the audio thread can hold.
 pub const MAX_PIANOS: usize = 128;
@@ -31,6 +31,11 @@ impl PianoBank {
     }
 }
 
+/// A level as shown: 0 still .. 255 full scale, 0.35 dB a step.
+pub fn level(x: f32) -> u8 {
+    (255.0 + 20.0 * x.max(1e-9).log10() / 0.35).clamp(0.0, 255.0) as u8
+}
+
 const NONE: Id = Id::MAX;
 
 /// What the pianos show, written by the audio callback, read for the telemetry frame.
@@ -53,7 +58,6 @@ impl Views {
     /// The sounding pianos: channel, pedal 0..1, and per string how strongly it moves, first as
     /// struck then as ringing along: 0 still .. 255 full scale, 0.35 dB a step.
     pub fn read(&self) -> Vec<(Id, f32, [u8; KEYS * 2])> {
-        let byte = |x: f32| (255.0 + 20.0 * x.max(1e-9).log10() / 0.35).clamp(0.0, 255.0) as u8;
         self.0
             .iter()
             .filter_map(|v| {
@@ -61,7 +65,7 @@ impl Views {
                 Some((
                     chan,
                     f32::from_bits(v.pedal.load(Relaxed)),
-                    std::array::from_fn(|i| byte(f32::from_bits(v.levels[i].load(Relaxed)))),
+                    std::array::from_fn(|i| level(f32::from_bits(v.levels[i].load(Relaxed)))),
                 ))
             })
             .collect()

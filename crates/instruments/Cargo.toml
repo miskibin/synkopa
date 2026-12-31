@@ -1,0 +1,13 @@
+[package]
+name = "wave-instruments"
+description = "Synkopa: the instruments computed without recordings (piano, choir, guitar), apart from the engine that plays them."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+realfft.workspace = true
+serde.workspace = true
+# portable SIMD: SSE2 on x86-64, NEON on Apple silicon
+wide = "1.8"

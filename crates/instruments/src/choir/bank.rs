@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 
 use super::{ChoirInst, PER_NOTE, POLY};
 use crate::instbank::InstBank;
-use crate::model::Id;
+use crate::Id;
 
 /// Choir channels the audio thread can hold.
 pub const MAX_CHOIRS: usize = 32;

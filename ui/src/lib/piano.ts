@@ -1,4 +1,4 @@
-// The Synkopa Piano's knobs and factory presets, as `crates/engine/src/piano/params.rs` has them
+// The Synkopa Piano's knobs and factory presets, as `crates/instruments/src/piano/params.rs` has them
 // (compared by pianoParity.test.ts).
 import type { PianoParam } from '../api/types';
 import { knobTable, tableKnob as k, type KnobPreset, type TableKnob } from './knobTable';

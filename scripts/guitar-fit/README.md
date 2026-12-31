@@ -6,7 +6,7 @@ as `lagrima.wav`; `lagrima.csv` says where its notes are.
 
 ```sh
 pip install numpy scipy soundfile
-python touch.py lagrima.wav lagrima.csv ../../crates/engine/src/guitar/touch.bin
+python touch.py lagrima.wav lagrima.csv ../../crates/instruments/src/guitar/touch.bin
 ```
 
 **`travel.bin`**, skin on the strings while the hand slides, from the same album's "Romance" and "Lágrima" (the same

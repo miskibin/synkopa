@@ -1,8 +1,8 @@
-// The choir's knobs and presets live in Rust (`crates/engine/src/choir/params.rs`) and in
+// The choir's knobs and presets live in Rust (`crates/instruments/src/choir/params.rs`) and in
 // `lib/choir.ts`: this reads the Rust source, so the two cannot drift apart.
 import { describe, expect, it } from 'vitest';
 import { CHOIR, CHOIR_KNOBS, CHOIR_PRESETS, choirParts, choirPlaces, gather, isSoloist, newSinger, partOf, singerAt, type Part } from './choir';
-import source from '../../../crates/engine/src/choir/params.rs?raw';
+import source from '../../../crates/instruments/src/choir/params.rs?raw';
 
 describe('Synkopa Choir settings', () => {
   it('match the engine', () => {

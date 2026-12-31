@@ -1,8 +1,8 @@
-// The piano's knobs and presets live in Rust (`crates/engine/src/piano/params.rs`) and in
+// The piano's knobs and presets live in Rust (`crates/instruments/src/piano/params.rs`) and in
 // `lib/piano.ts`: this reads the Rust source, so the two cannot drift apart.
 import { describe, expect, it } from 'vitest';
 import { PIANO_KNOBS, PIANO_PRESETS, pianoDefault, pianoDenorm, pianoError, pianoNorm, pianoPreset } from './piano';
-import source from '../../../crates/engine/src/piano/params.rs?raw';
+import source from '../../../crates/instruments/src/piano/params.rs?raw';
 
 describe('Synkopa Piano settings', () => {
   it('match the engine', () => {
