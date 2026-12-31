@@ -180,5 +180,15 @@ pub fn frame(
         w.u32(*chan as u32);
         w.0.extend(strings.iter().flatten());
     }
+    // Four (key, air) pairs packed into eight bytes per channel.
+    let flutes = shared.flutes.read();
+    if flutes.is_empty() {
+        return w.0;
+    }
+    w.u32(flutes.len() as u32);
+    for (chan, keys) in flutes {
+        w.u32(chan as u32);
+        w.0.extend_from_slice(&keys);
+    }
     w.0
 }

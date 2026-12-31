@@ -586,6 +586,12 @@ impl Engine {
                 let _ = cmd_tx.push(Cmd::PianoAdd(Box::new(crate::piano::PianoInst::from_knobs(ch.id, &knobs, sr, ir))));
                 continue;
             }
+            if let ChannelSrc::Flute { flute } = &ch.src {
+                let knobs = flute.values();
+                let ir = crate::piano::hall::ir(sr, crate::flute::ROOM);
+                let _ = cmd_tx.push(Cmd::FluteAdd(Box::new(crate::flute::FluteInst::from_knobs(ch.id, &knobs, sr, ir))));
+                continue;
+            }
             if let ChannelSrc::Choir { choir } = &ch.src {
                 let knobs = choir.values();
                 let ir = crate::piano::hall::ir(sr, crate::choir::params::resolve(&knobs).room);

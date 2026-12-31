@@ -20,7 +20,7 @@ export function markPlayCmd() { cmdAt = performance.now(); }
 export const tele = new TelemetryDecoder();
 /** Does this frame show something that moves: playback, a take, or sound on any insert or the input? */
 export function frameMoves(f: typeof tele.frame): boolean {
-  if (f.playing || f.previewing || f.recording || f.patBeat >= 0 || f.rec || f.patRec || f.pianos.size || f.choirs.size || f.guitars.size || f.inLevel > SILENT) return true;
+  if (f.playing || f.previewing || f.recording || f.patBeat >= 0 || f.rec || f.patRec || f.pianos.size || f.choirs.size || f.guitars.size || f.flutes.size || f.inLevel > SILENT) return true;
   for (const m of f.ins.values()) if (m.l > SILENT || m.r > SILENT) return true;
   return false;
 }

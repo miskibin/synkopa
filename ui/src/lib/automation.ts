@@ -5,8 +5,9 @@ import { t as tl, tName, type TranslationKey } from './i18n';
 import { keysDenorm, keysNorm, keysText, keysValue } from './keysKnobs';
 import { CHOIR, choirText } from './choir';
 import { GUITAR, guitarText } from './guitar';
+import { FLUTE, fluteText } from './flute';
 import { pianoDenorm, pianoKnob, pianoNorm, pianoText } from './piano';
-import { CLIP_GAIN_DB, MB_RELEASE, MB_RING, RES_DECAY_S, RES_EXCITER, RES_MOTION_TARGET, type AutoPoint, type AutoTarget, type CurveShape, type Automation, type Catalog, type Channel, type ChoirParam, type GuitarParam, type Clip, type Id, type Op, type Project, type PianoParam, type ResonatorParam, type Track } from '../api/types';
+import { CLIP_GAIN_DB, MB_RELEASE, MB_RING, RES_DECAY_S, RES_EXCITER, RES_MOTION_TARGET, type AutoPoint, type AutoTarget, type CurveShape, type Automation, type Catalog, type Channel, type ChoirParam, type GuitarParam, type FluteParam, type Clip, type Id, type Op, type Project, type PianoParam, type ResonatorParam, type Track } from '../api/types';
 import { insertTrackOps } from './clipOps';
 import { catalogFor, synthOf, synthParam } from './synth';
 
@@ -72,6 +73,7 @@ export function targetKey(t: AutoTarget): string {
     case 'piano': return 'gp:' + t.chanId + ':' + t.param;
     case 'choir': return 'choir:' + t.chanId + ':' + t.param;
     case 'guitar': return 'guitar:' + t.chanId + ':' + t.param;
+    case 'flute': return 'flute:' + t.chanId + ':' + t.param;
     case 'plugin': return 'pl:' + t.fxId + ':' + t.paramId;
     case 'pluginInst': return 'pi:' + t.chanId + ':' + t.paramId;
     case 'clipGain': return 'cg:' + t.id;
@@ -118,6 +120,11 @@ const RES_LABEL_KEY: Record<ResonatorParam, TranslationKey> = {
 const RES_EXC_KEYS: TranslationKey[] = ['b.res.excStrike', 'b.res.excPluck', 'b.res.excBow', 'b.res.excDust'];
 const RES_MT_KEYS: TranslationKey[] = ['b.res.mtPosition', 'b.res.mtBrightness', 'b.res.mtShimmer'];
 
+export const FLUTE_LABEL_KEY: Record<FluteParam, TranslationKey> = {
+  breath: 'd.ch.breath', brightness: 'b.res.brightness', vibrato: 'd.ch.vibrato', rate: 'd.fl.rate',
+  attack: 'd.ch.attack', release: 'd.ch.release', legato: 'd.fl.legato', dynamics: 'd.gp.dynamics',
+  space: 'b.res.space', tune: 'd.ch.tune', section: 'b.res.ensemble', flutter: 'd.fl.flutter', body: 'd.fl.body',
+};
 export const CHOIR_LABEL_KEY: Record<ChoirParam, TranslationKey> = {
   section: 'd.ch.section', voices: 'd.ch.voices', singer: 'd.ch.singer', text: 'd.ch.text', solo: 'd.ch.solo', lyrics: 'd.ch.lyrics', front: 'd.ch.front', open: 'd.ch.open', hum: 'd.ch.hum',
   strength: 'd.ch.strength', vibrato: 'd.ch.vibrato', human: 'd.ch.human', life: 'd.ch.life', breath: 'd.ch.breath', tone: 'd.ch.tone', attack: 'd.ch.attack', release: 'd.ch.release',
@@ -167,6 +174,7 @@ export function targetAlive(p: Project, t: AutoTarget, cat?: Catalog | null): bo
     case 'piano': return pianoKnob(t.param)?.live && (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'piano');
     case 'choir': return CHOIR.knob(t.param)?.live && (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'choir');
     case 'guitar': return !!GUITAR.knob(t.param)?.live && (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'guitar');
+    case 'flute': return FLUTE.knob(t.param)?.live && (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'flute');
     case 'resonator': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'resonator');
     case 'pluginInst': return (p.channels ?? []).some(c => c.id === t.chanId && c.kind === 'plugin');
     case 'clipGain': case 'clipPan': return !!clipOf(p, t.id);
@@ -192,6 +200,7 @@ export function normalize(p: Project, cat: Catalog | null, t: AutoTarget, x: num
     case 'piano': return pianoNorm(t.param, x);
     case 'choir': return CHOIR.norm(t.param, x);
     case 'guitar': return GUITAR.norm(t.param, x);
+    case 'flute': return FLUTE.norm(t.param, x);
     case 'synth': {
       const d = cat && synthDef(p, cat, t);
       if (!d) return c01(x);
@@ -225,6 +234,7 @@ export function denormalize(p: Project, cat: Catalog | null, t: AutoTarget, v: n
     case 'piano': return pianoDenorm(t.param, v);
     case 'choir': return CHOIR.denorm(t.param, v);
     case 'guitar': return GUITAR.denorm(t.param, v);
+    case 'flute': return FLUTE.denorm(t.param, v);
     case 'synth': {
       const d = cat && synthDef(p, cat, t);
       if (!d) return v;
@@ -263,6 +273,7 @@ export function readTarget(p: Project, t: AutoTarget): number | null {
     case 'piano': { const c = chanOf(p, t.chanId); return c?.kind === 'piano' ? c.piano[t.param] : null; }
     case 'choir': { const c = chanOf(p, t.chanId); return c?.kind === 'choir' ? c.choir[t.param] : null; }
     case 'guitar': { const c = chanOf(p, t.chanId); return c?.kind === 'guitar' ? c.guitar[t.param] : null; }
+    case 'flute': { const c = chanOf(p, t.chanId); return c?.kind === 'flute' ? c.flute[t.param] : null; }
     case 'resonator': { const c = chanOf(p, t.chanId); return c?.kind === 'resonator' ? c.resonator[t.param] : null; }
     case 'synth': {
       const s = chanOf(p, t.chanId); const c = s && synthOf(s); if (!c) return null;
@@ -321,6 +332,7 @@ export function writeTargetOps(p: Project, t: AutoTarget, x: number): Op[] | nul
     case 'piano': return chan(t.chanId, c => (c.kind === 'piano' ? { ...c, piano: { ...c.piano, preset: null, [t.param]: x } } : null));
     case 'choir': return chan(t.chanId, c => (c.kind === 'choir' ? { ...c, choir: { ...c.choir, preset: null, [t.param]: x } } : null));
     case 'guitar': return chan(t.chanId, c => (c.kind === 'guitar' ? { ...c, guitar: { ...c.guitar, preset: null, [t.param]: x } } : null));
+    case 'flute': return chan(t.chanId, c => (c.kind === 'flute' ? { ...c, flute: { ...c.flute, preset: null, [t.param]: x } } : null));
     case 'resonator': return chan(t.chanId, c => (c.kind === 'resonator' ? { ...c, resonator: { ...c.resonator, preset: null, [t.param]: x } } : null));
     case 'synth': return chan(t.chanId, c => (c.kind === 'synth' ? { ...c, synth: { ...c.synth, params: { ...c.synth.params, [t.param]: x } } }
       : c.kind === 'hybrid' ? { ...c, hybrid: { ...c.hybrid, params: { ...c.hybrid.params, [t.param]: x } } } : null));
@@ -508,7 +520,7 @@ export function homeTrack(p: Project, target: AutoTarget): number | null {
     case 'trackVol': { const i = p.tracks.findIndex(t => t.id === target.id); return i >= 0 ? i : null; }
     case 'clipGain': case 'clipPan': return clipOf(p, target.id)?.track ?? null;
     case 'chanVol': case 'chanPan': return playing(target.id);
-    case 'synth': case 'keys': case 'musicBox': case 'resonator': case 'piano': case 'choir': case 'guitar': case 'pluginInst': return playing(target.chanId);
+    case 'synth': case 'keys': case 'musicBox': case 'resonator': case 'piano': case 'choir': case 'guitar': case 'flute': case 'pluginInst': return playing(target.chanId);
   }
 }
 
@@ -605,6 +617,7 @@ export function targetLabel(p: Project, cat: Catalog | null, t: AutoTarget, para
     case 'piano': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tl(PIANO_LABEL_KEY[t.param]);
     case 'choir': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tl(CHOIR_LABEL_KEY[t.param]);
     case 'guitar': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tl(GUITAR_LABEL_KEY[t.param]);
+    case 'flute': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tl(FLUTE_LABEL_KEY[t.param]);
     case 'resonator': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tl(RES_LABEL_KEY[t.param]);
     case 'synth': return (chanOf(p, t.chanId)?.name ?? '?') + ' · ' + tName((cat && synthDef(p, cat, t)?.label) ?? t.param);
     case 'clipGain': case 'clipPan': {
@@ -645,6 +658,7 @@ export function autoValueText(p: Project, cat: Catalog | null, t: AutoTarget, v:
     case 'piano': return pianoText(t.param, x);
     case 'choir': return choirText(t.param, x);
     case 'guitar': return guitarText(t.param, x);
+    case 'flute': return fluteText(t.param, x);
     case 'resonator': {
       if (t.param === 'decay') return x >= 1 ? x.toFixed(2) + ' s' : Math.round(x * 1000) + ' ms';
       if (t.param === 'exciter') return tl(RES_EXC_KEYS[Math.round(x)] ?? RES_EXC_KEYS[0]);

@@ -353,6 +353,9 @@ export type PianoParam =
   | 'hammer' | 'dynamics' | 'unison' | 'sustain' | 'resonance' | 'action'
   | 'lid' | 'distance' | 'width' | 'space' | 'room' | 'tune' | 'pedal' | 'soft';
 export type PianoState = { preset?: string | null } & Record<PianoParam, number>;
+export type FluteParam = 'breath' | 'brightness' | 'vibrato' | 'rate' | 'attack' | 'release' | 'legato' | 'dynamics' | 'space' | 'tune' | 'section' | 'flutter' | 'body';
+export type FluteState = { preset?: string | null } & Record<FluteParam, number>;
+
 /** Synkopa Choir's settings (ranges, units and presets: lib/choir.ts, as `crates/engine/src/choir/params.rs`). */
 export type ChoirParam =
   | 'section' | 'voices' | 'singer' | 'text' | 'solo' | 'lyrics' | 'front' | 'open' | 'hum' | 'strength' | 'vibrato' | 'human' | 'life'
@@ -501,6 +504,7 @@ export type ChannelSrc =
   | { kind: 'piano'; piano: PianoState }
   | { kind: 'choir'; choir: ChoirState }
   | { kind: 'guitar'; guitar: GuitarState }
+  | { kind: 'flute'; flute: FluteState }
   | { kind: 'plugin'; plugin: PluginRef };
 /**
  * A Channel Rack row, global to the project (every pattern can have notes for it).
@@ -1032,6 +1036,8 @@ export type AutoTarget =
   | { kind: 'choir'; chanId: Id; param: ChoirParam }
   /** A Synkopa Guitar channel's knob. */
   | { kind: 'guitar'; chanId: Id; param: GuitarParam }
+  /** A Synkopa Flute channel's knob (one that is `live` in lib/flute.ts). */
+  | { kind: 'flute'; chanId: Id; param: FluteParam }
   /** A hosted plugin parameter (`paramId` as `pluginParams` reports it: VST3 id, LV2 port index); values are normalized 0..1. */
   | { kind: 'plugin'; fxId: Id; paramId: number }
   /** A parameter of the plugin instrument a Channel Rack channel hosts (`chanId`); `paramId` and values as for `plugin`. */

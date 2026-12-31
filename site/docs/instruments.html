@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Play and shape Synkopa’s Sampler, Synthesizer, Synkopa Piano, Synkopa Choir, Synkopa Guitar, sampled instruments, Music Box and Resonator, and layer them in a Patcher.">
+  <meta name="description" content="Play and shape Synkopa’s Sampler, Synthesizer, Synkopa Piano, Synkopa Choir, Synkopa Guitar, Synkopa Flute, sampled instruments, Music Box and Resonator, and layer them in a Patcher.">
   <title>Free sampler, synth and orchestral instruments · Synkopa</title>
   <link rel="icon" href="images/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -112,6 +112,7 @@
           <a href="#synkopa-piano">Synkopa Piano</a>
           <a href="#synkopa-choir">Synkopa Choir</a>
           <a href="#synkopa-guitar">Synkopa Guitar (beta)</a>
+          <a href="#synkopa-flute">Synkopa Flute</a>
           <a href="#music-box">Music Box</a>
           <a href="#resonator">Resonator</a>
           <a href="#amber">Amber</a>
@@ -133,6 +134,7 @@
               <tr><td><a href="#synkopa-piano"><strong>Synkopa Piano</strong></a></td><td>Solo piano, accompaniment and anything that lives from the pedal: a concert grand computed string by string. Nothing to download.</td><td><strong>Synkopa Piano</strong></td></tr>
               <tr><td><a href="#synkopa-choir"><strong>Synkopa Choir</strong></a></td><td>A soprano over a quiet song, held choir chords, humming: singers computed one by one. Nothing to download.</td><td><strong>Synkopa Choir</strong></td></tr>
               <tr><td><a href="#synkopa-guitar"><strong>Synkopa Guitar</strong></a> (beta)</td><td>Classical guitar pieces, broken chords, slides and legato lines, with a fretboard to play on. Nothing to download.</td><td><strong>Synkopa Guitar (beta)</strong></td></tr>
+              <tr><td><a href="#synkopa-flute"><strong>Synkopa Flute</strong></a></td><td>Solo lines and small sections with breath, slurs and vibrato. Nothing to download.</td><td><strong>Synkopa Flute</strong></td></tr>
               <tr><td><a href="#music-box"><strong>Music Box</strong></a></td><td>Delicate bell-like melodies for intros and lullabies. Nothing to download.</td><td><strong>Music Box</strong></td></tr>
               <tr><td><a href="#resonator"><strong>Resonator</strong></a></td><td>Physical modeling: strike, pluck, bow or dust strings, wood bars, glass bells, metal plates and membranes on one screen. Nothing to download.</td><td><strong>Resonator</strong></td></tr>
               <tr><td><a href="#amber"><strong>Amber</strong></a></td><td>Warm analog-style keys, pads, basses and leads, quick to shape by hand. It is a VST3 plugin that comes with Synkopa.</td><td><strong>Synkopa Amber</strong> under <strong>Plugin instruments</strong></td></tr>
@@ -942,7 +944,7 @@
         </section>
 
         <section>
-          <h2 id="synkopa-guitar" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#synth"></use></svg>Synkopa Guitar (beta)</h2>
+          <h2 id="synkopa-guitar" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#guitar"></use></svg>Synkopa Guitar (beta)</h2>
           <p>A classical guitar that Synkopa computes string by string as you play. Add it with <strong>+ Channel → Synkopa Guitar (beta)</strong>.</p>
           <p><strong>It is a beta.</strong> Its sound will still change, and a song that uses it may sound different after an update. Before you finish a song with it, turn the part into audio with <a href="arrangement.html#consolidate">Consolidate this track</a>. Fast runs high up the neck are its weakest spot for now.</p>
           <figure class="plugin-shot">
@@ -971,6 +973,24 @@
           </ul>
           <p>Every knob can be automated or mapped to a MIDI controller: right-click it. The ten presets run from <strong>Fingertips</strong> to <strong>Flamenco</strong> and <strong>Chapel</strong>.</p>
           <p>The sounds of the hands are short pieces of <a href="https://archive.org/details/jamendo-170782">Mark Bodino's recordings</a> of <em>Lágrima</em> and <em>Romance</em> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>), so credit him when you publish music made with this guitar, or turn <strong>Fingers</strong> to 0. The boxes were fitted to <a href="https://zenodo.org/records/4604577">Robert Mores' measurements</a> (CC BY 4.0) and to guitar notes of the University of Iowa.</p>
+        </section>
+
+        <section>
+          <h2 id="synkopa-flute" class="plugin-title"><svg class="plugin-icon" aria-hidden="true" width="24" height="24"><use href="images/plugin-icons.svg#flute"></use></svg>Synkopa Flute</h2>
+          <p>Choose <strong>+ Channel → Synkopa Flute</strong> or press <kbd>Shift</kbd>+<kbd>F6</kbd> and search for it. It computes each player as you play. For the recorded instrument, choose <strong>Synkopa Instruments → Flute</strong> instead.</p>
+          <figure class="plugin-shot">
+            <a class="shot" href="images/plugin-synkopa-flute.webp"><img src="images/plugin-synkopa-flute.webp" width="980" height="462" alt="Synkopa Flute playing a note. The moving air and lit pads follow the strongest player. The keyboard shows all sounding notes." loading="lazy"></a>
+          </figure>
+          <p>Click or drag along the keyboard. Click lower on a key to play louder. You can also drag from the foot of the flute towards the mouthpiece to play higher. Choose a body above the flute. <strong>Concert</strong> plays C4–C7, <strong>Alto in G</strong> G3–G6, <strong>Traverso</strong> D4–D6 and <strong>Piccolo</strong> D5–C8. Use sounding pitches. Changing the body affects the next attack. Notes outside it play the nearest end note. The lit pads show a simplified fingering. The project saves the body. Only the knobs can be automated.</p>
+          <h3>Play a phrase</h3>
+          <ol>
+            <li>Start with <strong>Concert Solo</strong>. In the Piano roll, overlap different notes by 20–45 ms to slur them. The air continues as the fingering changes. On a keyboard, hold one key and press the next. Lift the new key to slur back to the last key still held. The sustain pedal holds the final note once all keys are up.</li>
+            <li>Leave a short gap to tongue a note within one breath. A rest of 95 ms or more starts a fresh breath. Repeated notes always get a new attack. Lower the velocity towards the end of a phrase and lengthen <strong>Release</strong> for a softer finish.</li>
+            <li>Strike up to four notes together for separate players. Set <strong>Legato</strong> to zero for independent lines. At maximum, overlaps up to 150 ms in the Piano roll can slur. Notes starting within 32 ms form a chord.</li>
+          </ol>
+          <p>Raise <strong>Breath</strong> for a closer sound. Try a soft low note, then play it louder to hear the tone brighten. <strong>Brightness</strong> brings out the upper harmonics and <strong>Dynamics</strong> adjusts velocity sensitivity. <strong>Attack</strong> sets how quickly the pitch emerges. <strong>Flutter</strong> rolls the tongue.</p>
+          <p>Short notes can stay straight. Use <strong>Vibrato</strong> and <strong>Rate</strong> to shape the pulse on longer notes. Hold the last note in the Piano roll to hear it swell and soften. Leave a rest after it to hear the pitch fall and the air fade. <strong>Release</strong> sets how long that takes.</p>
+          <p>Try <strong>Close Whisper</strong> for a quiet solo or <strong>Three Flutes</strong> for a wider sound. <strong>Ensemble</strong> brings in two players with separate breathing, timing and vibrato, <strong>Tune</strong> shifts pitch in cents and <strong>Space</strong> adds room sound. Right-click a knob for automation or <strong>Link to controller</strong>.</p>
         </section>
 
         <section>

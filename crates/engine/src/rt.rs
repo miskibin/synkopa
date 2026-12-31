@@ -118,6 +118,8 @@ pub struct Shared {
     pub choirs: crate::choir::bank::Views,
     /// The strings and the left hand of every sounding guitar.
     pub guitars: crate::guitar::bank::Views,
+    /// Fingerings and airflow of sounding flutes.
+    pub flutes: crate::flute::bank::Views,
     /// What the times in `keys` count from.
     born: Instant,
 }
@@ -328,6 +330,7 @@ impl Shared {
             pianos: Default::default(),
             choirs: Default::default(),
             guitars: Default::default(),
+            flutes: Default::default(),
             born: Instant::now(),
         }
     }
@@ -1163,6 +1166,11 @@ pub enum TargetRt {
     },
     /// A guitar channel's knob (index into `guitar::params::KNOBS`).
     Guitar {
+        chan: Id,
+        idx: usize,
+    },
+    /// A flute channel's knob (index into `flute::params::KNOBS`).
+    Flute {
         chan: Id,
         idx: usize,
     },
@@ -2174,6 +2182,18 @@ pub enum Cmd {
         knobs: [f32; crate::guitar::params::N],
     },
     GuitarRemove(Id),
+    /// A flute channel's instrument, made off the audio thread (replaces one of the same channel).
+    FluteAdd(Box<crate::flute::FluteInst>),
+    FluteKnobs {
+        chan: Id,
+        knobs: [f32; crate::flute::params::N],
+    },
+    /// The room a flute channel stands in, worked out off the audio thread.
+    FluteRoom {
+        chan: Id,
+        ir: Arc<crate::piano::hall::Ir>,
+    },
+    FluteRemove(Id),
     /// A plugin-instrument channel's instance, made off the audio thread (replaces one of the
     /// same channel).
     PlugAdd(Box<PlugInst>),
@@ -2191,6 +2211,7 @@ pub enum Garbage {
     Room(Arc<crate::piano::hall::Ir>),
     Choir(Box<crate::choir::ChoirInst>),
     Guitar(Box<crate::guitar::GuitarInst>),
+    Flute(Box<crate::flute::FluteInst>),
     ResFx(Vec<crate::resonator::FxSlot>),
     Plug(Box<PlugInst>),
     Patch(Box<Patch>),
@@ -2999,6 +3020,9 @@ impl Rt {
                             if let Some(s) = self.synths.guitars.get(c.id) {
                                 s.all_notes_off();
                             }
+                            if let Some(s) = self.synths.flutes.get(c.id) {
+                                s.all_notes_off();
+                            }
                             if let Some(s) = self.plugs.get(c.id) {
                                 s.all_notes_off();
                             }
@@ -3313,6 +3337,10 @@ impl Rt {
                                 if let Some(s) = self.synths.guitars.get(chan) {
                                     s.key_down(key, vel, Dest::Insert(ins));
                                 }
+                            } else if ch.kind == VoiceKind::Flute {
+                                if let Some(s) = self.synths.flutes.get(chan) {
+                                    s.key_down(key, vel, Dest::Insert(ins));
+                                }
                             } else if ch.kind == VoiceKind::Plugin {
                                 if let Some(s) = self.plugs.get(chan) {
                                     s.key_down(key, vel, Dest::Insert(ins));
@@ -3469,6 +3497,26 @@ impl Rt {
                 Cmd::GuitarRemove(id) => {
                     if let Some(old) = self.synths.guitars.remove(id) {
                         self.trash(Garbage::Guitar(old));
+                    }
+                }
+                Cmd::FluteAdd(s) => {
+                    if let Some(old) = self.synths.flutes.add(s) {
+                        self.trash(Garbage::Flute(old));
+                    }
+                }
+                Cmd::FluteKnobs { chan, knobs } => {
+                    if let Some(s) = self.synths.flutes.get(chan) {
+                        s.set_knobs(&knobs);
+                    }
+                }
+                Cmd::FluteRoom { chan, ir } => {
+                    for old in self.synths.flutes.set_hall(chan, ir).into_iter().flatten() {
+                        self.trash(Garbage::Room(old));
+                    }
+                }
+                Cmd::FluteRemove(id) => {
+                    if let Some(old) = self.synths.flutes.remove(id) {
+                        self.trash(Garbage::Flute(old));
                     }
                 }
                 Cmd::ResFx(fx) => {
@@ -4348,6 +4396,8 @@ impl Rt {
         self.synths.choirs.publish(&self.shared.choirs);
         self.synths.guitars.render(n, &mut g.track_bufs, &mut g.inserts, &mut g.track_dirty, &self.timeline.chans, self.pool.as_ref());
         self.synths.guitars.publish(&self.shared.guitars);
+        self.synths.flutes.render(n, &mut g.track_bufs, &mut g.inserts, &mut g.track_dirty, &self.timeline.chans, self.pool.as_ref());
+        self.synths.flutes.publish(&self.shared.flutes);
         if !self.plugs.is_empty() {
             let ctx = match pat_ctx {
                 Some(b) => ProcessCtx { sample_rate: sr, bpm: ctx_bpm, beat: b, playing: true },
@@ -5132,6 +5182,10 @@ pub(crate) fn play(
         if let Some(s) = synths.guitars.get(ch.id) {
             s.note(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel, dest, pan, gain, fine);
         }
+    } else if ch.kind == VoiceKind::Flute {
+        if let Some(s) = synths.flutes.get(ch.id) {
+            s.note(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel, dest, pan, gain, fine);
+        }
     } else if ch.kind == VoiceKind::Plugin {
         // the level on top goes to the instance's output, not into the velocity (a plugin's
         // velocity changes its timbre)
@@ -5212,6 +5266,11 @@ fn slide(voices: &mut VoicePool, synths: &mut SynthBank, ch: &ChanRt, delay: u32
         }
         VoiceKind::Guitar => {
             if let Some(s) = synths.guitars.get(ch.id) {
+                s.slide(delay, key, len.max(0.0) as u32);
+            }
+        }
+        VoiceKind::Flute => {
+            if let Some(s) = synths.flutes.get(ch.id) {
                 s.slide(delay, key, len.max(0.0) as u32);
             }
         }
@@ -6291,6 +6350,11 @@ fn write_target(
         }
         TargetRt::Guitar { chan, idx } => {
             if let (Some(s), Some(k)) = (synths.guitars.get(chan), crate::guitar::params::KNOBS.get(idx)) {
+                s.set_knob(idx, k.denorm(v));
+            }
+        }
+        TargetRt::Flute { chan, idx } => {
+            if let (Some(s), Some(k)) = (synths.flutes.get(chan), crate::flute::params::KNOBS.get(idx)) {
                 s.set_knob(idx, k.denorm(v));
             }
         }

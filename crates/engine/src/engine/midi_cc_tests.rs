@@ -54,6 +54,7 @@ fn project() -> Project {
     p.channels.push(Channel::new(105, "Grand", "#ffff00", ChannelSrc::Piano { piano: Default::default() }));
     p.channels.push(Channel::new(106, "Choir", "#ffff00", ChannelSrc::Choir { choir: Default::default() }));
     p.channels.push(Channel::new(107, "Guitar", "#ffff00", ChannelSrc::Guitar { guitar: Default::default() }));
+    p.channels.push(Channel::new(108, "Flute", "#ffff00", ChannelSrc::Flute { flute: Default::default() }));
     let synth = p.channels.iter_mut().find(|c| c.id == 101).unwrap();
     synth.vol = 0.8;
     synth.pan = 0.5;
@@ -251,6 +252,10 @@ fn project_value_reads_every_parameter_family() {
     for k in crate::guitar::params::KNOBS.iter() {
         let v = project_value(&p, &AutoTarget::Guitar { chan_id: 107, param: k.id.into() });
         assert_eq!(v.is_some(), k.live, "guitar {}", k.id);
+    }
+    for k in crate::flute::params::KNOBS.iter() {
+        let v = project_value(&p, &AutoTarget::Flute { chan_id: 108, param: k.id.into() });
+        assert_eq!(v.is_some(), k.live, "flute {}", k.id);
     }
     assert!(project_value(&p, &AutoTarget::Synth { chan_id: 101, param: sparam }).is_some());
     // nothing outside the project: raw selected-channel targets, hosted plugins, gone ids

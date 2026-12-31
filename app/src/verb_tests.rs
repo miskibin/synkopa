@@ -501,6 +501,21 @@ fn keys_articulations_are_named_or_listed() {
 }
 
 #[test]
+fn flute_and_guitar_presets_reach_their_own_channels() {
+    let h = Headless::new(Project::empty());
+    let add = |args: serde_json::Value| control(&h, "channels", &args, None, None).unwrap()["added"].as_u64().unwrap();
+    let guitar = add(json!({ "guitar": true }));
+    let flute = add(json!({ "flute": true }));
+    for (id, preset) in [(guitar, "Flamenco"), (flute, "Piccolo")] {
+        control(&h, "channels", &json!({ "ch": id, "preset": preset }), None, None).unwrap();
+    }
+    let wave_engine::ChannelSrc::Flute { flute } = chan(&h, flute).src else { panic!("not a flute") };
+    let wave_engine::ChannelSrc::Guitar { guitar } = chan(&h, guitar).src else { panic!("not a guitar") };
+    assert_eq!(flute.body, 3.0);
+    assert_eq!(guitar.preset.as_deref(), Some("Flamenco"));
+}
+
+#[test]
 fn a_music_box_channel_is_added_and_takes_its_knobs() {
     let h = Headless::new(Project::empty());
     let id = control(&h, "channels", &json!({ "musicbox": true }), None, None).unwrap()["added"].as_u64().unwrap();
@@ -530,7 +545,7 @@ fn a_synth_preset_is_loaded_or_named_in_the_refusal() {
     };
     let sid = control(&h, "channels", &json!({ "sample": src }), None, None).unwrap()["added"].as_u64().unwrap();
     let e = control(&h, "channels", &json!({ "ch": sid, "preset": "" }), None, None).unwrap_err();
-    assert!(e.contains("is not a synth, Hybrid, Resonator, Synkopa Piano, Synkopa Choir or Synkopa Guitar"), "{e}");
+    assert!(e.contains("is not a synth, Hybrid, Resonator, Synkopa Piano, Synkopa Choir, Synkopa Guitar or Synkopa Flute"), "{e}");
 }
 
 #[test]

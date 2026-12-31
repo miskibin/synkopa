@@ -9,6 +9,7 @@ shown in the app after an update and is published as the release notes (see
 ### Added
 
 - **Synkopa Guitar (beta)**, a classical guitar computed string by string (**+ Channel → Synkopa Guitar (beta)**). Its window is the guitar itself: press a string at a fret to play it, drag along the string for legato or across the strings for a chord, and watch the fingers and strings move with your notes. Slide notes glide along the fretboard, low keys switch to palm mute, harmonics, strums and more, and short sounds of real hands lead into the notes. Ten presets. It is a beta: the sound will still change, and songs that use it may change with it.
+- **Synkopa Flute** plays concert flute, alto, wooden traverso and piccolo without samples. Overlap notes for a slur or leave a gap for a fresh attack. Eight presets range from Close Whisper to Three Flutes.
 
 - **Synkopa Choir can sing words, in Latin (beta).** Turn on **Latin lyrics** in its window, double-click a note in the Piano roll, type `Ave verum corpus` into **Lyric**, and the line is split into syllables and laid on your notes. The choir sings each vowel on the beat and the consonants just before it, with the pronunciation of church Latin. The consonants still sound a little artificial, so it is off until you turn it on.
 - **Lyrics show on the notes in the Piano roll**, and a whole line can be typed at once: each syllable goes to the next note or chord.

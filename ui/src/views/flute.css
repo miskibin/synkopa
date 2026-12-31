@@ -1,0 +1,22 @@
+.chanwin:has(.fl-panel), .gp-panel.fl-panel { --gp-brass: #87dac6; --gp-ink: #e2ece9; --gp-dim: #a7b9b6; }
+.fl-view { display: block; width: 100%; aspect-ratio: 980/350; min-height: 205px; touch-action: none; cursor: pointer; }
+.fl-panel .gp-group > header { color: var(--gp-dim); }
+.fl-panel .gp-knobs { flex-wrap: wrap; }
+.fl-panel .gp-group { flex-basis: 145px; }
+.fl-panel .gp-group:nth-child(2) { flex-basis: 215px; }
+.fl-panel .gp-presets { max-height: clamp(150px, 30vw, 235px); overflow-y: auto; }
+
+.fl-bodies {
+  position: absolute; top: 11px; right: 16px; display: flex; align-items: center;
+  font-size: 12px; color: var(--gp-dim); gap: 2px;
+}
+.fl-bodies button { color: inherit; background: transparent; padding: 5px 8px; border: 0; border-radius: 4px; }
+.fl-bodies button:hover { color: var(--gp-ink); background: #ffffff10; }
+.fl-bodies button[aria-pressed=true] { color: var(--gp-brass); background: #87dac620; }
+.fl-bodies output { padding-left: 9px; font-variant-numeric: tabular-nums; }
+.fl-panel { container-type: inline-size; }
+@container (width < 620px) {
+  .fl-bodies { top: 40px; right: 6px; font-size: 11px; }
+  .fl-bodies button { padding: 3px 4px; }
+  .fl-panel .gp-stage { padding-top: 40px; }
+}

@@ -930,6 +930,11 @@ pub enum ChannelSrc {
         #[serde(default)]
         guitar: GuitarState,
     },
+    /// Synkopa Flute: computed concert flute (see `crate::flute`).
+    Flute {
+        #[serde(default)]
+        flute: FluteState,
+    },
     /// Hybrid: a recording of a Synkopa Instruments instrument layered with the synth's
     /// oscillators in one voice (see `crate::poly::voice::Layer`).
     Hybrid {
@@ -1573,6 +1578,7 @@ impl Default for MusicBoxState {
 }
 
 pub use crate::choir::params::ChoirState;
+pub use crate::flute::params::FluteState;
 pub use crate::guitar::params::GuitarState;
 pub use crate::piano::params::PianoState;
 
@@ -2588,6 +2594,11 @@ pub enum AutoTarget {
         chan_id: Id,
         param: String,
     },
+    /// A Synkopa Flute channel's knob (an id of `crate::flute::params::KNOBS` that is `live`).
+    Flute {
+        chan_id: Id,
+        param: String,
+    },
     /// A hosted plugin parameter (`param_id` is the plugin's own id, as
     /// `plugin_params` reports it: VST3 parameter id, LV2 control port index).
     /// The envelope value is normalized 0..1 (LV2: over the port's range).
@@ -3583,6 +3594,9 @@ impl Project {
             }
             if let ChannelSrc::Guitar { guitar } = &mut ch.src {
                 guitar.normalize();
+            }
+            if let ChannelSrc::Flute { flute } = &mut ch.src {
+                flute.normalize();
             }
             if let ChannelSrc::Keys { keys } = &mut ch.src {
                 use crate::keys::{VIBRATO, VIBRATO_RATE};
