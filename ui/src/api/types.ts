@@ -358,7 +358,7 @@ export type FluteState = { preset?: string | null } & Record<FluteParam, number>
 
 /** Synkopa Choir's settings (ranges, units and presets: lib/choir.ts, as `crates/engine/src/choir/params.rs`). */
 export type ChoirParam =
-  | 'section' | 'voices' | 'singer' | 'text' | 'solo' | 'front' | 'open' | 'hum' | 'strength' | 'vibrato' | 'human' | 'life'
+  | 'section' | 'voices' | 'singer' | 'text' | 'solo' | 'lyrics' | 'front' | 'open' | 'hum' | 'strength' | 'vibrato' | 'human' | 'life'
   | 'breath' | 'tone' | 'attack' | 'release' | 'glide' | 'inhale' | 'width' | 'space' | 'room' | 'tune';
 export type ChoirState = { preset?: string | null } & Record<ChoirParam, number>;
 /** Synkopa Guitar's knobs (ranges and presets: lib/guitar.ts, as `crates/engine/src/guitar/params.rs`). */
@@ -544,8 +544,9 @@ export type Channel = {
  * as the note-on's tuning, which it may ignore. A slide note's own `fine` is ignored. */
 /** `slide`: an FL slide note. It starts no sound; the channel's sounding notes glide by the distance
  * from the highest of them to its key, over its length (sampler, Keys and Synth channels; plugins ignore it). */
-/** `lyric`: the syllable this note sings on a Voice channel (`br` = breath, `-` = rest); absent = carry
- * the previous note's vowel. Ignored by every other channel kind. */
+/** `lyric`: the syllable this note sings (`br` = breath, `-` = rest); absent = carry the previous note's
+ * vowel. Synkopa Choir channels with `lyrics` on sing it as Latin (a hyphen at its end joins it to the next syllable of the
+ * word), Bake voice through a voicebank; every other channel ignores it. */
 export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean; lyric?: string; /** The tablature string it is played on (1 = the highest); absent = the tab picks. */ string?: number }
 /** `len` in beats; `swing` 0..1 (absent = 0). Notes at or past `len` are kept but hidden and silent. */
 /**
