@@ -23,7 +23,11 @@ convolution). Up to 24 notes of 16 singers per channel.
   same for one note.
 - **One line** takes the voice over from the last note whatever its length: a soloist never sings two notes.
 - **A held note lives**: vibrato that comes in late and at each singer's own rate, slow drift of pitch and
-  strength, and small movements of the colour. In a section the singers differ in all of it.
+  strength, and small movements of the colour. In a section the singers differ in all of it. A soloist's vibrato
+  is as wide low in the voice as high, and holds its strength more evenly than a singer in a section.
+- **A section is not a stack of soloists.** With four or more singers on a note each sings with less edge, and a
+  wide bell (`SOFT`, -4.5 dB at 1.75 kHz) thins the range where the partials of many voices beat against each
+  other, which sounds rough. The vibrato stays: narrowing it lowers the roughness further but sounds like an organ.
 - **Text**: a soft *ma* or *la* on every new note, or a line of Italian words whose vowels lean towards the pad's.
 - **Breath**: singers who rested before a phrase draw breath for it.
 

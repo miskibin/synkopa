@@ -34,10 +34,10 @@ const solo = { voices: 1, text: 3, solo: 1, human: 130, attack: 100, release: 10
 /** What each preset changes against the defaults. */
 export const CHOIR_PRESETS: KnobPreset<ChoirParam>[] = [
   { name: 'Choir', set: {} },
-  { name: 'Soprano', set: { ...solo, section: 3, vibrato: 58, glide: 165, space: 38 } },
-  { name: 'Alto', set: { ...solo, section: 4, vibrato: 50, glide: 155, space: 36 } },
-  { name: 'Tenor', set: { ...solo, section: 5, singer: 3, vibrato: 46, life: 130, tone: -2, glide: 145, space: 34 } },
-  { name: 'Baritone', set: { ...solo, section: 5, singer: 2, vibrato: 42, life: 140, tone: -3.5, glide: 143, space: 34 } },
+  { name: 'Soprano', set: { ...solo, section: 3, vibrato: 72, glide: 165, space: 38 } },
+  { name: 'Alto', set: { ...solo, section: 4, vibrato: 74, glide: 155, space: 36 } },
+  { name: 'Tenor', set: { ...solo, section: 5, singer: 3, vibrato: 62, life: 130, tone: -2, glide: 145, space: 34 } },
+  { name: 'Baritone', set: { ...solo, section: 5, singer: 2, vibrato: 62, life: 140, tone: -3.5, glide: 143, space: 34 } },
   { name: 'Bass', set: { ...solo, section: 6, vibrato: 38, life: 140, tone: -2, attack: 110, release: 110, glide: 143, space: 34 } },
   { name: 'Quartet', set: { voices: 1, vibrato: 34, attack: 130, release: 110, inhale: 50, width: 60, space: 34, room: 70 } },
   { name: 'Chamber Choir', set: { voices: 4, attack: 150, release: 110, inhale: 45, space: 38, room: 76 } },
