@@ -29,6 +29,7 @@ let it slip) → six **strings** → the **box** → a small **room**.
   taken out (`scripts/guitar-fit/touch.py`). A piece leads up to a stroke, as it did in the recording. For that
   the sequencer tells the guitar its next stroke up to 0.3 s ahead (`Coming`, `rt.rs` `foresee_song`). A note
   played live has no such warning and gets only the touch itself.
+- The strings share one box, so a panned note takes the whole guitar with it (`lean`).
 - Two renders of one song are identical.
 
 ## Ways of playing

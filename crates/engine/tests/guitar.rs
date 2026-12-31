@@ -255,6 +255,92 @@ fn a_key_tapped_within_one_block_ends() {
     assert!(db(rms(secs(&x, 1.7, 2.0)), rms(secs(&x, 0.0, 0.2))) < -30.0);
 }
 
+#[test]
+fn keys_that_choose_a_way_of_playing_let_go_of_it() {
+    let ring = |g: &mut GuitarInst| {
+        let x = run(g, 1.2);
+        db(rms(secs(&x, 0.7, 1.1)), rms(secs(&x, 0.02, 0.2)))
+    };
+    let mut open = dry(|_| {});
+    note(&mut open, 0.01, 1.4, 52, 0.8);
+    let open = ring(&mut open);
+
+    // tapped within one block: over before the next note
+    let mut g = dry(|_| {});
+    g.key_down(art::MUTE, 0.8, DEST);
+    g.key_up(art::MUTE);
+    run(&mut g, 0.01);
+    note(&mut g, 0.0, 1.4, 52, 0.8);
+    assert!((ring(&mut g) - open).abs() < 3.0, "a tapped key stays down");
+
+    // two notes hold it: the shorter one does not end the longer one's
+    let mut g = dry(|_| {});
+    note(&mut g, 0.0, 3.0, art::MUTE, 0.8);
+    note(&mut g, 0.1, 0.1, art::MUTE, 0.8);
+    run(&mut g, 0.3);
+    note(&mut g, 0.0, 1.4, 52, 0.8);
+    assert!(ring(&mut g) < open - 6.0, "the way of playing ended with the shorter note");
+}
+
+#[test]
+fn a_chord_of_harmonics_is_made_of_harmonics() {
+    let mut g = dry(|_| {});
+    note(&mut g, 0.0, 1.5, art::HARMONIC, 0.8);
+    for k in [67, 71, 76] {
+        note(&mut g, 0.01, 1.4, k, 0.8);
+    }
+    let x = run(&mut g, 1.2);
+    for (key, open) in [(67, 55), (71, 59), (76, 64)] {
+        let hz = |k: i32| 440.0 * 2f64.powf((k - 69) as f64 / 12.0);
+        let x = secs(&x, 0.3, 1.1);
+        assert!(db(at(x, hz(key)), at(x, hz(open))) > 6.0, "key {key} sounds its open string");
+    }
+}
+
+#[test]
+fn a_chord_shorter_than_its_strum_ends() {
+    let mut g = dry(|s| (s.strum, s.hold) = (120.0, 0.0));
+    for k in [40, 47, 52, 56, 59, 64] {
+        note(&mut g, 0.0, 0.06, k, 0.8);
+    }
+    let x = run(&mut g, 2.0);
+    assert!(g.seen().iter().all(|s| s[2] & bank::HELD == 0), "a string is still held");
+    assert!(db(rms(secs(&x, 1.7, 2.0)), rms(secs(&x, 0.05, 0.2))) < -30.0);
+}
+
+#[test]
+fn a_panned_note_is_heard_on_its_side() {
+    let sides = |pan: f32| {
+        let mut g = dry(|_| {});
+        g.note(0, SR, 60, 0.8, DEST, pan, 1.0, 0.0);
+        let n = SR as usize / 2;
+        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+        g.render_into(&mut l, &mut r);
+        db(rms(&l), rms(&r))
+    };
+    assert!(sides(0.0).abs() < 6.0 && sides(-0.8) > 8.0 && sides(0.8) < -8.0);
+}
+
+#[test]
+fn hands_do_not_move_for_a_muted_track() {
+    let song = |muted_part: bool| {
+        let mut p = project(GuitarState { fingers: 200.0, ..Default::default() }, tune()[..1].to_vec());
+        // past the tracks, on its own insert, where only the scheduler knows of the mute
+        p.channels[0].insert = Some(p.inserts[1].id);
+        p.patterns.push(Pattern {
+            id: 2,
+            notes: (0..8).map(|i| Note { v: 0.9, ..Note::new(CH, i as f32 * 2.0, 1.0, Some(64)) }).collect(),
+            ..p.patterns[0].clone()
+        });
+        p.tracks[1].muted = true;
+        if muted_part {
+            p.clips.push(Clip { id: 2, track: 1, source: 2, ..p.clips[0].clone() });
+        }
+        render(p)
+    };
+    assert!(song(true) == song(false), "a muted part is heard");
+}
+
 fn project(guitar: GuitarState, notes: Vec<Note>) -> Project {
     let json = serde_json::json!({
         "id": 1, "name": "P", "color": "#c98f5a", "len": 8.0, "minLen": 4.0, "bar": 4.0, "notes": notes,

@@ -4709,7 +4709,9 @@ impl Rt {
         let last = (b1 + f64::from(crate::guitar::AHEAD) * tempo.bpm_at(b1) / 60.0).min(end);
         self.synths.guitars.each(|g| {
             let mut next = crate::guitar::Coming::default();
-            for c in tl.clips.iter().filter(|c| c.end > b1 && c.start < last) {
+            // (a muted track's notes are not played: no hand moves for them)
+            let on = |c: &ClipRt| self.graph.tracks.get(c.track).is_some_and(|t| t.on);
+            for c in tl.clips.iter().filter(|c| c.end > b1 && c.start < last && on(c)) {
                 let ClipSrc::Pat(pi) = &c.src else { continue };
                 let Some(pat) = tl.pats.get(*pi).filter(|p| p.len > 0.0) else { continue };
                 let base = c.start - c.offset;
@@ -4717,7 +4719,9 @@ impl Rt {
                 for r in ((lo - base) / pat.len).floor() as i64..=((hi - base) / pat.len).floor() as i64 {
                     for nt in pat.notes.iter() {
                         let nb = base + r as f64 * pat.len + nt.beat;
-                        if nb >= lo && nb < hi && foreseen(tl, nt, g.chan) {
+                        // an echo whose own note the clip does not play stays silent
+                        let src = nb - (nt.beat - nt.origin);
+                        if nb >= lo && nb < hi && src >= c.start && src < c.end && foreseen(tl, nt, g.chan) {
                             next.add((tempo.seconds_between(b1, nb) * sr) as u32 + at as u32, nt.key);
                         }
                     }

@@ -30,7 +30,7 @@ use std::sync::Arc;
 use crate::instbank::{Inst, Scratch};
 use crate::model::Id;
 use crate::piano::hall::Ir;
-use crate::synth::Dest;
+use crate::synth::{pan_gains, Dest};
 
 use body::Body;
 use hand::{Hand, Seen, Want};
@@ -152,6 +152,7 @@ struct Hit {
     vel: f32,
     gain: f32,
     fine: f32,
+    pan: f32,
     arts: u16,
     string: Option<u8>,
     /// Part of a strum: down 1, up -1.
@@ -167,6 +168,8 @@ enum Ev {
     Art {
         bit: u16,
         on: bool,
+        /// From a key under a finger, not from the song.
+        live: bool,
     },
     On(Hit),
     Slide {
@@ -189,10 +192,12 @@ struct Event {
 
 impl Event {
     /// Time order; at one instant notes end first, then the way of playing changes, then notes
-    /// start, and slides move what plays by then.
+    /// start, and slides move what plays by then. Keys played live within one block share an
+    /// instant and keep the order they came in.
     fn key(&self) -> (u64, u8) {
         let k = match self.ev {
             Ev::Off { .. } => 0,
+            Ev::Art { live: true, .. } => 2,
             Ev::Art { on: false, .. } => 0,
             Ev::Art { .. } => 1,
             Ev::On(_) => 2,
@@ -301,6 +306,11 @@ pub struct GuitarInst {
     next_id: u32,
     live: [u32; 128],
     arts: u16,
+    /// What keys hold, and how many notes of the song hold each way of playing.
+    live_arts: u16,
+    song_arts: [u8; ARTS],
+    /// Where the sounding notes are panned, eased.
+    balance: f32,
     /// Live pedal, pitch wheel (semitones) and modulation wheel.
     foot: bool,
     wheel: f32,
@@ -355,6 +365,9 @@ impl Inst for GuitarInst {
     }
 }
 
+/// How many ways of playing the low keys choose.
+const ARTS: usize = (art::LAST - art::FIRST + 1) as usize;
+
 fn has(arts: u16, key: u8) -> bool {
     arts >> (key - art::FIRST) & 1 == 1
 }
@@ -403,6 +416,9 @@ impl GuitarInst {
             next_id: 1,
             live: [0; 128],
             arts: 0,
+            live_arts: 0,
+            song_arts: [0; ARTS],
+            balance: 0.0,
             foot: false,
             wheel: 0.0,
             modw: 0.0,
@@ -475,7 +491,7 @@ impl GuitarInst {
     /// A sequenced note: starts `delay` samples from now, lasts `len`. The string may have been
     /// chosen ([`Self::choose`]).
     #[allow(clippy::too_many_arguments)]
-    pub fn note(&mut self, delay: u32, len: u32, key: u8, vel: f32, dest: Dest, _pan: f32, gain: f32, fine: f32) {
+    pub fn note(&mut self, delay: u32, len: u32, key: u8, vel: f32, dest: Dest, pan: f32, gain: f32, fine: f32) {
         let string = self.chosen.take().filter(|s| (0..=hand::FRETS).contains(&(key as i32 - Self::open(*s as usize) as i32)));
         if self.events.len() + 2 > self.events.capacity() || vel <= 0.0 {
             return;
@@ -486,12 +502,12 @@ impl GuitarInst {
         self.dest = Some(dest);
         if (art::FIRST..=art::LAST).contains(&key) {
             let bit = 1 << (key - art::FIRST);
-            self.push(Event { at, ev: Ev::Art { bit, on: true } });
-            self.push(Event { at: end, ev: Ev::Art { bit, on: false } });
+            self.push(Event { at, ev: Ev::Art { bit, on: true, live: false } });
+            self.push(Event { at: end, ev: Ev::Art { bit, on: false, live: false } });
             return;
         }
         let id = self.new_id();
-        self.push(Event { at, ev: Ev::On(Hit { id, key, vel, gain, fine, arts: 0, string, stroke: 0, partner: None }) });
+        self.push(Event { at, ev: Ev::On(Hit { id, key, vel, gain, fine, pan, arts: 0, string, stroke: 0, partner: None }) });
         self.push(Event { at: end, ev: Ev::Off { id } });
     }
 
@@ -591,7 +607,7 @@ impl GuitarInst {
         self.dest = Some(dest);
         self.live_play = true;
         if (art::FIRST..=art::LAST).contains(&key) {
-            self.push(Event { at: self.now, ev: Ev::Art { bit: 1 << (key - art::FIRST), on: true } });
+            self.push(Event { at: self.now, ev: Ev::Art { bit: 1 << (key - art::FIRST), on: true, live: true } });
             return;
         }
         let string = self.chosen.take().filter(|s| (0..=hand::FRETS).contains(&(key as i32 - Self::open(*s as usize) as i32)));
@@ -603,13 +619,13 @@ impl GuitarInst {
         self.live[k] = id;
         self.push(Event {
             at: self.now,
-            ev: Ev::On(Hit { id, key, vel, gain: 1.0, fine: 0.0, arts: 0, string, stroke: 0, partner: None }),
+            ev: Ev::On(Hit { id, key, vel, gain: 1.0, fine: 0.0, pan: 0.0, arts: 0, string, stroke: 0, partner: None }),
         });
     }
 
     pub fn key_up(&mut self, key: u8) {
         if (art::FIRST..=art::LAST).contains(&key) {
-            self.push(Event { at: self.now, ev: Ev::Art { bit: 1 << (key - art::FIRST), on: false } });
+            self.push(Event { at: self.now, ev: Ev::Art { bit: 1 << (key - art::FIRST), on: false, live: true } });
             return;
         }
         let id = std::mem::take(&mut self.live[key as usize & 127]);
@@ -643,7 +659,7 @@ impl GuitarInst {
     pub fn stop_all(&mut self) {
         self.events.clear();
         self.live = [0; 128];
-        (self.arts, self.foot) = (0, false);
+        (self.arts, self.live_arts, self.song_arts, self.foot) = (0, 0, [0; ARTS], false);
         self.fingers.iter_mut().for_each(|f| (f.held, f.path) = (false, None));
         self.fading = !self.idle;
     }
@@ -717,11 +733,18 @@ impl GuitarInst {
             self.events.remove(0);
             match e.ev {
                 Ev::Off { id } => self.let_go(id),
-                Ev::Art { bit, on } => {
+                Ev::Art { bit, on, live } => {
                     if on && bit == 1 << (art::KNOCK - art::FIRST) {
                         self.knock(0.8);
                     }
-                    self.arts = if on { self.arts | bit } else { self.arts & !bit };
+                    let held = &mut self.song_arts[bit.trailing_zeros() as usize];
+                    match (live, on) {
+                        (true, true) => self.live_arts |= bit,
+                        (true, false) => self.live_arts &= !bit,
+                        (false, true) => *held = held.saturating_add(1),
+                        (false, false) => *held = held.saturating_sub(1),
+                    }
+                    self.arts = if self.live_arts & bit != 0 || *held > 0 { self.arts | bit } else { self.arts & !bit };
                 }
                 Ev::On(mut h) => {
                     h.arts = self.arts;
@@ -752,6 +775,12 @@ impl GuitarInst {
         let Some(s) = self.fingers.iter().position(|f| f.held && f.hit.id == id) else {
             return;
         };
+        // a strum has yet to reach this string: the note ends once it has been struck
+        let late = self.events.iter().find(|e| matches!(e.ev, Ev::Pluck { hit, .. } if hit.id == id)).map(|e| e.at);
+        if let Some(at) = late {
+            self.push(Event { at: at + (0.02 * self.sr) as u64, ev: Ev::Off { id } });
+            return;
+        }
         let out = has(self.fingers[s].hit.arts, art::SLIDE_OUT) && self.fingers[s].fret > 2.0;
         if out {
             // the finger runs down the neck and leaves the string on the way
@@ -807,10 +836,13 @@ impl GuitarInst {
                 self.join(s, hits[0]);
                 return;
             }
-            if has(hits[0].arts, art::HARMONIC) {
-                self.harmonic(hits[0]);
-                return;
+        }
+        if has(hits[0].arts, art::HARMONIC) {
+            let mut taken = 0;
+            for h in hits.iter() {
+                self.harmonic(*h, &mut taken);
             }
+            return;
         }
         let seen: [Seen; STRINGS] = std::array::from_fn(|s| Seen {
             open: Self::open(s),
@@ -941,9 +973,10 @@ impl GuitarInst {
     }
 
     /// A natural harmonic that sounds the key asked for, or one an octave over a fretted note.
-    fn harmonic(&mut self, h: Hit) {
+    fn harmonic(&mut self, h: Hit, taken: &mut u8) {
+        let free = !*taken;
         let mut best: Option<(usize, f32, f32, f32)> = None;
-        for (s, finger) in self.fingers.iter().enumerate() {
+        for (s, finger) in self.fingers.iter().enumerate().filter(|(s, _)| free >> s & 1 == 1) {
             for (semi, at) in [(12.0, 0.5), (19.02, 1.0 / 3.0), (24.0, 0.25), (27.86, 0.2)] {
                 let off = (Self::open(s) as f32 + semi - h.key as f32).abs();
                 let c = off * 10.0 + semi * 0.1 + if finger.held { 20.0 } else { 0.0 };
@@ -952,14 +985,14 @@ impl GuitarInst {
                 }
             }
         }
-        let (s, fret, at) = best.map_or_else(
-            || {
-                let k = h.key as i32 - 12;
-                let s = (0..STRINGS).rev().find(|&s| k >= Self::open(s) as i32).unwrap_or(0);
-                (s, (k - Self::open(s) as i32).max(0) as f32, 0.5)
-            },
-            |b| (b.0, b.1, b.2),
-        );
+        let place = best.map(|b| (b.0, b.1, b.2)).or_else(|| {
+            let k = h.key as i32 - 12;
+            let mut strings = (0..STRINGS).rev().filter(|s| free >> s & 1 == 1);
+            let s = strings.clone().find(|&s| k >= Self::open(s) as i32).or_else(|| strings.next_back())?;
+            Some((s, (k - Self::open(s) as i32).max(0) as f32, 0.5))
+        });
+        let Some((s, fret, at)) = place else { return };
+        *taken |= 1 << s;
         let mut hit = h;
         hit.key = (Self::open(s) as f32 + fret) as u8;
         let f = &mut self.fingers[s];
@@ -1545,6 +1578,7 @@ impl GuitarInst {
                 r[i] *= HEADROOM * self.fade * (g1 + (gr - g1) * t);
             }
             self.gain = (gl, gr);
+            self.lean(&mut l[..m], &mut r[..m]);
             sink(done, &l[..m], &r[..m]);
             if self.fading && self.fade <= 0.0 {
                 self.hush();
@@ -1560,6 +1594,28 @@ impl GuitarInst {
             }
             self.now += m as u64;
             done += m;
+        }
+    }
+
+    /// Note panning. The strings share one box, so the whole guitar goes where the strings that
+    /// sound now are panned.
+    fn lean(&mut self, l: &mut [f32], r: &mut [f32]) {
+        let (mut sum, mut all) = (0.0, 0.0);
+        for (f, s) in self.fingers.iter().zip(&self.strings) {
+            sum += f.hit.pan * s.level;
+            all += s.level;
+        }
+        let goal = if all > 1e-6 { sum / all } else { self.balance };
+        if goal == 0.0 && self.balance.abs() < 1e-4 {
+            self.balance = 0.0;
+            return;
+        }
+        let k = 1.0 - (-1.0 / (0.01 * self.sr)).exp();
+        for (l, r) in l.iter_mut().zip(r) {
+            self.balance += (goal - self.balance) * k;
+            let (a, b) = pan_gains(self.balance);
+            *l *= a;
+            *r *= b;
         }
     }
 
