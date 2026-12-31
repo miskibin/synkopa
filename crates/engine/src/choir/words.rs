@@ -192,7 +192,7 @@ const SHARE: f32 = 0.45;
 /// What is sung on one note.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sung {
-    /// Sounds ahead of the vowel, where no note before could take them.
+    /// Sounds ahead of the vowel.
     pub before: [Phone; BEFORE],
     /// The vowel held.
     pub vowel: Phone,
@@ -202,8 +202,10 @@ pub struct Sung {
     pub next: Phone,
     /// Where in the note that one begins, 0..1.
     pub cut: f32,
-    /// Consonants led here from the note before.
+    /// The note before sings `before` at its end; if that one did not play, they are still to be sung.
     pub led: bool,
+    /// Nothing is sung on this note.
+    pub rest: bool,
 }
 
 fn push(to: &mut [Phone], p: Phone) {
@@ -228,9 +230,10 @@ impl Sung {
         s
     }
 
-    /// Seconds its first sounds take ahead of the beat; 0 where it opens with the vowel.
+    /// Seconds its first sounds take ahead of the beat; 0 where it opens with the vowel, or the note
+    /// before has them.
     pub fn lead(&self) -> f32 {
-        if self.before[0] == Phone::None {
+        if self.led || self.before[0] == Phone::None {
             return 0.0;
         }
         self.before.iter().map(|p| p.form().long).sum::<f32>() * slow(9.0) + REACH
@@ -324,16 +327,15 @@ impl Talk {
 const CHORD: f32 = 0.25;
 
 /// Whether the lyric of `n` is a rest or a breath: nothing is sung on it.
-pub fn rests(n: &Note) -> bool {
+fn rests(n: &Note) -> bool {
     matches!(n.lyric.as_deref().map(str::trim), Some("-" | "br"))
 }
 
 /// Reads the lyrics of a pattern: what each of its notes sings, for the channels `choir` picks.
-/// Notes struck together share a syllable; a note without one carries on the last.
+/// Notes struck together share a syllable or a rest; a note without one carries on the last.
 pub fn read(notes: &[Note], choir: impl Fn(Id) -> bool) -> Vec<Option<Sung>> {
     let mut out = vec![None; notes.len()];
-    let mut order: Vec<usize> =
-        (0..notes.len()).filter(|&i| !notes[i].muted && !notes[i].slide && !rests(&notes[i]) && choir(notes[i].ch)).collect();
+    let mut order: Vec<usize> = (0..notes.len()).filter(|&i| !notes[i].muted && !notes[i].slide && choir(notes[i].ch)).collect();
     if !order.iter().any(|&i| notes[i].lyric.is_some()) {
         return out;
     }
@@ -342,43 +344,43 @@ pub fn read(notes: &[Note], choir: impl Fn(Id) -> bool) -> Vec<Option<Sung>> {
         g.iter().copied().filter(|&j| f(j)).min_by_key(|&j| notes[j].p.unwrap_or(60).abs_diff(key.unwrap_or(60)))
     };
     let chords: Vec<&[usize]> = order.chunk_by(|&a, &b| notes[a].ch == notes[b].ch && notes[b].step - notes[a].step < CHORD).collect();
-    let text = |i: usize| notes[i].lyric.as_deref().map(str::trim).filter(|s| !latin::holds(s));
-    // the note whose syllable each note sings
-    let whose: Vec<Vec<Option<usize>>> =
-        chords.iter().map(|g| g.iter().map(|&i| near(g, notes[i].p, &|j| text(j).is_some())).collect()).collect();
+    let text = |i: usize| notes[i].lyric.as_deref().map(str::trim).filter(|s| !latin::holds(s) && !rests(&notes[i]));
+    let has = |k: usize| text(k).is_some();
+    // a rest on one note of a chord is the chord's, unless another of its notes has a syllable
+    let silent = |g: &[usize]| g.iter().any(|&i| rests(&notes[i])) && !g.iter().any(|&i| has(i));
     for (c, g) in chords.iter().enumerate() {
-        for (&i, &from) in g.iter().zip(&whose[c]) {
-            let same = |d: usize| chords[d].first().is_some_and(|&j| notes[j].ch == notes[i].ch);
-            if let Some(j) = from {
-                let has = |k: usize| text(k).is_some();
-                let mut back = (0..c).rev().take_while(|&d| same(d));
-                let prev = back.find_map(|d| near(chords[d], notes[i].p, &has));
-                let mut on = (c + 1..chords.len()).take_while(|&d| same(d));
-                let next = on.find_map(|d| near(chords[d], notes[i].p, &has));
+        let ch = notes[g[0]].ch;
+        let back = || (0..c).rev().map(|d| chords[d]).take_while(|g| notes[g[0]].ch == ch);
+        let on = || chords[c + 1..].iter().take_while(|g| notes[g[0]].ch == ch);
+        // the last notes sung, and whether a rest came between
+        let last = back().find(|g| !silent(g));
+        let parted = back().next().is_some_and(silent);
+        let mut held = false;
+        for &i in *g {
+            let key = notes[i].p;
+            if silent(g) || rests(&notes[i]) {
+                out[i] = Some(Sung { rest: true, ..Sung::default() });
+            } else if let Some(j) = near(g, key, &has) {
+                let prev = back().find_map(|g| near(g, key, &has));
+                let next = on().find_map(|g| near(g, key, &has));
                 out[i] = Some(latin::syllable(prev.and_then(text), text(j).unwrap_or(""), next.and_then(text)));
-            } else if c > 0 && same(c - 1) {
-                // carried on: the vowel, and the sounds that end the syllable
-                if let Some(j) = near(chords[c - 1], notes[i].p, &|j| out[j].is_some()) {
-                    let from: Sung = out[j].unwrap_or_default();
-                    out[i] = Some(Sung { before: Default::default(), ..from });
-                }
+            } else if let Some(j) = last.and_then(|g| near(g, key, &|j| out[j].is_some_and(|s| !s.rest))) {
+                // carried on: the vowel, and the sounds that end the syllable unless a rest cut it off
+                let from: Sung = out[j].unwrap_or_default();
+                let after = if parted { Default::default() } else { from.after };
+                out[i] = Some(Sung { before: Default::default(), after, ..from });
+                held = !parted;
             }
         }
-        if c > 0 && same_channel(notes, chords[c - 1], g) {
-            for (k, &i) in g.iter().enumerate() {
-                if whose[c][k].is_none() {
-                    if let Some(s) = near(chords[c - 1], notes[i].p, &|j| out[j].is_some()).and_then(|j| out[j].as_mut()) {
-                        s.after = Default::default();
-                    }
+        if held {
+            for &j in last.into_iter().flatten() {
+                if let Some(s) = &mut out[j] {
+                    s.after = Default::default();
                 }
             }
         }
     }
     out
-}
-
-fn same_channel(notes: &[Note], a: &[usize], b: &[usize]) -> bool {
-    matches!((a.first(), b.first()), (Some(&a), Some(&b)) if notes[a].ch == notes[b].ch)
 }
 
 /// Hands the opening sounds of each syllable to the note it follows in the same breath. `notes` in
@@ -408,7 +410,6 @@ pub fn join(notes: &mut [NoteRt], spb: f64) {
         notes[i].sung = Some(now);
         if let Some(sung) = &mut notes[j].sung {
             sung.led |= then.before[0] != Phone::None;
-            sung.before = Default::default();
         }
     }
 }
@@ -426,7 +427,12 @@ mod tests {
     fn show(s: &Option<Sung>) -> String {
         let Some(s) = s else { return "none".into() };
         let of = |x: &[Phone]| x.iter().filter(|p| **p != Phone::None).map(|p| format!("{p:?}")).collect::<String>();
-        format!("{}|{:?}|{}", of(&s.before), s.vowel, of(&s.after))
+        if s.rest {
+            return "rest".into();
+        }
+        // in brackets: sung by the note before
+        let before = if s.led { format!("({})", of(&s.before)) } else { of(&s.before) };
+        format!("{before}|{:?}|{}", s.vowel, of(&s.after))
     }
 
     /// What the notes sing once each has taken the opening sounds of the next, 60 beats a minute.
@@ -470,10 +476,17 @@ mod tests {
     fn opening_sounds_go_to_the_note_before_unless_there_is_a_rest() {
         let n =
             notes(&[(0.0, 4.0, 60, Some("cor-")), (4.0, 4.0, 62, Some("pus")), (12.0, 4.0, 62, Some("na-")), (16.0, 4.0, 60, Some("tum"))]);
-        assert_eq!(joined(&n), ["K|O|RP", "|U|S", "N|A|T", "|U|M"]);
+        assert_eq!(joined(&n), ["K|O|RP", "(P)|U|S", "N|A|T", "(T)|U|M"]);
         // chords, each part to the nearest
         let n = notes(&[(0.0, 4.0, 60, Some("a")), (0.0, 4.0, 67, None), (4.0, 4.0, 59, Some("ve")), (4.0, 4.0, 67, None)]);
-        assert_eq!(joined(&n), ["|A|V", "|A|V", "|E|", "|E|"]);
+        assert_eq!(joined(&n), ["|A|V", "|A|V", "(V)|E|", "(V)|E|"]);
+    }
+
+    #[test]
+    fn a_rest_is_the_chords_and_ends_the_syllable_before_it() {
+        let n = notes(&[(0.0, 4.0, 60, Some("pas")), (4.0, 4.0, 60, None), (4.0, 4.0, 67, Some("-")), (8.0, 4.0, 60, None)]);
+        let got: Vec<String> = read(&n, |_| true).iter().map(show).collect();
+        assert_eq!(got, ["P|A|S", "rest", "rest", "|A|"]);
     }
 
     #[test]

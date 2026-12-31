@@ -1269,7 +1269,7 @@ function Roll(props: { z: number; docked?: boolean }) {
         const longest = syllables.length ? syllables : [lyr];
         if (longest.some(s => new TextEncoder().encode(s).length > 64)) return bad(t('b.pr.pLyricLong'), 'lyric');
         if (/[\u0000-\u001f\u007f-\u009f]/u.test(lyr)) return bad(t('b.pr.pLyricChars'), 'lyric');
-        ch0.lyric = syllables.length === 1 ? syllables[0] : '';
+        ch0.lyric = syllables.length === 1 && syllables[0] !== '_' ? syllables[0] : '';
       }
       if (Object.keys(ch0).length) {
         let notes = applyProps(notesRaw(), pp.idx, rawOf(ch()), ch0);

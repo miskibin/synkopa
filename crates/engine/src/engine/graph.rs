@@ -1284,16 +1284,18 @@ fn build_patterns(
         .iter()
         .map(|pt| {
             let end = (pt.len * 4.0) as f32;
-            // the words a choir sings, once its Lyrics are on
+            // the words, for every channel whose notes reach a choir that sings them
             let sings =
                 |ch: Id| p.channels.iter().any(|c| c.id == ch && matches!(&c.src, ChannelSrc::Choir { choir } if choir.lyrics >= 0.5));
-            let words = crate::choir::words::read(&pt.notes, sings);
+            let words = crate::choir::words::read(&pt.notes, |ch| {
+                layers.get(&ch).map_or_else(|| sings(ch), |routes| routes.iter().any(|(i, _)| sings(ids[*i])))
+            });
             let mut notes: Vec<NoteRt> = pt
                 .notes
                 .iter()
                 .zip(words)
-                // a muted note stays in the pattern but never sounds, and a rest in the lyrics is one
-                .filter(|(n, _)| n.step < end - 1e-4 && !n.muted && !(crate::choir::words::rests(n) && sings(n.ch)))
+                // a muted note stays in the pattern but never sounds
+                .filter(|(n, _)| n.step < end - 1e-4 && !n.muted)
                 .filter_map(|(n, sung)| {
                     let ci = p.channels.iter().position(|c| c.id == n.ch)?;
                     Some(NoteRt {
@@ -1369,6 +1371,11 @@ fn build_patterns(
                 }
                 notes = routed;
             }
+            // only a choir with its Lyrics on sings the words, and rests with them
+            notes.retain_mut(|n| {
+                n.sung = n.sung.filter(|_| sings(ids[n.chan]));
+                !n.sung.is_some_and(|s| s.rest)
+            });
             // the channels' key ranges, arpeggios, echoes and mono (see `chanfunc`)
             let mut notes = crate::chanfunc::apply(notes, &funcs, &glides, &ids, pt.len);
             let tail = notes.iter().map(|n| n.beat - n.origin).fold(0.0, f64::max);

@@ -9,6 +9,8 @@ use super::words::{Mouth, Phone, Sung, Talk};
 const DRAW: f32 = 0.45;
 /// Consonants of a section against a soloist's, dB: many do not fall together, and are softened.
 const MANY: f32 = 2.0;
+/// Seconds from the first consonant that leads to a note until that note, at most.
+const LED: f32 = 0.5;
 /// Quickness of a singer told to stop at once.
 const HUSH: f32 = 20.0;
 const INHALE: f32 = 5.0;
@@ -214,8 +216,9 @@ pub struct Singer {
     mouthed: Option<Mouth>,
     through: f32,
     at: usize,
-    /// Seconds since the last of them.
+    /// Seconds since the last of them, and since the last that led to another note.
     said: f32,
+    led: f32,
     /// Air of a consonant: which, its place in the loop, its strength now and at the end of the block.
     rush: (Rush, usize, f32, f32),
     /// Slow rise and fall of a line.
@@ -298,6 +301,7 @@ impl Singer {
             through: 1.0,
             at: HUM,
             said: 9.0,
+            led: 9.0,
             rush: (Rush::S, 0, 0.0, 0.0),
             arc: Wander(0.0, 0.0),
             long: f32::MAX,
@@ -363,7 +367,7 @@ impl Singer {
         (self.shut, self.hold, self.draw) = ((say.onset != Onset::Open) as u8 as f32, say.onset.shape().0, 0.0);
         (self.vowel, self.hum) = (say.wanted(d), d.hum);
         (self.talk, self.last, self.last_at, self.mouthed) = (Talk::default(), Talk::default(), f32::MAX, None);
-        (self.through, self.said, self.rush) = (1.0, 9.0, (Rush::S, r.draw().to_bits() as usize, 0.0, 0.0));
+        (self.through, self.said, self.led, self.rush) = (1.0, 9.0, 9.0, (Rush::S, r.draw().to_bits() as usize, 0.0, 0.0));
         self.next = (0.5 + 0.5 * r.draw()) * 100.0;
         self.puff = 0.0;
         self.level = 0.0;
@@ -418,7 +422,7 @@ impl Singer {
         let mut r = Rng(self.rng);
         // mouths open and shut within some hundredths of a second of each other
         let stray = if self.alone { 0.003 } else { 0.007 } * d.human;
-        if s.before[0] != Phone::None {
+        if s.before[0] != Phone::None && !s.led {
             self.talk = Talk::new(&s.before, s.vowel, f32::MAX);
             self.mouthed = None;
         } else if !s.led || self.talk.to == Phone::None {
@@ -427,6 +431,11 @@ impl Singer {
         self.last = Talk::new(&s.after, s.next, until);
         self.last_at = until - self.last.seconds() + stray * r.normal().clamp(-2.0, 2.0);
         self.rng = r.0;
+    }
+
+    /// Whether it has just sung the consonants of a note to come.
+    pub fn leads(&self) -> bool {
+        self.led < LED
     }
 
     /// The end of the vowel, for a note whose length was not known when it began.
@@ -537,6 +546,7 @@ impl Singer {
             (self.talk, self.last) = (self.last, Talk::default());
             if let Some(v) = self.talk.to.vowel() {
                 self.say.vowel = Some(v);
+                self.led = 0.0;
             }
         }
         self.mouthed = if self.talk.is_empty() { None } else { self.talk.step(dt) };
@@ -544,6 +554,7 @@ impl Singer {
             self.talk = Talk::default();
         }
         self.said = if self.mouthed.is_some() { 0.0 } else { self.said + dt };
+        self.led += dt;
         let mut heard = 1.0;
         let mut air = None;
         if let Some(m) = &self.mouthed {

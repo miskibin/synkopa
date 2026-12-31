@@ -641,8 +641,11 @@ impl ChoirInst {
             .iter()
             .find(|e| matches!(e.ev, Ev::Off { id: i } if i == id))
             .map_or(f32::MAX, |e| (e.at - self.now) as f32 / self.sr);
+        // the consonants the note before was to sing are heard only if it played
+        let led = self.notes.iter().any(|v| v.on && v.who[..v.n].iter().any(|s| s.leads()));
+        let sung = ask.sung.map(|s| Sung { led: s.led && led, ..s });
         // begun ahead of its beat, its end is still to be told
-        let ask = Ask { long: if lead > 0.0 { f32::MAX } else { long }, ..ask };
+        let ask = Ask { long: if lead > 0.0 { f32::MAX } else { long }, sung, ..ask };
         if p.mono {
             if self.under.len() < self.under.capacity() {
                 self.under.push(ask);

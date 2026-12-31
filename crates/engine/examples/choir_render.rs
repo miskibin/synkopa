@@ -55,6 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut notes: Vec<NoteRt> = notes
         .iter()
         .zip(words)
+        .filter(|(_, sung)| !sung.is_some_and(|s| s.rest))
         .map(|(n, sung)| NoteRt {
             beat: n.step as f64 / 4.0,
             len: n.len as f64 / 4.0,

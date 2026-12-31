@@ -495,22 +495,41 @@ fn every_lyric_a_note_can_carry_is_sung_without_harm() {
     }
 }
 
+fn run_live(rt: &mut Rt, secs: f64) -> Vec<f32> {
+    let mut out = Vec::new();
+    for _ in 0..(SR as f64 * secs) as usize / 256 {
+        let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
+        rt.process(&mut l, &mut r, None);
+        out.extend(l.iter().zip(&r).flat_map(|(l, r)| [*l, *r]));
+    }
+    out
+}
+
+/// Plays `p` live. A choir is worked out in the background: this waits until it sings.
+fn live(p: Project) -> (Arc<Engine>, Rt) {
+    let e = Engine::new(p, Arc::new(NoPlugins));
+    let mut rt = e.create_rt(SR as f32, 256);
+    let from = std::time::Instant::now();
+    loop {
+        e.pattern_play(Some(1), 0.0, None).unwrap();
+        if peak(&run_live(&mut rt, 0.4)) > 1e-3 {
+            break;
+        }
+        assert!(from.elapsed().as_secs() < 60, "the choir never came");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    e.pattern_play(None, 0.0, None).unwrap();
+    run_live(&mut rt, 2.0);
+    (e, rt)
+}
+
 /// The same in a pattern that loops by itself: in its first pass and across the turn.
 #[test]
 fn a_looping_pattern_sings_its_consonants_ahead_too() {
     let play = |s: &str| {
-        let p = words(&[(0.0, 4.0, 57, Some(s))]);
-        render(p.clone()); // the choir's numbers are worked out: the engine need not wait for them
-        let e = Engine::new(p, Arc::new(NoPlugins));
-        let mut rt = e.create_rt(SR as f32, 256);
+        let (e, mut rt) = live(words(&[(0.0, 4.0, 57, Some(s))]));
         e.pattern_play(Some(1), 0.5, None).unwrap();
-        let mut out = Vec::new();
-        while out.len() < SR as usize * 2 * 4 {
-            let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
-            rt.process(&mut l, &mut r, None);
-            out.extend(l.iter().zip(&r).flat_map(|(l, r)| [*l, *r]));
-        }
-        out
+        run_live(&mut rt, 4.0)
     };
     // beat 0.5 of 4 at 120 a minute: the loop turns 1.75 s in
     let (sa, a) = (play("sa"), play("a"));
@@ -530,21 +549,60 @@ fn lyrics_are_sung_only_when_turned_on() {
     assert_eq!(ChoirState::default().lyrics, 0.0);
     assert_eq!(render(song(0.0, Some("sa"))), render(song(0.0, None)), "text without the switch changes nothing");
 
-    let e = Engine::new(song(0.0, Some("a")), Arc::new(NoPlugins));
-    let mut rt = e.create_rt(SR as f32, 256);
+    let (e, mut rt) = live(song(0.0, Some("a")));
     e.pattern_play(Some(1), 0.0, None).unwrap();
-    let mut out = Vec::new();
-    for on in [false, true] {
-        if on {
-            e.apply(&[Op::PutChannel { channel: song(1.0, Some("a")).channels[0].clone(), index: None }], false, None).unwrap();
-        }
-        // one pass of four beats
-        for _ in 0..SR as usize * 2 / 256 {
-            let (mut l, mut r) = ([0.0; 256], [0.0; 256]);
-            rt.process(&mut l, &mut r, None);
-            out.extend(l.iter().zip(&r).flat_map(|(l, r)| [*l, *r]));
-        }
-    }
+    // a pass of four beats each
+    let mut out = run_live(&mut rt, 2.0);
+    e.apply(&[Op::PutChannel { channel: song(1.0, Some("a")).channels[0].clone(), index: None }], false, None).unwrap();
+    out.extend(run_live(&mut rt, 2.0));
     let (off, on) = (heard(&out, 0.75, 0.95)[0], heard(&out, 2.8, 2.95)[0]);
     assert!(off > on + 20.0, "the rest is sung at {off:.0} dB without lyrics, {on:.0} dB with them");
+}
+
+/// A rest is the chord's, on whichever of its notes it stands.
+#[test]
+fn a_rest_silences_its_whole_chord() {
+    let out = render(words(&[(0.0, 4.0, 57, Some("a")), (0.0, 4.0, 64, None), (4.0, 4.0, 57, None), (4.0, 4.0, 64, Some("-"))]));
+    let (sung, rest) = (heard(&out, 0.2, 0.4)[0], heard(&out, 0.8, 0.95)[0]);
+    assert!(rest < sung - 25.0, "{rest:.0} dB in the rest, {sung:.0} dB before it");
+}
+
+/// The consonants that the note before was to sing are sung after all when it is cut from the clip.
+#[test]
+fn a_trimmed_clip_does_not_lose_the_first_consonant() {
+    let hiss = |text: &str| {
+        let mut p = words(&[(0.0, 4.0, 57, Some("a")), (4.0, 4.0, 57, Some(text))]);
+        (p.clips[0].offset, p.clips[0].len) = (1.0, 3.0);
+        heard(&render(p), 0.0, 0.15)[1]
+    };
+    let (sa, a) = (hiss("sa"), hiss("a"));
+    assert!(sa > a + 10.0, "the s at {sa:.0} dB, a vowel alone {a:.0} dB");
+    // and where it did sing them, they are not sung again
+    let whole = |text: &str| heard(&render(words(&[(0.0, 4.0, 57, Some("a")), (4.0, 4.0, 57, Some(text))])), 0.56, 0.7)[1];
+    assert!(whole("sa") < whole("a") + 6.0, "the s is sung twice");
+}
+
+/// Of voices layered on one channel's notes, each sings the words by its own switch.
+#[test]
+fn layered_choirs_follow_their_own_switch() {
+    let song = |on: [f32; 2], text: &str| {
+        let mut p = words(&[(8.0, 4.0, 57, Some(text))]);
+        let mut layer = p.channels[0].clone();
+        layer.id = CH + 1;
+        p.channels.push(layer);
+        let bus = p.inserts[0].id;
+        for (i, c) in p.channels.iter_mut().enumerate() {
+            let ChannelSrc::Choir { choir } = &mut c.src else { panic!("expected a choir") };
+            choir.lyrics = on[i];
+            // only the second is heard
+            let key_lo = if i == 0 { 127 } else { 0 };
+            c.insert = Some(bus);
+            c.func.layer = Some(NoteCable { input: CH, bus, key_lo, key_hi: 127, vel_lo: 1, vel_hi: 127, transpose: 0 });
+        }
+        render(p)
+    };
+    let ahead = |on: [f32; 2]| heard(&song(on, "sa"), 0.88, 0.97)[1];
+    let (own, input) = (ahead([0.0, 1.0]), ahead([1.0, 0.0]));
+    assert!(own > input + 15.0, "{own:.0} dB with its own switch on, {input:.0} dB with the input's");
+    assert!(peak(&song([1.0, 0.0], "-")) > 0.01, "a rest is a note to a choir that does not read it");
 }
