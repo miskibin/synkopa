@@ -1,5 +1,5 @@
 /* a lake at first light: the one bright instrument, dark ink on mist */
-.chanwin:has(.fl-panel), .gp-panel.fl-panel { --gp-black: #d3e6ec; --gp-brass: #0b6b63; --gp-ink: #04112f; --gp-dim: #24405a; --gp-knob: url(../art/knobs/silver.webp); --gp-head: #16324d; }
+.chanwin:has(.fl-panel), .gp-panel.fl-panel { --gp-black: #d3e6ec; --gp-brass: #0b6b63; --gp-ink: #04112f; --gp-dim: #24405a; --gp-knob: #f4f9fa; --gp-head: #16324d; }
 .chanwin:has(.fl-panel) > .winhd { --fg2: #1b3350; --fg5: #3d566b; --line2: #04112f2b; --line3: #04112f33; background: linear-gradient(#e4f0f4, #d3e6ec); }
 .fl-panel .gp-knobs { background: linear-gradient(#c4e2ec, #dcebf0); }
 .fl-panel .gp-row .knob { --knob-track: #04112f30; }
@@ -18,7 +18,7 @@
 }
 .fl-bodies button { color: inherit; background: transparent; padding: 5px 8px; border: 0; border-radius: 4px; }
 .fl-bodies button:hover { color: var(--gp-ink); background: #ffffff66; }
-.fl-bodies button[aria-pressed=true] { color: #04112f; background: #8ff0db; }
+.fl-bodies button[aria-pressed=true] { color: #04112f; background: #ffffffa6; }
 .fl-bodies output { padding-left: 9px; font-variant-numeric: tabular-nums; }
 .fl-panel { container-type: inline-size; }
 @container (width < 620px) {

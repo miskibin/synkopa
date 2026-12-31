@@ -1,5 +1,5 @@
 /* the neck close up: rosewood, cedar and a little brass on plain dark wood */
-.chanwin:has(.gt-panel), .gt-panel { --gp-black: #1c120e; --gp-brass: #e7b76b; --gp-ink: #f9f2e1; --gp-dim: #dccdb4; --gp-knob: url(../art/knobs/rosewood.webp); --gp-ptr: #fff0cd; }
+.chanwin:has(.gt-panel), .gt-panel { --gp-black: #1c120e; --gp-brass: #e7b76b; --gp-ink: #f9f2e1; --gp-dim: #dccdb4; --gp-knob: #35231b; --gp-ptr: #fff0cd; }
 .chanwin:has(.gt-panel) > .winhd, .gt-panel .gp-knobs { background: #1c120e; }
 .gt-panel .gp-presets { background: #1c0a05f5; }
 .gt-panel { container-type: inline-size; }

@@ -1,4 +1,4 @@
-.pn-panel { --gp-knob: url(../art/knobs/black.webp); --gp-ptr: #f4ecda; --gp-head: #e0c284; }
+.pn-panel { --gp-knob: #26262a; --gp-ptr: #f4ecda; --gp-head: #e0c284; }
 .pn-panel .gp-knobs { background: linear-gradient(#141416, #0b0b0d 40%); }
 .pn-panel { container-type: inline-size; }
 @container (max-width: 860px) {

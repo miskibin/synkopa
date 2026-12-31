@@ -3973,7 +3973,7 @@ button.chip { color: var(--fg); }
 .gp-row .knob circle { stroke-width: 1.5px !important; }
 /* the knob's picture (`--gp-knob`, 114 x 114 with an 84 px disc): the disc fills the ring of the arc */
 .gp-row .knob .cap { background: transparent; box-shadow: none; }
-.gp-row .knob .cap::before { content: ''; position: absolute; inset: -8.5px; background: var(--gp-knob) center / 100% 100%; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .45)); }
+.gp-row .knob .cap::before { content: ''; position: absolute; inset: -5px; border-radius: 50%; background: var(--gp-knob); }
 .gp-row .knob .ptr { background: var(--gp-ptr, var(--gp-ink)); --knob-ptr-len: 9px; }
 .gp-row .knob .lab, .gp-row .knob .val { font: 400 11px/14px var(--sans); letter-spacing: 0; text-transform: none; }
 .gp-row .knob .lab { color: var(--gp-dim); }
