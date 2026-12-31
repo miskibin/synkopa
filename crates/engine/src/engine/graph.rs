@@ -1298,12 +1298,19 @@ fn build_patterns(
         .iter()
         .map(|pt| {
             let end = (pt.len * 4.0) as f32;
+            // the words, for every channel whose notes reach a choir that sings them
+            let sings =
+                |ch: Id| p.channels.iter().any(|c| c.id == ch && matches!(&c.src, ChannelSrc::Choir { choir } if choir.lyrics >= 0.5));
+            let words = crate::choir::words::read(&pt.notes, |ch| {
+                layers.get(&ch).map_or_else(|| sings(ch), |routes| routes.iter().any(|(i, _)| sings(ids[*i])))
+            });
             let mut notes: Vec<NoteRt> = pt
                 .notes
                 .iter()
+                .zip(words)
                 // a muted note stays in the pattern but never sounds
-                .filter(|n| n.step < end - 1e-4 && !n.muted)
-                .filter_map(|n| {
+                .filter(|(n, _)| n.step < end - 1e-4 && !n.muted)
+                .filter_map(|(n, sung)| {
                     let ci = p.channels.iter().position(|c| c.id == n.ch)?;
                     Some(NoteRt {
                         beat: n.step as f64 / 4.0,
@@ -1318,6 +1325,7 @@ fn build_patterns(
                         origin: 0.0,
                         glide: 0.0,
                         string: n.string,
+                        sung,
                     })
                 })
                 .collect();
@@ -1377,13 +1385,20 @@ fn build_patterns(
                 }
                 notes = routed;
             }
+            // only a choir with its Lyrics on sings the words, and rests with them
+            notes.retain_mut(|n| {
+                n.sung = n.sung.filter(|_| sings(ids[n.chan]));
+                !n.sung.is_some_and(|s| s.rest)
+            });
             // the channels' key ranges, arpeggios, echoes and mono (see `chanfunc`)
             let mut notes = crate::chanfunc::apply(notes, &funcs, &glides, &ids, pt.len);
             let tail = notes.iter().map(|n| n.beat - n.origin).fold(0.0, f64::max);
             // in time order: the audio thread resolves the slides of one block in this order, and
             // a later slide must build on an earlier one (stable, so notes at one time keep theirs)
             notes.sort_by(|a, b| a.beat.total_cmp(&b.beat));
-            PatRt { id: pt.id, len: pt.len, bar: pt.bar_beats(), notes, tail, home: pat_home(pt.id) }
+            crate::choir::words::join(&mut notes, 60.0 / p.bpm);
+            let sings = notes.iter().any(|n| n.sung.is_some_and(|s| s.lead() > 0.0));
+            PatRt { id: pt.id, len: pt.len, bar: pt.bar_beats(), notes, tail, home: pat_home(pt.id), sings }
         })
         .collect();
     (chans, pats)

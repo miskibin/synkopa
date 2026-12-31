@@ -126,7 +126,7 @@ export const FLUTE_LABEL_KEY: Record<FluteParam, TranslationKey> = {
   space: 'b.res.space', tune: 'd.ch.tune', section: 'b.res.ensemble', flutter: 'd.fl.flutter', body: 'd.fl.body',
 };
 export const CHOIR_LABEL_KEY: Record<ChoirParam, TranslationKey> = {
-  section: 'd.ch.section', voices: 'd.ch.voices', singer: 'd.ch.singer', text: 'd.ch.text', solo: 'd.ch.solo', front: 'd.ch.front', open: 'd.ch.open', hum: 'd.ch.hum',
+  section: 'd.ch.section', voices: 'd.ch.voices', singer: 'd.ch.singer', text: 'd.ch.text', solo: 'd.ch.solo', lyrics: 'd.ch.lyrics', front: 'd.ch.front', open: 'd.ch.open', hum: 'd.ch.hum',
   strength: 'd.ch.strength', vibrato: 'd.ch.vibrato', human: 'd.ch.human', life: 'd.ch.life', breath: 'd.ch.breath', tone: 'd.ch.tone', attack: 'd.ch.attack', release: 'd.ch.release',
   glide: 'd.ch.glide', inhale: 'd.ch.inhale', width: 'd.ch.width', space: 'd.ch.space', room: 'd.ch.room', tune: 'd.ch.tune',
 };

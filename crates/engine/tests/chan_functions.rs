@@ -26,6 +26,7 @@ fn n(beat: f64, len: f64, key: u8, vel: f32) -> NoteRt {
         fine: 0.0,
         slide: false,
         string: None,
+        sung: None,
         origin: 0.0,
         glide: 0.0,
     }

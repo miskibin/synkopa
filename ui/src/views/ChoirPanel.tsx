@@ -34,9 +34,14 @@ export function ChoirPanel(props: { c: ChoirChannel }) {
   const p: InstPanel<ChoirParam> = {
     title: 'Synkopa Choir', keys: 'choir:' + props.c.id, chan: live, state: () => live().choir, table: CHOIR, label: CHOIR_LABEL_KEY, tip: TIP, text: choirText, round: choirRound, color: 'var(--gp-brass)',
     target: param => ({ kind: 'choir', chanId: live().id, param }),
-    write: next => [chanOp(live(), { choir: next } as Partial<Channel>)],
+    // a preset is a voice: whether the notes' words are sung stays
+    write: next => [chanOp(live(), { choir: next.preset ? { ...next, lyrics: live().choir.lyrics } : next } as Partial<Channel>)],
   };
   const v = (id: ChoirParam) => shown(p, id), set = (id: ChoirParam, x: number) => { if (p.state()[id] !== x) commit(setOps(p, id, x), gestName(p, id)); };
+  const lyrics = () => {
+    const now = live().choir, preset = now.preset ?? (CHOIR.untouched(now) ? CHOIR.presets[0].name : null);
+    commit([chanOp(live(), { choir: { ...now, preset, lyrics: now.lyrics ? 0 : 1 } } as Partial<Channel>)], gestName(p, 'lyrics'));
+  };
   const parts = () => choirParts(v('section'));
 
   const pick = (id: ChoirParam, options: TranslationKey[], tip: TranslationKey) => (
@@ -85,6 +90,7 @@ export function ChoirPanel(props: { c: ChoirChannel }) {
         {step('voices', 'd.ch.voicesTip')}
         <Show when={parts().length === 1 || v('voices') === 1}>{step('singer', 'd.ch.singerTip')}</Show>
         <button class="ch-line" role="switch" aria-checked={v('solo') ? 'true' : 'false'} title={t('d.ch.soloTip')} onClick={() => set('solo', v('solo') ? 0 : 1)}>{t('d.ch.solo')}</button>
+        <button class="ch-lyrics" role="switch" aria-checked={v('lyrics') ? 'true' : 'false'} title={t('d.ch.lyricsTip')} onClick={lyrics}>{t('d.ch.lyrics')}</button>
       </div>
       <KnobGroups p={p} groups={GROUPS} bipolar={['strength', 'tone', 'tune']} />
     </div>

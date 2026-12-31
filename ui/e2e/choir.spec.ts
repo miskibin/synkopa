@@ -2,7 +2,7 @@
 // its stage lit by the notes that play, its presets loaded and undone.
 import type { Page } from '@playwright/test';
 import type { ChoirState, StateDto } from '../src/api/types';
-import { expect, pollEngine, test } from './fixtures';
+import { engine, expect, pollEngine, test } from './fixtures';
 
 const choir = (s: StateDto) => (s.project.channels ?? []).flatMap(c => (c.kind === 'choir' ? [c.choir] : []))[0] as ChoirState | undefined;
 const sing = (page: Page, keys: number[], on = true) => page.evaluate(async ([keys, on]) => {
@@ -60,7 +60,7 @@ test('a choir is added, its vowel and singers are set, and the stage shows who s
   await panel.getByRole('spinbutton').first().press('ArrowUp');
   await pollEngine(app, s => [choir(s)?.preset ?? null, choir(s)?.voices, choir(s)?.section]).toEqual([null, 2, 1]);
   await expect(panel.locator('.ch-step')).toHaveCount(1);
-  await panel.getByRole('switch').click();
+  await panel.getByRole('switch', { name: 'One line' }).click();
   await pollEngine(app, s => choir(s)?.solo).toBe(0);
 });
 
@@ -80,4 +80,56 @@ test('a soloist of another choir channel stands in front and lights up with thei
   const waiting = await stage.screenshot();
   await app.evaluate(() => (window as unknown as { __waveMock: { typingNote(a: object): Promise<void> } }).__waveMock.typingNote({ ch: 9000, key: 77, vel: 0.9, on: true }));
   await expect.poll(async () => (await stage.screenshot()).equals(waiting)).toBe(false);
+});
+
+test('a line of Latin typed on one note goes on from note to note, and the notes show it', async ({ app }) => {
+  await app.keyboard.press('Shift+F6');
+  await app.locator('.fxp-li', { hasText: 'Synkopa Choir' }).click();
+  // singing them is off until the switch below the pad is turned on, and a preset leaves it on
+  const sings = app.locator('.ch-panel .ch-lyrics');
+  await expect(sings).toHaveAttribute('aria-checked', 'false');
+  await app.locator('.ch-panel').screenshot({ path: 'e2e/.results/choir-panel.png' });
+  await sings.click();
+  await pollEngine(app, s => choir(s)?.lyrics).toBe(1);
+  await app.locator('.ch-panel .gp-over .arrow').last().click();
+  await pollEngine(app, s => [choir(s)?.preset, choir(s)?.lyrics]).toEqual(['Soprano', 1]);
+  await app.keyboard.press('Escape');
+  const id = await app.evaluate(async () => {
+    const w = (window as unknown as { __waveMock: { getState(): Promise<StateDto>; applyOps(o: object[]): Promise<unknown> } }).__waveMock;
+    const url = '/src/state/pattern.ts';
+    const { curPat, selectChannel } = await import(/* @vite-ignore */ url);
+    const ch = (await w.getState()).project.channels!.find(c => c.kind === 'choir')!.id, pattern = curPat();
+    selectChannel(ch);
+    const chord = (step: number, keys: number[]) => keys.map(p => ({ ch, step, len: 4, p, trig: false }));
+    const notes = [chord(0, [57, 64, 69]), chord(4, [57, 62, 66]), chord(8, [59, 64, 68]), chord(12, [57, 64, 69])].flat();
+    await w.applyOps([{ op: 'putPattern', pattern: { ...pattern, len: 4, minLen: 4, notes } }]);
+    return pattern.id as number;
+  });
+  await app.keyboard.press('F7');
+  const roll = app.locator('.rollwin'), grid = roll.locator('.parea canvas').first();
+  await expect(roll).toBeVisible();
+  await roll.locator('.fitview').first().click();
+  const words = async () => (await engine(app)).project.patterns.find(p => p.id === id)!.notes.map(n => n.lyric ?? '');
+  const area = (await grid.boundingBox())!, keys = (await roll.locator('.rollruler .corner').boundingBox())!.width;
+  // fitted, 19 rows show the notes from A3 to A4: the first chord's top note is in the fifth
+  const top = { x: area.x + keys + 14, y: area.y + (area.height * 4) / 19 };
+  await app.mouse.dblclick(top.x, top.y);
+  const box = app.locator('.rollprops'), lyric = box.locator('input[name=lyric]');
+  await expect(box.locator('input[name=key]')).toHaveValue('A4');
+  await lyric.fill('Ave verum');
+  await lyric.press('Enter');
+  await expect(box).toBeHidden();
+  await expect.poll(words).toEqual(['', '', 'A-', '', '', 've', '', '', 've-', '', '', 'rum']);
+  await app.mouse.move(area.x + area.width - 4, area.y + area.height - 4);
+  await roll.screenshot({ path: 'e2e/.results/choir-words.png' });
+
+  // the whole line reads back, is one undo step, and a line too long says so
+  await app.mouse.dblclick(top.x, top.y);
+  await expect(lyric).toHaveValue('A-');
+  await lyric.fill('Ave verum corpus');
+  await lyric.press('Enter');
+  await expect.poll(words).toEqual(['', '', 'A-', '', '', 've', '', '', 've-', '', '', 'rum']);
+  await expect(app.getByText('Syllables that found no note: 2')).toBeVisible();
+  await app.keyboard.press('Control+z');
+  await expect.poll(async () => (await words()).join('')).toBe('');
 });
