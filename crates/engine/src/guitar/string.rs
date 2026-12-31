@@ -47,48 +47,12 @@ pub struct Make {
 
 /// Measured on the notes of a concert classical guitar, low string first.
 pub const NYLON: [Make; 6] = [
-    Make {
-        key: 40,
-        loss: [0.45, 1.3, 0.95],
-        stiff: 2.8e-5,
-        winding: 7000.0,
-        grip: 1.0,
-    },
-    Make {
-        key: 45,
-        loss: [0.45, 1.3, 0.85],
-        stiff: 2.0e-5,
-        winding: 7800.0,
-        grip: 0.9,
-    },
-    Make {
-        key: 50,
-        loss: [0.5, 1.0, 0.80],
-        stiff: 2.4e-5,
-        winding: 9000.0,
-        grip: 0.8,
-    },
-    Make {
-        key: 55,
-        loss: [0.7, 1.5, 0.62],
-        stiff: 12.0e-5,
-        winding: 0.0,
-        grip: 1.0,
-    },
-    Make {
-        key: 59,
-        loss: [0.7, 1.1, 0.55],
-        stiff: 6.0e-5,
-        winding: 0.0,
-        grip: 0.9,
-    },
-    Make {
-        key: 64,
-        loss: [0.9, 0.8, 0.46],
-        stiff: 4.0e-5,
-        winding: 0.0,
-        grip: 0.8,
-    },
+    Make { key: 40, loss: [0.45, 1.3, 0.95], stiff: 2.8e-5, winding: 7000.0, grip: 1.0 },
+    Make { key: 45, loss: [0.45, 1.3, 0.85], stiff: 2.0e-5, winding: 7800.0, grip: 0.9 },
+    Make { key: 50, loss: [0.5, 1.0, 0.80], stiff: 2.4e-5, winding: 9000.0, grip: 0.8 },
+    Make { key: 55, loss: [0.7, 1.5, 0.62], stiff: 12.0e-5, winding: 0.0, grip: 1.0 },
+    Make { key: 59, loss: [0.7, 1.1, 0.55], stiff: 6.0e-5, winding: 0.0, grip: 0.9 },
+    Make { key: 64, loss: [0.9, 0.8, 0.46], stiff: 4.0e-5, winding: 0.0, grip: 0.8 },
 ];
 
 /// Hz between two entries of [`appetite`].
@@ -108,7 +72,7 @@ pub fn appetite() -> Arc<[[f32; 2]]> {
     let eat: Vec<(f32, f32, f32)> = super::body::modes()
         .filter(|m| m.0 > 300.0)
         .map(|(f, q)| {
-            let u = (rng.next() * 0.5 + 0.5).clamp(0.02, 0.98);
+            let u = (rng.signed() * 0.5 + 0.5).clamp(0.02, 0.98);
             (f, q * 1.2, -u.ln() * (0.35 + 0.35 * f * 1e-3).min(1.6) * 2.2)
         })
         .collect();
@@ -244,15 +208,11 @@ impl Str {
             let hz = n * f0 * ((1.0 + b * n * n) / (1.0 + b)).sqrt();
             let [eat, pull] = self.eat[((hz / GRID) as usize).min(self.eat.len() - 1)];
             // no string is quite round: along the top each mode sits a fraction of a hertz off
-            let uneven =
-                ((n * 12.9898 + self.make.key as f32 * 78.233 + (semi + 0.5).floor() * 3.17).sin() * 43758.547).fract();
+            let uneven = ((n * 12.9898 + self.make.key as f32 * 78.233 + (semi + 0.5).floor() * 3.17).sin() * 43758.547).fract();
             // the player tunes the note, so the wood pulls only what lies above it
             let (pull, uneven) = if n < 1.5 { (0.0, uneven - 0.5) } else { (pull, uneven) };
-            let hz = if along {
-                hz + 0.35 * uneven * (1.0 + 0.5 * k).min(6.0)
-            } else {
-                hz + (pull * self.make.grip / TAU).clamp(-1.2, 1.2)
-            };
+            let hz =
+                if along { hz + 0.35 * uneven * (1.0 + 0.5 * k).min(6.0) } else { hz + (pull * self.make.grip / TAU).clamp(-1.2, 1.2) };
             let k = hz * 1e-3;
             let own = (l0 + 0.7 / (n * n) + (l1 * k + l2 * k * k) * 0.75) * stop;
             let body = eat * self.make.grip * if along { 0.037 } else { 1.19 };
@@ -284,11 +244,7 @@ impl Str {
             lane[1][i & 3] = if dead { 0.0 } else { (-loss / self.sr).exp() };
             if i < ALONG {
                 let mut c = self.couple[i / 4].to_array();
-                c[i % 4] = if dead {
-                    0.0
-                } else {
-                    (1.1 + 1.2 * eat.min(4.0)) * (0.78 + 0.22 * uneven)
-                };
+                c[i % 4] = if dead { 0.0 } else { (1.1 + 1.2 * eat.min(4.0)) * (0.78 + 0.22 * uneven) };
                 self.couple[i / 4] = c.into();
             }
             if i & 3 == 3 {
@@ -314,6 +270,7 @@ impl Str {
 
     /// Begin a stroke against the current modal state. The pad supplies
     /// the impulse train and retreats over the nail edge during run().
+    #[allow(clippy::too_many_arguments)]
     pub fn catch(
         &mut self,
         clearance: f32,
@@ -414,7 +371,7 @@ impl Str {
         self.each(|i, _, re, im| {
             let j = (i >= ACROSS) as usize;
             before[j] += *re * support_gain(i);
-            if !slur && rho < 1.0 && (i < CARRY || i >= ACROSS) {
+            if !slur && rho < 1.0 && !(CARRY..ACROSS).contains(&i) {
                 let w = PI * Self::number(i) * rho;
                 end[j] += 2.0 * w.sin() / w * *re;
             }
@@ -429,11 +386,7 @@ impl Str {
             for (m, x) in from.iter().enumerate() {
                 let m = m as f32 + 1.0;
                 // overlap of the old shape with the new mode over the shorter of the two lengths
-                let k = if rho <= 1.0 {
-                    sinc(m * rho - n) - sinc(m * rho + n)
-                } else {
-                    (sinc(m - n / rho) - sinc(m + n / rho)) / rho
-                };
+                let k = if rho <= 1.0 { sinc(m * rho - n) - sinc(m * rho + n) } else { (sinc(m - n / rho) - sinc(m + n / rho)) / rho };
                 a += k * x[0] * n / (m * rho);
                 // the other half of the state is speed, which has no length in it
                 b += k * x[1];
@@ -454,7 +407,7 @@ impl Str {
                 (*re, *im) = (*re * 0.3, *im * 0.3);
             }
             let j = (i >= ACROSS) as usize;
-            if i < CARRY || i >= ACROSS {
+            if !(CARRY..ACROSS).contains(&i) {
                 *re -= end[j] * if i & 1 == 0 { 1.0 } else { -1.0 };
             }
             // The new boundary forms over a finite part of the pad.
@@ -609,14 +562,7 @@ impl Str {
 
     /// Use sample order during contact, then rotate each bank over the
     /// block. Sum the squared low-mode slopes for a tension proxy.
-    pub fn run(
-        &mut self,
-        m: usize,
-        out: &mut [f32; CHUNK],
-        side: &mut [f32; CHUNK],
-        local: &mut [f32; CHUNK],
-        tension: &mut [f32; CHUNK],
-    ) {
+    pub fn run(&mut self, m: usize, out: &mut [f32; CHUNK], side: &mut [f32; CHUNK], local: &mut [f32; CHUNK], tension: &mut [f32; CHUNK]) {
         self.settle(m as f32 / self.sr);
         self.polar_loss(m as f32 / self.sr);
         // At the nut or fret the even modes pull in the opposite

@@ -16,7 +16,20 @@ use std::sync::Arc;
 // ---------------------------------------------------------------- fixtures
 
 fn n(chan: usize, beat: f64, key: u8, len: f64) -> NoteRt {
-    NoteRt { beat, len, sampler_trigger: None, chan, key, vel: 1.0, pan: 0.0, fine: 0.0, slide: false, origin: -1.0, glide: 0.0 }
+    NoteRt {
+        beat,
+        len,
+        sampler_trigger: None,
+        chan,
+        key,
+        vel: 1.0,
+        pan: 0.0,
+        fine: 0.0,
+        slide: false,
+        origin: -1.0,
+        glide: 0.0,
+        string: None,
+    }
 }
 
 fn slide(chan: usize, beat: f64, key: u8, len: f64) -> NoteRt {

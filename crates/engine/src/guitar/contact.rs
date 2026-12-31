@@ -61,11 +61,7 @@ struct Projection {
 }
 impl Projection {
     fn at(&self, b: &Self, t: f32) -> Self {
-        Self {
-            y: self.y + (b.y - self.y) * t,
-            v: self.v + (b.v - self.v) * t,
-            kick: self.kick + (b.kick - self.kick) * t,
-        }
+        Self { y: self.y + (b.y - self.y) * t, v: self.v + (b.v - self.v) * t, kick: self.kick + (b.kick - self.kick) * t }
     }
 }
 
@@ -121,6 +117,7 @@ impl Pad {
         self.remaining > 0 || self.tail > 0
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         &mut self,
         w: &[f32x4; Q],
@@ -162,11 +159,7 @@ impl Pad {
             / (1.0 + 0.39 * velocity))
             .min(self.duration * 0.34);
         // A trailing corner of the nail clears slowly on a flat stroke.
-        self.rim_position = if beta < 0.5 && velocity > -0.45 {
-            -0.000035 - 0.00016 * angle.abs()
-        } else {
-            -1.0
-        };
+        self.rim_position = if beta < 0.5 && velocity > -0.45 { -0.000035 - 0.00016 * angle.abs() } else { -1.0 };
         self.rim_speed = (0.42 + 0.32 * angle + 0.19 * velocity + 0.15 * h).max(0.06);
         self.stroke = force;
         self.shear = 0.0;
@@ -203,10 +196,8 @@ impl Pad {
         self.freq = [r * c, r * s];
         if !parked {
             self.y = [0.0; 2];
-            self.v = [
-                force * (0.13 + 0.17 * velocity.max(0.0) + 0.28 * (1.0 - self.follow) * h),
-                force * (0.14 + 0.13 * angle) * side.signum(),
-            ];
+            self.v =
+                [force * (0.13 + 0.17 * velocity.max(0.0) + 0.28 * (1.0 - self.follow) * h), force * (0.14 + 0.13 * angle) * side.signum()];
         }
         let travel = force * (compliance + 1.0 / 3200.0 + 1.0 / (1800.0 + 14000.0 * h));
         self.reach = [travel, travel * side];
@@ -246,11 +237,7 @@ impl Pad {
                     v[j] = -omega * y[j];
                     kick[j] = -4.0 * f0 * (2.0 * PI * f0 * n / omega) * shape;
                 }
-                Projection {
-                    y: y.into(),
-                    v: v.into(),
-                    kick: kick.into(),
-                }
+                Projection { y: y.into(), v: v.into(), kick: kick.into() }
             };
             self.pad[q] = at(false, false);
             self.nail[q] = at(true, false);
@@ -323,8 +310,8 @@ impl Pad {
         let k = 520.0 + 1530.0 * self.hardness;
         let inv = 1.0 / 0.00016;
         let d = 0.185 + k * self.dt;
-        let force = ((k * gap - d * (self.rim_speed + v.reduce_add())) / (1.0 + d * self.dt * (mass.reduce_add() + inv)))
-            .clamp(0.0, self.stroke);
+        let force =
+            ((k * gap - d * (self.rim_speed + v.reduce_add())) / (1.0 + d * self.dt * (mass.reduce_add() + inv))).clamp(0.0, self.stroke);
         for q in 0..A {
             im[q] += self.nail[q].kick * (self.dt * force);
         }
@@ -353,11 +340,8 @@ impl Pad {
         // The tilted front of the nail can touch first. The pad takes
         // over as the nail deflects. On the way out only the lip remains.
         let first = ((self.duration - left) * 920.0).min(1.0);
-        let glint = if self.resting || !self.leading {
-            0.0
-        } else {
-            (1.0 - first).powi(2) * self.hardness * (0.23 + self.weight * 0.091).min(1.0)
-        };
+        let glint =
+            if self.resting || !self.leading { 0.0 } else { (1.0 - first).powi(2) * self.hardness * (0.23 + self.weight * 0.091).min(1.0) };
         let nail = self.lip * blend * blend * (3.0 - 2.0 * blend) + glint;
         let mut y = [f32x4::ZERO; 2];
         let mut v = y;
@@ -407,8 +391,7 @@ impl Pad {
             } else {
                 // Small surface irregularities change the slip threshold.
                 // Advance over them at the speed of the moving contact.
-                let sweep =
-                    (0.22 * retreat.min(2.0) + relative.abs() + speed * self.reach[1].abs() + 0.06) * (1.0 + 1.5 * nail);
+                let sweep = (0.22 * retreat.min(2.0) + relative.abs() + speed * self.reach[1].abs() + 0.06) * (1.0 + 1.5 * nail);
                 self.grain += dt * sweep * 38200.0;
                 if self.grain >= 1.0 {
                     self.grain = self.grain.fract();
@@ -459,16 +442,12 @@ impl Pad {
         let delta = load - self.prev;
         let flex = (self.spring - load).max(0.0);
         self.spring += (load - self.spring) * (self.dt * 10200.0).min(1.0);
-        let change = if landing {
-            delta * 0.46
-        } else {
-            delta * (0.35 + 0.43 * self.lip) - flex * (0.19 + 0.74 * self.lip) * self.dt * 7400.0
-        };
+        let change =
+            if landing { delta * 0.46 } else { delta * (0.35 + 0.43 * self.lip) - flex * (0.19 + 0.74 * self.lip) * self.dt * 7400.0 };
         // Low frequency reaction through the wrist. The broad hand
         // contact cannot transmit rapid changes in the load.
         self.press += (load - self.press) * (self.dt * 2250.0 / (1.0 + self.dt * 1125.0));
-        self.palm +=
-            (self.noise * self.weight * (load - self.press) - self.palm) * (self.dt * 1200.0 / (1.0 + self.dt * 600.0));
+        self.palm += (self.noise * self.weight * (load - self.press) - self.palm) * (self.dt * 1200.0 / (1.0 + self.dt * 600.0));
         self.drag *= 0.86;
         self.prev = load;
         let [c, s] = self.freq;
@@ -490,8 +469,7 @@ impl Pad {
         let speed = (v + g * (drive - x)) / (1.0 + g * (g + r));
         let position = x + g * speed;
         self.cushion = [2.0 * speed - v, 2.0 * position - x, drive];
-        self.noise
-            * ((0.20 + 0.05 * self.weight) * pulse + 2.36 * self.drag + (0.33 + 0.38 * self.lip) * speed + 0.14 * (drive - old))
+        self.noise * ((0.20 + 0.05 * self.weight) * pulse + 2.36 * self.drag + (0.33 + 0.38 * self.lip) * speed + 0.14 * (drive - old))
     }
 }
 
@@ -510,15 +488,7 @@ struct Twist {
 }
 impl Default for Twist {
     fn default() -> Self {
-        Self {
-            waves: [[0.; PATH]; 2],
-            delay: [1.; 2],
-            pos: 0,
-            filtered: [0.; 2],
-            mobility: 0.,
-            loss: [0.; 2],
-            cut: 0.,
-        }
+        Self { waves: [[0.; PATH]; 2], delay: [1.; 2], pos: 0, filtered: [0.; 2], mobility: 0., loss: [0.; 2], cut: 0. }
     }
 }
 impl Twist {
@@ -574,11 +544,7 @@ impl Axial {
             let r = (-(34.0 + f * 0.0048) / sr).exp();
             let (s, c) = (2.0 * PI * f / sr).sin_cos();
             self.poles[j] = [r * c, r * s];
-            self.gains[j] = if f < 11500.0_f32.min(sr * 0.42) {
-                (PI * n * beta).sin() / n.sqrt()
-            } else {
-                0.0
-            };
+            self.gains[j] = if f < 11500.0_f32.min(sr * 0.42) { (PI * n * beta).sin() / n.sqrt() } else { 0.0 };
         }
     }
     fn run(&mut self, slide: f32, grip: f32) -> f32 {

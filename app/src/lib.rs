@@ -1297,8 +1297,12 @@ async fn note_audition(app: St<'_>, ch: u64, key: Option<u8>, vel: Option<f32>, 
 
 /// Computer keyboard as a piano: key down / up on a Channel Rack channel.
 /// Handle these IPC calls in order, including when a plugin window releases keys on blur.
+/// `string`: where on a guitar (1 = the highest).
 #[tauri::command]
-fn typing_note(app: St<'_>, ch: u64, key: u8, vel: Option<f32>, on: bool) -> R<()> {
+fn typing_note(app: St<'_>, ch: u64, key: u8, vel: Option<f32>, on: bool, string: Option<u8>) -> R<()> {
+    if let (true, Some(s)) = (on, string) {
+        app.engine.point_at_string(ch, s);
+    }
     app.engine.typing_note(ch, key, vel.unwrap_or(0.8), on);
     Ok(())
 }

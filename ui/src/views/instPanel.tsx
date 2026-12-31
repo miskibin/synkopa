@@ -1,4 +1,4 @@
-// What the panels of the computed instruments (Synkopa Piano, Synkopa Choir) share: the preset bar
+// What the panels of the computed instruments (Synkopa Piano, Synkopa Choir, Synkopa Guitar) share: the preset bar
 // and a row of quiet knobs that show their value in place of their name while the pointer is on them.
 import { For, Show } from 'solid-js';
 import { createSignal } from '../lib/reactive';

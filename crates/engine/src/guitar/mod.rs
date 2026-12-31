@@ -9,20 +9,27 @@
 //!
 //! One [`GuitarInst`] per channel lives on the audio thread, made off it, like the piano's: six
 //! strings share a bridge, and the left hand chooses a string for each note.
-//! See notes/report.md for the model, sources and listening tests.
+//! A few real sounds of a hand lie over them ([`touch`]). `docs/guitar.md` has the model and its sources.
 //!
 //! Real time: nothing here allocates, locks or does I/O once built, and the work is bounded by
 //! the six strings.
 
+pub mod bank;
 pub mod between;
 mod body;
 mod contact;
 pub mod hand;
 pub mod noise;
-pub mod string;
-
-use crate::model::Id;
+pub mod params;
 mod room;
+pub mod string;
+mod touch;
+
+use std::sync::Arc;
+
+use crate::instbank::{Inst, Scratch};
+use crate::model::Id;
+use crate::piano::hall::Ir;
 use crate::synth::Dest;
 
 use body::Body;
@@ -60,6 +67,32 @@ pub mod art {
     pub const BEND: u8 = 34;
     pub const FIRST: u8 = 24;
     pub const LAST: u8 = 35;
+}
+
+/// Seconds before a stroke that the hands start to move.
+pub const AHEAD: f32 = 0.3;
+
+/// The next stroke: how many samples from the start of the block, and its notes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Coming {
+    pub delay: u32,
+    pub high: u8,
+    pub low: u8,
+    pub notes: u8,
+}
+
+impl Coming {
+    /// Adds a note `delay` samples away. Notes that start within 30 ms of the first are one stroke.
+    pub fn add(&mut self, delay: u32, key: u8) {
+        const TOGETHER: u32 = 1440;
+        if self.notes == 0 || delay + TOGETHER < self.delay {
+            *self = Self { delay, high: key, low: key, notes: 1 };
+        } else if delay < self.delay + TOGETHER {
+            (self.high, self.low) = (self.high.max(key), self.low.min(key));
+            self.delay = self.delay.min(delay);
+            self.notes = self.notes.saturating_add(1);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -291,6 +324,35 @@ pub struct GuitarInst {
     quiet: usize,
     fade: f32,
     fading: bool,
+    /// The stroke [`GuitarInst::coming`] was last told of, and the string its player chose for the next note.
+    expect: u64,
+    chosen: Option<u8>,
+    knobs: [f32; params::N],
+    hands: touch::Hands,
+    scratch: Scratch,
+}
+
+impl Inst for GuitarInst {
+    const MAX: usize = bank::MAX_GUITARS;
+    fn chan(&self) -> Id {
+        self.chan
+    }
+    fn dest(&self) -> Option<Dest> {
+        self.dest
+    }
+    fn busy(&self) -> bool {
+        GuitarInst::busy(self)
+    }
+    fn run(&mut self, n: usize, gl: f32, gr: f32, sink: impl FnMut(usize, &[f32], &[f32])) {
+        self.process(n, gl, gr, sink);
+    }
+    /// (its room is its own)
+    fn room(&mut self, ir: Arc<Ir>) -> [Option<Arc<Ir>>; 2] {
+        [Some(ir), None]
+    }
+    fn scratch(&mut self) -> &mut Scratch {
+        &mut self.scratch
+    }
 }
 
 fn has(arts: u16, key: u8) -> bool {
@@ -362,6 +424,29 @@ impl GuitarInst {
             quiet: 0,
             fade: 1.0,
             fading: false,
+            expect: 0,
+            chosen: None,
+            knobs: params::GuitarState::default().values(),
+            hands: touch::Hands::new(sr, 0x6C07_8965 ^ (chan as u32).wrapping_mul(0x9E37_79B9)),
+            scratch: Scratch::default(),
+        }
+    }
+
+    /// The same from a channel's knob values.
+    pub fn from_knobs(chan: Id, knobs: &[f32; params::N], sr: f32) -> Self {
+        Self { knobs: *knobs, ..Self::new(chan, params::resolve(knobs), sr) }
+    }
+
+    pub fn set_knobs(&mut self, v: &[f32; params::N]) {
+        self.knobs = *v;
+        self.target = params::resolve(v);
+    }
+
+    /// One knob (index into [`params::KNOBS`]) at `x` in its own units.
+    pub fn set_knob(&mut self, i: usize, x: f32) {
+        if let Some(k) = self.knobs.get_mut(i) {
+            *k = x;
+            self.target = params::resolve(&self.knobs);
         }
     }
 
@@ -387,21 +472,11 @@ impl GuitarInst {
         id
     }
 
-    /// A sequenced note: starts `delay` samples from now, lasts `len`. `string` (0 = lowest) is
-    /// the player's own choice from a tablature.
+    /// A sequenced note: starts `delay` samples from now, lasts `len`. The string may have been
+    /// chosen ([`Self::choose`]).
     #[allow(clippy::too_many_arguments)]
-    pub fn note(
-        &mut self,
-        delay: u32,
-        len: u32,
-        key: u8,
-        vel: f32,
-        dest: Dest,
-        _pan: f32,
-        gain: f32,
-        fine: f32,
-        string: Option<u8>,
-    ) {
+    pub fn note(&mut self, delay: u32, len: u32, key: u8, vel: f32, dest: Dest, _pan: f32, gain: f32, fine: f32) {
+        let string = self.chosen.take().filter(|s| (0..=hand::FRETS).contains(&(key as i32 - Self::open(*s as usize) as i32)));
         if self.events.len() + 2 > self.events.capacity() || vel <= 0.0 {
             return;
         }
@@ -411,42 +486,42 @@ impl GuitarInst {
         self.dest = Some(dest);
         if (art::FIRST..=art::LAST).contains(&key) {
             let bit = 1 << (key - art::FIRST);
-            self.push(Event {
-                at,
-                ev: Ev::Art { bit, on: true },
-            });
-            self.push(Event {
-                at: end,
-                ev: Ev::Art { bit, on: false },
-            });
+            self.push(Event { at, ev: Ev::Art { bit, on: true } });
+            self.push(Event { at: end, ev: Ev::Art { bit, on: false } });
             return;
         }
         let id = self.new_id();
-        self.push(Event {
-            at,
-            ev: Ev::On(Hit {
-                id,
-                key,
-                vel,
-                gain,
-                fine,
-                arts: 0,
-                string,
-                stroke: 0,
-                partner: None,
-            }),
-        });
-        self.push(Event {
-            at: end,
-            ev: Ev::Off { id },
-        });
+        self.push(Event { at, ev: Ev::On(Hit { id, key, vel, gain, fine, arts: 0, string, stroke: 0, partner: None }) });
+        self.push(Event { at: end, ev: Ev::Off { id } });
+    }
+
+    /// The string its player chose for the next [`Self::note`], 1 = the highest, as in a tablature.
+    pub fn choose(&mut self, string: Option<u8>) {
+        self.chosen = string.filter(|s| (1..=STRINGS as u8).contains(s)).map(|s| STRINGS as u8 - s);
     }
 
     /// Tells the hands what they will have to play next, `delay` samples from now: they get ready.
-    pub fn coming(&mut self, delay: u32, high: u8, low: u8, notes: u8) {
-        let when = self.now + delay as u64;
+    pub fn coming(&mut self, next: &Coming) {
+        let Coming { delay, high, low, notes } = *next;
+        if notes == 0 {
+            return;
+        }
+        let mut when = self.now + delay as u64;
+        // told again every block, and a changing tempo rounds: still the same stroke
+        if when.abs_diff(self.expect) < 96 {
+            when = self.expect;
+        } else {
+            self.expect = when;
+        }
         let dt = delay as f32 / self.sr;
-        if self.idle || self.foot || dt > 0.124 || dt < 0.018 || notes == 0 || has(self.arts, art::LEGATO) {
+        if !self.idle && dt < AHEAD && !has(self.arts, art::LEGATO) && !self.hands.led(when) {
+            let from = self.hand.at;
+            let (low, high) = (low as f32 - Self::open(0) as f32, high as f32 - Self::open(STRINGS - 1) as f32);
+            // out of reach from here on any string: the hand has to travel
+            let shift = high > from + 5.0 || (low > 0.0 && low < from - 3.0);
+            self.hands.lead(when, delay, shift, 0.8);
+        }
+        if self.idle || self.foot || dt > 0.124 || dt < 0.018 || has(self.arts, art::LEGATO) {
             return;
         }
         // Release only stops the new position cannot accommodate.
@@ -464,14 +539,7 @@ impl GuitarInst {
             let mut next = self.hand;
             next.follow((0..2).filter_map(|i| at[i].map(|s| want[i].key as i32 - Self::open(s as usize) as i32)));
             for (s, f) in self.fingers.iter_mut().enumerate() {
-                if !f.held
-                    || f.path.is_some()
-                    || f.fret < 0.5
-                    || f.t < 0.18
-                    || f.hit.arts != 0
-                    || f.hit.key == low
-                    || f.hit.key == high
-                {
+                if !f.held || f.path.is_some() || f.fret < 0.5 || f.t < 0.18 || f.hit.arts != 0 || f.hit.key == low || f.hit.key == high {
                     continue;
                 }
                 let distance = (next.at - f.fret).max(f.fret - next.at - 3.0).max(0.0);
@@ -489,11 +557,7 @@ impl GuitarInst {
         if self.planted.is_some_and(|(t, _)| t == when) || notes != 1 || high != low || self.p.mute > 0.01 {
             return;
         }
-        let Some(s) = self
-            .fingers
-            .iter()
-            .position(|f| f.hit.id != 0 && f.hit.key == high && f.path.is_none() && f.t > 0.2)
-        else {
+        let Some(s) = self.fingers.iter().position(|f| f.hit.id != 0 && f.hit.key == high && f.path.is_none() && f.t > 0.2) else {
             return;
         };
         let f = &self.fingers[s];
@@ -516,10 +580,7 @@ impl GuitarInst {
 
     /// A slide note: the nearest sounding string is taken to `key` over `len` samples.
     pub fn slide(&mut self, delay: u32, key: u8, len: u32) {
-        self.push(Event {
-            at: self.now + delay as u64,
-            ev: Ev::Slide { key, len },
-        });
+        self.push(Event { at: self.now + delay as u64, ev: Ev::Slide { key, len } });
     }
 
     pub fn key_down(&mut self, key: u8, vel: f32, dest: Dest) {
@@ -530,49 +591,25 @@ impl GuitarInst {
         self.dest = Some(dest);
         self.live_play = true;
         if (art::FIRST..=art::LAST).contains(&key) {
-            self.push(Event {
-                at: self.now,
-                ev: Ev::Art {
-                    bit: 1 << (key - art::FIRST),
-                    on: true,
-                },
-            });
+            self.push(Event { at: self.now, ev: Ev::Art { bit: 1 << (key - art::FIRST), on: true } });
             return;
         }
+        let string = self.chosen.take().filter(|s| (0..=hand::FRETS).contains(&(key as i32 - Self::open(*s as usize) as i32)));
         let old = std::mem::take(&mut self.live[k]);
         if old != 0 {
-            self.push(Event {
-                at: self.now,
-                ev: Ev::Off { id: old },
-            });
+            self.push(Event { at: self.now, ev: Ev::Off { id: old } });
         }
         let id = self.new_id();
         self.live[k] = id;
         self.push(Event {
             at: self.now,
-            ev: Ev::On(Hit {
-                id,
-                key,
-                vel,
-                gain: 1.0,
-                fine: 0.0,
-                arts: 0,
-                string: None,
-                stroke: 0,
-                partner: None,
-            }),
+            ev: Ev::On(Hit { id, key, vel, gain: 1.0, fine: 0.0, arts: 0, string, stroke: 0, partner: None }),
         });
     }
 
     pub fn key_up(&mut self, key: u8) {
         if (art::FIRST..=art::LAST).contains(&key) {
-            self.push(Event {
-                at: self.now,
-                ev: Ev::Art {
-                    bit: 1 << (key - art::FIRST),
-                    on: false,
-                },
-            });
+            self.push(Event { at: self.now, ev: Ev::Art { bit: 1 << (key - art::FIRST), on: false } });
             return;
         }
         let id = std::mem::take(&mut self.live[key as usize & 127]);
@@ -588,10 +625,10 @@ impl GuitarInst {
         self.foot = down;
     }
     /// The pitch wheel, in semitones: fretted strings are pulled aside.
-    pub fn bend(&mut self, semitones: f32) {
+    pub fn set_bend(&mut self, semitones: f32) {
         self.wheel = semitones;
     }
-    pub fn modulation(&mut self, x: f32) {
+    pub fn set_wheel(&mut self, x: f32) {
         self.modw = x;
     }
 
@@ -625,6 +662,7 @@ impl GuitarInst {
         self.planted = None;
         self.direct = [0.; 2];
         self.rim.reset();
+        self.hands.reset();
         self.body.reset();
         self.top.reset();
         self.transverse.reset();
@@ -665,6 +703,10 @@ impl GuitarInst {
             // Flush even a trailing chord before leaving this sample.
             // A zero-delay stroke must find the prepared pad still in place.
             if n > 0 && !matches!(next, Some(Event { ev: Ev::On(_), .. })) {
+                if !self.hands.led(self.now) && !has(self.arts, art::LEGATO) {
+                    let vel = chord[..n].iter().fold(0f32, |a, h| a.max(h.vel));
+                    self.hands.touch(0.4 + 0.6 * vel);
+                }
                 self.fret(&mut chord, n);
                 n = 0;
                 continue;
@@ -727,7 +769,7 @@ impl GuitarInst {
     fn knock(&mut self, v: f32) {
         self.idle = false;
         // the heel of the hand, its bones a moment later, and all six strings shaken by it
-        self.blow.start(1.5 * v, 0.0034 + 0.0006 * self.rng.next(), self.sr);
+        self.blow.start(1.5 * v, 0.0034 + 0.0006 * self.rng.signed(), self.sr);
         self.wood.start(0.22 * v, 1500.0, 1.5, 0.0003, 0.0045, self.sr);
         for s in &mut self.strings {
             s.shake(0.016 * v);
@@ -776,16 +818,8 @@ impl GuitarInst {
             ringing: self.fingers[s].hit.id != 0 && self.strings[s].level > 0.06,
             key: self.fingers[s].hit.key,
         });
-        let want: [Want; STRINGS] = std::array::from_fn(|i| {
-            if i < n {
-                Want {
-                    key: hits[i].key,
-                    string: hits[i].string,
-                }
-            } else {
-                Want::default()
-            }
-        });
+        let want: [Want; STRINGS] =
+            std::array::from_fn(|i| if i < n { Want { key: hits[i].key, string: hits[i].string } } else { Want::default() });
         let mut busy = 0;
         for (s, f) in self.fingers.iter().enumerate() {
             if f.held && f.t < 0.124 {
@@ -793,17 +827,12 @@ impl GuitarInst {
             }
         }
         let at = hand::place_free(&want[..n], &seen, self.hand, busy);
-        self.hand
-            .follow((0..n).filter_map(|i| at[i].map(|s| hits[i].key as i32 - Self::open(s as usize) as i32)));
+        self.hand.follow((0..n).filter_map(|i| at[i].map(|s| hits[i].key as i32 - Self::open(s as usize) as i32)));
 
         // the right hand: down is from the thick strings to the thin ones
         let count = at[..n].iter().flatten().count();
         let recent = self.now.saturating_sub(self.strummed.0) < (0.45 * self.sr) as u64;
-        let up = if has(hits[0].arts, art::UP) {
-            true
-        } else {
-            !has(hits[0].arts, art::DOWN) && count > 3 && recent && !self.strummed.1
-        };
+        let up = if has(hits[0].arts, art::UP) { true } else { !has(hits[0].arts, art::DOWN) && count > 3 && recent && !self.strummed.1 };
         let total = if count > 2 { self.target.strum * 1e-3 * self.sr } else { 0.0 };
         if count > 2 {
             self.strummed = (self.now, up);
@@ -822,9 +851,9 @@ impl GuitarInst {
             let k = order as f32 / (count.max(2) - 1) as f32;
             // a stroke speeds up and its first strings take most of the weight
             let force = if total > 0.0 {
-                (if up { 0.80 } else { 1.0 }) * (1.0 - 0.18 * k + 0.09 * self.stroke_rng.next())
+                (if up { 0.80 } else { 1.0 }) * (1.0 - 0.18 * k + 0.09 * self.stroke_rng.signed())
             } else {
-                1.0 + 0.052 * self.stroke_rng.next()
+                1.0 + 0.052 * self.stroke_rng.signed()
             };
             // The bass can lean into a wide reach. A returning finger
             // under a held top note rolls the hand the other way.
@@ -832,8 +861,7 @@ impl GuitarInst {
                 let stretch = at[0].unwrap().abs_diff(at[1].unwrap()) as f32;
                 let top = self.fingers[at[0].unwrap() as usize];
                 let connected = top.held && top.t < 0.7;
-                let roll =
-                    0.0028 * (stretch - 1.6) + 0.039 * (hits[1].vel - hits[0].vel) + if connected { -0.007 } else { 0.003 };
+                let roll = 0.0028 * (stretch - 1.6) + 0.039 * (hits[1].vel - hits[0].vel) + if connected { -0.007 } else { 0.003 };
                 let delay = if i == 0 { roll } else { -roll };
                 (delay.clamp(0.0, 0.023) * self.sr) as u64
             } else {
@@ -842,10 +870,7 @@ impl GuitarInst {
             order += 1;
             self.fingers[su].hit = h;
             self.fingers[su].held = true;
-            self.push(Event {
-                at: self.now + late,
-                ev: Ev::Pluck { s, hit: h, force },
-            });
+            self.push(Event { at: self.now + late, ev: Ev::Pluck { s, hit: h, force } });
         }
     }
 
@@ -854,11 +879,7 @@ impl GuitarInst {
     fn joins(&self, h: &Hit) -> Option<usize> {
         let asked = has(h.arts, art::LEGATO);
         // An overlapping inner note of a broken chord is a fresh finger.
-        if !asked
-            && self
-                .last_load
-                .is_some_and(|at| self.now.saturating_sub(at) < (self.sr * 0.135) as u64)
-        {
+        if !asked && self.last_load.is_some_and(|at| self.now.saturating_sub(at) < (self.sr * 0.135) as u64) {
             return None;
         }
         (0..STRINGS)
@@ -895,11 +916,7 @@ impl GuitarInst {
         // On very short strings the impact can be louder than the ring.
         let short = ((h.key as f32 - 68.) * 0.14).clamp(0., 1.);
         if short > 0.0 {
-            self.stops[s].start(
-                self.p.noise * v * short * if to > from { 0.39 } else { 0.22 },
-                0.00225 + 0.00055 * v,
-                self.sr,
-            );
+            self.stops[s].start(self.p.noise * v * short * if to > from { 0.39 } else { 0.22 }, 0.00225 + 0.00055 * v, self.sr);
         }
         if to > from {
             self.strings[s].stop(to + self.p.tune, (0.057 + 0.019 * short) * v, 900.0 + 900.0 * h.vel, true);
@@ -926,10 +943,10 @@ impl GuitarInst {
     /// A natural harmonic that sounds the key asked for, or one an octave over a fretted note.
     fn harmonic(&mut self, h: Hit) {
         let mut best: Option<(usize, f32, f32, f32)> = None;
-        for s in 0..STRINGS {
+        for (s, finger) in self.fingers.iter().enumerate() {
             for (semi, at) in [(12.0, 0.5), (19.02, 1.0 / 3.0), (24.0, 0.25), (27.86, 0.2)] {
                 let off = (Self::open(s) as f32 + semi - h.key as f32).abs();
-                let c = off * 10.0 + semi * 0.1 + if self.fingers[s].held { 20.0 } else { 0.0 };
+                let c = off * 10.0 + semi * 0.1 + if finger.held { 20.0 } else { 0.0 };
                 if off < 0.3 && best.is_none_or(|b| c < b.3) {
                     best = Some((s, 0.0, at, c));
                 }
@@ -948,14 +965,7 @@ impl GuitarInst {
         let f = &mut self.fingers[s];
         (f.hit, f.held, f.at) = (hit, true, at);
 
-        self.push(Event {
-            at: self.now,
-            ev: Ev::Pluck {
-                s: s as u8,
-                hit,
-                force: 1.6,
-            },
-        });
+        self.push(Event { at: self.now, ev: Ev::Pluck { s: s as u8, hit, force: 1.6 } });
     }
 
     fn pluck(&mut self, s: usize, h: Hit, force: f32) {
@@ -963,7 +973,7 @@ impl GuitarInst {
         let o = Self::open(s) as f32;
         let to = h.key as f32 - o;
         let v = h.vel.clamp(0.0, 1.0);
-        let (r0, r1, r2) = (self.stroke_rng.next(), self.stroke_rng.next(), self.stroke_rng.next());
+        let (r0, r1, r2) = (self.stroke_rng.signed(), self.stroke_rng.signed(), self.stroke_rng.signed());
         // no hand plucks twice in the same place
         self.drift = [self.drift[0] * 0.86 + 0.002 * r1, self.drift[1] * 0.7 + 0.10 * r0];
         // A passing part between two ringing voices yields weight
@@ -1031,17 +1041,9 @@ impl GuitarInst {
         let returning_note = (old_fret - to).abs() < 0.1 && previous_age < 1.6;
         let paired = h.partner.is_some();
         let press = (1.0 - rest / 0.55).max(0.0);
-        let warm = if returning_note {
-            (1.0 - previous_age / 1.4).max(0.0)
-        } else {
-            0.0
-        };
+        let warm = if returning_note { (1.0 - previous_age / 1.4).max(0.0) } else { 0.0 };
         let old_velocity = self.aim[0];
-        let motion = if old_velocity > 0.0 {
-            (v - old_velocity).clamp(-0.45, 0.45)
-        } else {
-            0.0
-        };
+        let motion = if old_velocity > 0.0 { (v - old_velocity).clamp(-0.45, 0.45) } else { 0.0 };
         if !lower {
             self.aim[0] = v;
             self.aim[1] = 0.58 * self.aim[1] + 0.42 * (v - 0.52);
@@ -1061,11 +1063,7 @@ impl GuitarInst {
         } else {
             0.0
         };
-        let prepared = if self.planted == Some((self.now, s)) && repeat {
-            1.0
-        } else {
-            0.0
-        };
+        let prepared = if self.planted == Some((self.now, s)) && repeat { 1.0 } else { 0.0 };
         let release = if repeat && finger == 2 {
             0.47
         } else if repeat {
@@ -1074,13 +1072,8 @@ impl GuitarInst {
             0.0
         };
         // Finger angle recovers a little sooner than the full travel.
-        let roll = self.last_load.map_or(0.0, |t| {
-            if chord || paired {
-                0.0
-            } else {
-                (1.0 - (self.now - t) as f32 / self.sr / 0.145).max(0.0)
-            }
-        });
+        let roll =
+            self.last_load.map_or(0.0, |t| if chord || paired { 0.0 } else { (1.0 - (self.now - t) as f32 / self.sr / 0.145).max(0.0) });
         // After a pause the hand can reset and approach from above.
         // On a soft finger stroke the nail can touch before the pad.
         let upright = if finger > 0 && !paired && !chord {
@@ -1092,20 +1085,18 @@ impl GuitarInst {
         // An unprepared, recovered finger can land squarely
         // on a quiet inner part. A planted pad already has the load.
         let flying = if finger > 0 && !chord && !paired {
-            ((0.88 * pivot + 1.75 * upright + inner * 0.29 + release * 0.33 - 0.245) * recovery * (1.0 - prepared))
-                .clamp(0.0, 1.0)
+            ((0.88 * pivot + 1.75 * upright + inner * 0.29 + release * 0.33 - 0.245) * recovery * (1.0 - prepared)).clamp(0.0, 1.0)
         } else {
             0.0
         };
-        let edge =
-            (0.94 * press - 0.95 * roll + inner * (0.27 * prepared - 0.25) + 0.65 * motion + 0.63 * self.aim[1] + 0.25 * warm
-                - 0.24
-                + 0.46 * pivot
-                + 0.68 * upright
-                + 0.47 * flying
-                + release
-                - 0.31 * prepared)
-                .clamp(-0.62, 0.74);
+        let edge = (0.94 * press - 0.95 * roll + inner * (0.27 * prepared - 0.25) + 0.65 * motion + 0.63 * self.aim[1] + 0.25 * warm
+            - 0.24
+            + 0.46 * pivot
+            + 0.68 * upright
+            + 0.47 * flying
+            + release
+            - 0.31 * prepared)
+            .clamp(-0.62, 0.74);
         let live = self.strings[s].level.min(0.65);
         let weak = (0.60 - v).max(0.0);
         // Supported strokes rotate into the string. A passing note
@@ -1135,8 +1126,8 @@ impl GuitarInst {
         } else {
             0.0
         };
-        let lean = ([0.24, -0.23, 0.12, 0.32][finger] + 0.22 * r1 + 0.65 * edge + 0.12 * accent - 0.65 * live + 0.24 * shift)
-            .clamp(-1.0, 1.0);
+        let lean =
+            ([0.24, -0.23, 0.12, 0.32][finger] + 0.22 * r1 + 0.65 * edge + 0.12 * accent - 0.65 * live + 0.24 * shift).clamp(-1.0, 1.0);
         let speed = (1.48 * (support - 0.45) + 0.16 * r0 + 0.18 * accent - 0.3 * live).clamp(-1.0, 1.0);
         let effort = body::effort(h.key as f32 + self.p.tune + h.fine * 0.01);
         // Close fingers cannot travel independently as far as
@@ -1195,18 +1186,11 @@ impl GuitarInst {
         } else {
             [-0.09, 0.055, 0.016, -0.018][finger]
         };
-        let hardness = (p.attack
-            + 0.18 * treble
-            + 0.42 * flying
-            + nail
-            + 0.12 * speed
-            + 0.17 * upright
-            + 0.47 * edge
-            + 0.14 * brush
-            + 0.034 * r1
-            - 0.042 * live
-            + 0.08 * self.drift[1])
-            .clamp(0.0, 1.0);
+        let hardness =
+            (p.attack + 0.18 * treble + 0.42 * flying + nail + 0.12 * speed + 0.17 * upright + 0.47 * edge + 0.14 * brush + 0.034 * r1
+                - 0.042 * live
+                + 0.08 * self.drift[1])
+                .clamp(0.0, 1.0);
         let semi = f.semi;
         let node = f.node;
         let (ring, touch) = (RING * self.p.sustain, self.touch(s));
@@ -1259,10 +1243,7 @@ impl GuitarInst {
     fn touch(&self, s: usize) -> Touch {
         let f = &self.fingers[s];
         let p = &self.p;
-        let mut t = Touch {
-            palm: p.mute,
-            ..Touch::default()
-        };
+        let mut t = Touch { palm: p.mute, ..Touch::default() };
         if has(f.hit.arts, art::MUTE) {
             t.palm = t.palm.max(0.6);
         }
@@ -1330,11 +1311,7 @@ impl GuitarInst {
                     // frets that fly by blur into one run, a slow finger lets each be heard
                     let rush = ((b - a).abs() / len / 40.0).min(1.0);
                     f.blur = 0.0026 + 0.0048 * rush;
-                    let stop = if x >= 1.0 {
-                        b
-                    } else {
-                        (place - 0.15 - f.early).ceil().clamp(a.min(b), a.max(b))
-                    };
+                    let stop = if x >= 1.0 { b } else { (place - 0.15 - f.early).ceil().clamp(a.min(b), a.max(b)) };
                     // An irregular crown changes the time of the next contact.
                     // It must not send the hand back over a fret just crossed.
                     let stop = if b > a { stop.max(f.fret) } else { stop.min(f.fret) };
@@ -1344,10 +1321,10 @@ impl GuitarInst {
                             * (0.016 + 0.07 * self.strings[s].level.min(0.5))
                             * (1.0 - 0.2 * rush)
                             * thick
-                            * (0.4 + 1.2 * self.rng.next().abs());
+                            * (0.4 + 1.2 * self.rng.signed().abs());
                         f.fret = stop;
                         // the hand does not pass the frets like a ruler
-                        f.early = 0.15 * self.rng.next();
+                        f.early = 0.15 * self.rng.signed();
                     }
                 }
                 Move::Bend => f.fret = place,
@@ -1383,7 +1360,7 @@ impl GuitarInst {
                 };
             // a finger is never quite still, least of all while it pushes the string aside
             let push = matches!(f.path, Some((Move::Bend, ..))) || f.fret.fract().abs() > 0.02 || has(f.hit.arts, art::BEND);
-            f.sway = (f.sway + 3.0 * dt.sqrt() * self.rng.next() - 5.0 * dt * f.sway).clamp(-2.0, 2.0);
+            f.sway = (f.sway + 3.0 * dt.sqrt() * self.rng.signed() - 5.0 * dt * f.sway).clamp(-2.0, 2.0);
             if f.held || self.foot {
                 semi += f.sway * if push { 0.030 } else { 0.023 } * (f.t / 0.15).min(1.0);
             }
@@ -1394,8 +1371,8 @@ impl GuitarInst {
                 f.phase += f.rate * (0.88 + 0.12 * grow) * dt;
                 if f.phase >= 1.0 {
                     f.phase -= 1.0;
-                    f.rate = (f.rate * 0.7 + 0.3 * 5.2 + 0.35 * self.rng.next()).clamp(4.4, 6.0);
-                    f.swing = 1.0 + 0.3 * self.rng.next();
+                    f.rate = (f.rate * 0.7 + 0.3 * 5.2 + 0.35 * self.rng.signed()).clamp(4.4, 6.0);
+                    f.swing = 1.0 + 0.3 * self.rng.signed();
                 }
                 let w = (f.phase * std::f32::consts::TAU).sin();
                 // the hand pulls towards the bridge more readily than it pushes away
@@ -1553,6 +1530,7 @@ impl GuitarInst {
                 l[i] += 0.49 * edge + local[i] * 0.46 + 0.345 * left + 0.80 * air[0];
                 r[i] += 0.41 * edge + local[i] * 0.58 + 0.371 * right + 0.80 * air[1];
             }
+            self.hands.run(self.p.noise, &mut l[..m], &mut r[..m]);
             self.stage(&mut l, &mut r, m);
 
             let (g0, g1) = self.gain;
@@ -1602,9 +1580,7 @@ impl GuitarInst {
             let a = (l[i] + r[i]) * 0.5 + 0.40 * (side - self.spread[0]);
             // The back reflection arrives on the far side of the pair.
             // Subtract the direct component of the near path to centre the image.
-            let b = -self.room.back(a) * 0.718 + side * 0.632 - self.spread[0] * 0.185
-                + self.spread[1] * 0.085
-                + 0.215 * self.room.near(a)
+            let b = -self.room.back(a) * 0.718 + side * 0.632 - self.spread[0] * 0.185 + self.spread[1] * 0.085 + 0.215 * self.room.near(a)
                 - 0.164 * a;
             let [el, er] = self.early.run(a + b, a - b);
             let [dl, dr] = self.room.scatter(a + b + el * 0.27, a - b + er * 0.27);
@@ -1625,9 +1601,24 @@ impl GuitarInst {
         }
     }
 
-    /// What each string does now, for the picture: level, and the fret that stops it.
-    pub fn motion(&self) -> [(f32, f32, bool); STRINGS] {
-        std::array::from_fn(|s| (self.strings[s].level, self.fingers[s].place, self.fingers[s].held))
+    /// What each string does now, for the picture.
+    pub fn seen(&self) -> [bank::Seen; STRINGS] {
+        std::array::from_fn(|s| {
+            let f = &self.fingers[s];
+            let level = 255.0 + 20.0 * self.strings[s].level.max(1e-6).log10() / 0.35;
+            let mut what = 0;
+            if f.held {
+                what |= bank::HELD;
+            }
+            if f.path.is_some() {
+                what |= bank::MOVING;
+            }
+            if f.node > 0.0 {
+                what |= bank::NODE;
+            }
+            let aside = 128.0 + 50.0 * (f.semi - f.place);
+            [level.clamp(0.0, 255.0) as u8, (f.place * 10.0).clamp(0.0, 255.0) as u8, what, aside.clamp(0.0, 255.0) as u8]
+        })
     }
 
     /// Standalone render (tests, tools): adds `l.len()` samples at unity gain, centre.

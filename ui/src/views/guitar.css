@@ -1,0 +1,4 @@
+/* Synkopa Guitar: the piano's dark room (`.gp-panel`, styles.css) in the light of varnished wood. */
+.chanwin:has(.gt-panel), .gt-panel { --gp-black: #110d0b; --gp-brass: #e0a567; --gp-ink: #f0e6d6; --gp-dim: #a99b89; }
+.gt-view { display: block; width: 100%; height: clamp(270px, 40vh, 366px); touch-action: none; }
+.gt-beta { position: absolute; top: 16px; right: 20px; padding: 0 7px; border: 1px solid currentColor; border-radius: 4px; font: 500 11px/18px var(--sans); color: #ffdcae; background: rgba(17, 13, 11, .55); }

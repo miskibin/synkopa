@@ -14,7 +14,7 @@ impl Rng {
         self.0
     }
     /// -1..1
-    pub fn next(&mut self) -> f32 {
+    pub fn signed(&mut self) -> f32 {
         self.bits() as i32 as f32 / i32::MAX as f32
     }
 }
@@ -51,7 +51,7 @@ impl Burst {
         for o in out {
             self.now += (self.g - self.now) * self.rise;
             self.g *= self.fall;
-            let x = rng.next() * self.now;
+            let x = rng.signed() * self.now;
             self.s[0] += self.f * self.s[1];
             let h = x - self.s[0] - self.q * self.s[1];
             self.s[1] += self.f * h;
@@ -106,8 +106,8 @@ impl Squeak {
             return;
         }
         // the skin grips and lets go some tens of times a second
-        if speed > 0.0 && rng.next().abs() < 0.12 {
-            self.grip = rng.next().abs();
+        if speed > 0.0 && rng.signed().abs() < 0.12 {
+            self.grip = rng.signed().abs();
         }
         let hold = 1.0 - 0.8 * self.grip;
         let goal = goal * hold * hold;
@@ -116,9 +116,9 @@ impl Squeak {
         for o in out {
             self.amp += (goal - self.amp) * k;
             // no two turns are alike under the skin
-            self.wob += (rng.next() - self.wob) * slow;
+            self.wob += (rng.signed() - self.wob) * slow;
             let grain = (0.35 + 9.0 * self.wob.abs()).min(1.6);
-            let mut x = rng.next() * 0.0875 * grain * self.amp;
+            let mut x = rng.signed() * 0.0875 * grain * self.amp;
             // skin gives nothing low: what is under the scrape would only shake the box
             for u in &mut self.under {
                 *u += (x - *u) * cut;

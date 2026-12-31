@@ -81,6 +81,7 @@ pub(super) fn place_free(want: &[Want], seen: &[Seen; STRINGS], hand: Hand, busy
         best: f32,
         out: [Option<u8>; STRINGS],
     }
+    #[allow(clippy::too_many_arguments)]
     fn go(t: &mut Try, i: usize, top: usize, used: u8, c: f32, lo: i32, hi: i32, now: &mut [Option<u8>; STRINGS]) {
         if c >= t.best {
             return;
@@ -101,11 +102,7 @@ pub(super) fn place_free(want: &[Want], seen: &[Seen; STRINGS], hand: Hand, busy
             if let Some(k) = cost(t.want[i], s, t.seen, t.hand) {
                 let f = t.want[i].key as i32 - t.seen[s].open as i32;
                 let (lo, hi) = if f > 0 { (lo.min(f), hi.max(f)) } else { (lo, hi) };
-                let k = k + if t.busy >> s & 1 == 1 && t.seen[s].key != t.want[i].key {
-                    12.0
-                } else {
-                    0.0
-                };
+                let k = k + if t.busy >> s & 1 == 1 && t.seen[s].key != t.want[i].key { 12.0 } else { 0.0 };
                 now[i] = Some(s as u8);
                 go(t, i + 1, s, used | 1 << s, c + k + 1000.0, lo, hi, now);
                 now[i] = None;
@@ -114,14 +111,7 @@ pub(super) fn place_free(want: &[Want], seen: &[Seen; STRINGS], hand: Hand, busy
         go(t, i + 1, top, used, c + 5000.0, lo, hi, now);
     }
     let want = &want[..want.len().min(STRINGS)];
-    let mut t = Try {
-        want,
-        seen,
-        busy,
-        hand: hand.at,
-        best: f32::INFINITY,
-        out: [None; STRINGS],
-    };
+    let mut t = Try { want, seen, busy, hand: hand.at, best: f32::INFINITY, out: [None; STRINGS] };
     go(&mut t, 0, STRINGS, 0, 0.0, 99, 0, &mut [None; STRINGS]);
     t.out
 }

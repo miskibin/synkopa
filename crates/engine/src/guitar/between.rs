@@ -1,5 +1,4 @@
-//! Early reflections, rim dispersion and picking lookahead.
-pub const AHEAD: f32 = 0.7;
+//! Early reflections and rim dispersion.
 /// First eight image sources at two close microphones. Delays in ms.
 pub struct Early {
     history: Vec<f32>,
@@ -10,16 +9,7 @@ pub struct Early {
 }
 impl Early {
     pub fn new(sr: f32) -> Self {
-        let delays = [
-            [2.9, 3.2],
-            [5.3, 4.7],
-            [6.4, 7.05],
-            [10.1, 9.3],
-            [13.2, 12.7],
-            [16.8, 17.4],
-            [21.5, 20.8],
-            [29.2, 28.6],
-        ];
+        let delays = [[2.9, 3.2], [5.3, 4.7], [6.4, 7.05], [10.1, 9.3], [13.2, 12.7], [16.8, 17.4], [21.5, 20.8], [29.2, 28.6]];
         Self {
             history: vec![0.0; (0.032 * sr) as usize + 1],
             offsets: delays.map(|pair| pair.map(|ms| (ms * 0.001 * sr) as usize)),

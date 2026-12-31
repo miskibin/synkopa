@@ -24,13 +24,7 @@ impl Room {
         let mut room = Self {
             paths: [18.53, 21.07, 24.41, 29.3, 32.11, 36.73, 41.27, 46.19].map(|ms| {
                 let n = (ms * 0.001 * sr) as usize | 1;
-                Path {
-                    delay: vec![0.0; n],
-                    pos: 0,
-                    state: 0.0,
-                    feedback: 0.0,
-                    time: n as f32 / sr,
-                }
+                Path { delay: vec![0.0; n], pos: 0, state: 0.0, feedback: 0.0, time: n as f32 / sr }
             }),
             cut: 1.0 - (-28000.0 / sr).exp(),
             width_delay: vec![0.0; (sr * 0.00218).round().max(1.0) as usize],

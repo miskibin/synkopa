@@ -116,6 +116,8 @@ pub struct Shared {
     pub pianos: crate::piano::bank::Views,
     /// Who sings in every sounding choir.
     pub choirs: crate::choir::bank::Views,
+    /// The strings and the left hand of every sounding guitar.
+    pub guitars: crate::guitar::bank::Views,
     /// What the times in `keys` count from.
     born: Instant,
 }
@@ -325,6 +327,7 @@ impl Shared {
             out_latency: AtomicU32::new(u32::MAX),
             pianos: Default::default(),
             choirs: Default::default(),
+            guitars: Default::default(),
             born: Instant::now(),
         }
     }
@@ -1158,6 +1161,11 @@ pub enum TargetRt {
         chan: Id,
         idx: usize,
     },
+    /// A guitar channel's knob (index into `guitar::params::KNOBS`).
+    Guitar {
+        chan: Id,
+        idx: usize,
+    },
     /// An audio clip (index into `Timeline::clips`; `usize::MAX` while it does not play).
     ClipGain(usize),
     ClipPan(usize),
@@ -1263,6 +1271,8 @@ pub struct NoteRt {
     /// A mono channel's glide (see [`crate::model::ChanFunc::glide`]): a slide note made of a
     /// legato note glides over this many seconds instead of over `len`. 0 = over `len`.
     pub glide: f32,
+    /// The string its player chose, 1 = the highest (see [`crate::model::Note::string`]).
+    pub string: Option<u8>,
 }
 
 impl NoteRt {
@@ -2068,6 +2078,11 @@ pub enum Cmd {
     /// A pattern recording began or ended while the loop plays: whether the pattern plays on
     /// past its end (`grow`). `gen` as in [`Cmd::PatPlay`].
     PatGrow(bool, u64),
+    /// The string the next live key of a guitar is played on.
+    GuitarString {
+        chan: Id,
+        string: u8,
+    },
     /// Live MIDI key down/up on a channel. It plays where the song plays the channel (its own
     /// insert, else the track of its pattern); `ins` (the armed track's insert) only for a
     /// channel the song does not play yet, else the master.
@@ -2148,6 +2163,13 @@ pub enum Cmd {
         ir: Arc<crate::piano::hall::Ir>,
     },
     ChoirRemove(Id),
+    /// A guitar channel's instrument, made off the audio thread (replaces one of the same channel).
+    GuitarAdd(Box<crate::guitar::GuitarInst>),
+    GuitarKnobs {
+        chan: Id,
+        knobs: [f32; crate::guitar::params::N],
+    },
+    GuitarRemove(Id),
     /// A plugin-instrument channel's instance, made off the audio thread (replaces one of the
     /// same channel).
     PlugAdd(Box<PlugInst>),
@@ -2164,6 +2186,7 @@ pub enum Garbage {
     Piano(Box<crate::piano::PianoInst>),
     Room(Arc<crate::piano::hall::Ir>),
     Choir(Box<crate::choir::ChoirInst>),
+    Guitar(Box<crate::guitar::GuitarInst>),
     ResFx(Vec<crate::resonator::FxSlot>),
     Plug(Box<PlugInst>),
     Patch(Box<Patch>),
@@ -2969,6 +2992,9 @@ impl Rt {
                             if let Some(s) = self.synths.choirs.get(c.id) {
                                 s.all_notes_off();
                             }
+                            if let Some(s) = self.synths.guitars.get(c.id) {
+                                s.all_notes_off();
+                            }
                             if let Some(s) = self.plugs.get(c.id) {
                                 s.all_notes_off();
                             }
@@ -3228,6 +3254,11 @@ impl Rt {
                         );
                     }
                 }
+                Cmd::GuitarString { chan, string } => {
+                    if let Some(s) = self.synths.guitars.get(chan) {
+                        s.choose(Some(string));
+                    }
+                }
                 Cmd::MidiNote { chan, key, vel, on, ins } => {
                     let tl = &*self.timeline;
                     if on {
@@ -3272,6 +3303,10 @@ impl Rt {
                                 }
                             } else if ch.kind == VoiceKind::Choir {
                                 if let Some(s) = self.synths.choirs.get(chan) {
+                                    s.key_down(key, vel, Dest::Insert(ins));
+                                }
+                            } else if ch.kind == VoiceKind::Guitar {
+                                if let Some(s) = self.synths.guitars.get(chan) {
                                     s.key_down(key, vel, Dest::Insert(ins));
                                 }
                             } else if ch.kind == VoiceKind::Plugin {
@@ -3407,6 +3442,16 @@ impl Rt {
                         s.set_knobs(&knobs);
                     }
                 }
+                Cmd::GuitarAdd(s) => {
+                    if let Some(old) = self.synths.guitars.add(s) {
+                        self.trash(Garbage::Guitar(old));
+                    }
+                }
+                Cmd::GuitarKnobs { chan, knobs } => {
+                    if let Some(s) = self.synths.guitars.get(chan) {
+                        s.set_knobs(&knobs);
+                    }
+                }
                 Cmd::ChoirRoom { chan, ir } => {
                     for old in self.synths.choirs.set_hall(chan, ir).into_iter().flatten() {
                         self.trash(Garbage::Room(old));
@@ -3415,6 +3460,11 @@ impl Rt {
                 Cmd::ChoirRemove(id) => {
                     if let Some(old) = self.synths.choirs.remove(id) {
                         self.trash(Garbage::Choir(old));
+                    }
+                }
+                Cmd::GuitarRemove(id) => {
+                    if let Some(old) = self.synths.guitars.remove(id) {
+                        self.trash(Garbage::Guitar(old));
                     }
                 }
                 Cmd::ResFx(fx) => {
@@ -3639,6 +3689,9 @@ impl Rt {
                         slide(&mut self.voices, &mut self.synths, ch, delay, nt.key, len);
                         continue;
                     }
+                    if let Some(s) = self.synths.guitars.get(ch.id) {
+                        s.choose(nt.string);
+                    }
                     play(
                         &mut self.voices,
                         &mut self.synths,
@@ -3657,6 +3710,9 @@ impl Rt {
                     );
                 }
             }
+        }
+        if !self.synths.guitars.is_empty() {
+            foresee_pattern(&mut self.synths.guitars, tl, pat, la, span, b1, skip as usize + n, self.sr, bps);
         }
         // MIDI clock in PAT mode too: the transport start (a pattern loop always begins at
         // its start), then pulses on the looped pattern phase
@@ -4075,6 +4131,9 @@ impl Rt {
                 // song end), not to this pass: a kick on the next bar's downbeat would sound
                 // here as well as at the loop start
                 self.schedule(b0, b1.min(le), p, seg, bps, spb);
+                if !self.synths.guitars.is_empty() {
+                    self.foresee_song(b1.min(le), p + seg, le);
+                }
                 // MIDI clock (issue #477): the transport start once the downbeat is reached (a
                 // count-in runs first, silent to the slave), then `F8` at every 24th of a beat
                 // through the map — the slave hears the same tempo curve the audio does. The
@@ -4266,6 +4325,8 @@ impl Rt {
         self.synths.pianos.publish(&self.shared.pianos);
         self.synths.choirs.render(n, &mut g.track_bufs, &mut g.inserts, &mut g.track_dirty, &self.timeline.chans, self.pool.as_ref());
         self.synths.choirs.publish(&self.shared.choirs);
+        self.synths.guitars.render(n, &mut g.track_bufs, &mut g.inserts, &mut g.track_dirty, &self.timeline.chans, self.pool.as_ref());
+        self.synths.guitars.publish(&self.shared.guitars);
         if !self.plugs.is_empty() {
             let ctx = match pat_ctx {
                 Some(b) => ProcessCtx { sample_rate: sr, bpm: ctx_bpm, beat: b, playing: true },
@@ -4639,6 +4700,33 @@ impl Rt {
         }
     }
 
+    /// Tells the guitars the next notes of the song after beat `b1` (`at` samples into this block):
+    /// their hands move before they play. `end`: where the song, or its loop, turns back.
+    fn foresee_song(&mut self, b1: f64, at: usize, end: f64) {
+        let tl = &*self.timeline;
+        let tempo = &tl.tempo;
+        let sr = f64::from(self.sr);
+        let last = (b1 + f64::from(crate::guitar::AHEAD) * tempo.bpm_at(b1) / 60.0).min(end);
+        self.synths.guitars.each(|g| {
+            let mut next = crate::guitar::Coming::default();
+            for c in tl.clips.iter().filter(|c| c.end > b1 && c.start < last) {
+                let ClipSrc::Pat(pi) = &c.src else { continue };
+                let Some(pat) = tl.pats.get(*pi).filter(|p| p.len > 0.0) else { continue };
+                let base = c.start - c.offset;
+                let (lo, hi) = (b1.max(c.start), last.min(c.end));
+                for r in ((lo - base) / pat.len).floor() as i64..=((hi - base) / pat.len).floor() as i64 {
+                    for nt in pat.notes.iter() {
+                        let nb = base + r as f64 * pat.len + nt.beat;
+                        if nb >= lo && nb < hi && foreseen(tl, nt, g.chan) {
+                            next.add((tempo.seconds_between(b1, nb) * sr) as u32 + at as u32, nt.key);
+                        }
+                    }
+                }
+            }
+            g.coming(&next);
+        });
+    }
+
     fn schedule(&mut self, b0: f64, b1: f64, at: usize, n: usize, bps: f64, spb: f64) {
         let chase = std::mem::take(&mut self.chase_notes);
         // beat → frames goes through the map: with ramps the segment-start spb is only the
@@ -4792,6 +4880,9 @@ impl Rt {
                                     // automation is applied after its notes are scheduled
                                     if ch.kind == VoiceKind::Resonator {
                                         self.voices.res_onset = res_onset(tl, nt.chan, nb);
+                                    }
+                                    if let Some(s) = self.synths.guitars.get(ch.id) {
+                                        s.choose(nt.string);
                                     }
                                     play(
                                         &mut self.voices,
@@ -4980,6 +5071,10 @@ pub(crate) fn play(
         if let Some(s) = synths.choirs.get(ch.id) {
             s.note(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel, dest, pan, gain, fine);
         }
+    } else if ch.kind == VoiceKind::Guitar {
+        if let Some(s) = synths.guitars.get(ch.id) {
+            s.note(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel, dest, pan, gain, fine);
+        }
     } else if ch.kind == VoiceKind::Plugin {
         // the level on top goes to the instance's output, not into the velocity (a plugin's
         // velocity changes its timbre)
@@ -4989,6 +5084,46 @@ pub(crate) fn play(
     } else {
         voices.note(ch, idx, dest, delay, end, key, vel, gain, pan, fine);
     }
+}
+
+/// Tells the guitars the next notes of a pattern played by itself: `b1` is a place in its loop of
+/// `span` beats from `la`, `at` samples into this block.
+#[allow(clippy::too_many_arguments)]
+fn foresee_pattern(
+    guitars: &mut crate::guitar::bank::GuitarBank,
+    tl: &Timeline,
+    pat: &PatRt,
+    la: f64,
+    span: f64,
+    b1: f64,
+    at: usize,
+    sr: f32,
+    bps: f64,
+) {
+    let ahead = f64::from(crate::guitar::AHEAD * sr) * bps;
+    let pos = b1.rem_euclid(span);
+    guitars.each(|g| {
+        let mut next = crate::guitar::Coming::default();
+        for nt in pat.notes.iter().filter(|nt| nt.beat >= la && nt.beat < la + span) {
+            // this pass or the next one
+            let to = nt.beat - la - pos;
+            let to = if to < 0.0 { to + span } else { to };
+            if to < ahead && foreseen(tl, nt, g.chan) {
+                next.add(at as u32 + (to / bps) as u32, nt.key);
+            }
+        }
+        g.coming(&next);
+    });
+}
+
+/// Whether `nt` will pluck a string of guitar channel `chan`.
+fn foreseen(tl: &Timeline, nt: &NoteRt, chan: Id) -> bool {
+    !nt.slide
+        && nt.key >= crate::guitar::hand::LOWEST
+        && tl
+            .chans
+            .get(nt.chan)
+            .is_some_and(|c| c.id == chan && c.on && !c.frozen && c.midi_out.is_none() && crate::chanfunc::in_range(&c.func, nt.key))
 }
 
 /// A slide note of channel `ch`: its sounding notes glide to `key` over `len` samples. Plugin
@@ -5005,6 +5140,11 @@ fn slide(voices: &mut VoicePool, synths: &mut SynthBank, ch: &ChanRt, delay: u32
         }
         VoiceKind::Choir => {
             if let Some(s) = synths.choirs.get(ch.id) {
+                s.slide(delay, key, len.max(0.0) as u32);
+            }
+        }
+        VoiceKind::Guitar => {
+            if let Some(s) = synths.guitars.get(ch.id) {
                 s.slide(delay, key, len.max(0.0) as u32);
             }
         }
@@ -6079,6 +6219,11 @@ fn write_target(
         }
         TargetRt::Choir { chan, idx } => {
             if let (Some(s), Some(k)) = (synths.choirs.get(chan), crate::choir::params::KNOBS.get(idx)) {
+                s.set_knob(idx, k.denorm(v));
+            }
+        }
+        TargetRt::Guitar { chan, idx } => {
+            if let (Some(s), Some(k)) = (synths.guitars.get(chan), crate::guitar::params::KNOBS.get(idx)) {
                 s.set_knob(idx, k.denorm(v));
             }
         }

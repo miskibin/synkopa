@@ -7,6 +7,7 @@ import type { JSX } from '@solidjs/web';
 import { createSignal, effect } from '../lib/reactive';
 import { VOL_UNITY, type AutoTarget, type Channel, type Id } from '../api/types';
 import { clamp, panText, volText } from '../lib/format';
+import { GUITAR_RANGE, guitarSwitches } from '../lib/guitar';
 import { t, type TranslationKey } from '../lib/i18n';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, controlMenu, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
@@ -26,6 +27,7 @@ import { keysInstrument } from '../lib/keysCatalog';
 import { KeysPanel, keysKeyboard } from './KeysPanel';
 import { MusicBoxPanel } from './MusicBoxPanel';
 import { ChoirPanel } from './ChoirPanel';
+import { GuitarPanel } from './GuitarPanel';
 import { PianoPanel } from './PianoPanel';
 import { ResonatorPanel } from './ResonatorPanel';
 import { SynthPanel } from './SynthPanel';
@@ -86,7 +88,7 @@ export function chanWin() {
 /** The channel window's width for an instrument kind. */
 function windowWidth(kind: Channel['kind']): number {
   const W = window.innerWidth - 20;
-  return kind === 'hybrid' ? Math.min(1180, W) : kind === 'synth' ? Math.min(1060, W) : kind === 'keys' ? Math.min(850, W) : kind === 'resonator' ? 960 : kind === 'piano' || kind === 'choir' ? Math.min(980, W) : kind === 'musicbox' ? 760 : kind === 'plugin' ? Math.min(640, W) : Math.min(620, W);
+  return kind === 'hybrid' ? Math.min(1180, W) : kind === 'synth' ? Math.min(1060, W) : kind === 'keys' ? Math.min(850, W) : kind === 'resonator' ? 960 : kind === 'piano' || kind === 'choir' || kind === 'guitar' ? Math.min(980, W) : kind === 'musicbox' ? 760 : kind === 'plugin' ? Math.min(640, W) : Math.min(620, W);
 }
 
 /**
@@ -193,7 +195,7 @@ function Body(props: { w: Win; c: Channel }) {
     <ChannelFrame geom={() => props.w} front={chanFront} move={setPos} close={closeChannelWindow} closeTip={t('b.cw.close')} channelId={c().id}
       icon={<ChannelIcon c={c()} size={14} deviceSize={18} />} color={c().color} name={channelTitle()}
       toolbar={<Show when={inlineHybrid()}><div class="hyb-host" ref={el => { setToolbar(el); }} /></Show>}
-      description={inlineHybrid() || c().kind === 'keys' ? '' : t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : c().kind === 'resonator' ? 'b.cw.kResonator' : c().kind === 'piano' ? 'd.gp.windowKind' : c().kind === 'choir' ? 'd.ch.windowKind' : 'b.cw.kKeys')}
+      description={inlineHybrid() || c().kind === 'keys' ? '' : t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : c().kind === 'resonator' ? 'b.cw.kResonator' : c().kind === 'piano' ? 'd.gp.windowKind' : c().kind === 'choir' ? 'd.ch.windowKind' : c().kind === 'guitar' ? 'd.gt.windowKind' : 'b.cw.kKeys')}
       showInsert={() => showInsert(chanHeardInsert(c()) ?? 0)}
       // first in the title bar, where FL has its wrench: the instrument fills the body, the gear swaps it for what the channel does to its notes
       lead={<FuncGear open={() => chPage() === 'func'} active={() => funcActive(c())} toggle={() => setChPage(chPage() === 'func' ? 'inst' : 'func')} />}
@@ -223,6 +225,7 @@ function Body(props: { w: Win; c: Channel }) {
         <Show when={c().kind === 'musicbox' && c()}>{k => <MusicBoxPanel c={k() as Extract<Channel, { kind: 'musicbox' }>} />}</Show>
         <Show when={c().kind === 'piano' && c()}>{k => <PianoPanel c={k() as Extract<Channel, { kind: 'piano' }>} />}</Show>
         <Show when={c().kind === 'choir' && c()}>{k => <ChoirPanel c={k() as Extract<Channel, { kind: 'choir' }>} />}</Show>
+        <Show when={c().kind === 'guitar' && c()}>{k => <GuitarPanel c={k() as Extract<Channel, { kind: 'guitar' }>} />}</Show>
         <Show when={c().kind === 'resonator' && c()}>{k => <ResonatorPanel c={k() as Extract<Channel, { kind: 'resonator' }>} />}</Show>
         {/* keyed by the plugin class: a replaced instrument gets a fresh list, an edit elsewhere keeps its editor open */}
         <Show when={plugin()?.cid} keyed>
@@ -231,7 +234,7 @@ function Body(props: { w: Win; c: Channel }) {
         </div>
         <Show when={prefs().chanKeys}>
           <Show when={c().kind === 'keys'} fallback={
-            <PianoKeys player={{ ch: c().id }} lo={c().kind === 'musicbox' ? 48 : c().kind === 'piano' ? 21 : 36} hi={c().kind === 'musicbox' || c().kind === 'piano' ? 108 : 96} root={c().root} range={funcRange(c())}
+            <PianoKeys player={{ ch: c().id }} lo={c().kind === 'musicbox' ? 48 : c().kind === 'piano' ? 21 : c().kind === 'guitar' ? 24 : 36} hi={c().kind === 'musicbox' || c().kind === 'piano' ? 108 : 96} root={c().root} range={funcRange(c()) ?? (c().kind === 'guitar' ? GUITAR_RANGE : undefined)} switches={c().kind === 'guitar' ? guitarSwitches() : undefined}
               onRoot={key => { commit([chanOp(live(), { root: key })], t('b.cw.rootCh')); say(t('b.pk.rootSay', { name: c().name, note: noteName(key) })); }} />
           }>
             {/* Synkopa Instruments plays every key at its own pitch (no root): the keyboard shows the instrument's range and keyswitches */}

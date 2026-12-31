@@ -925,6 +925,11 @@ pub enum ChannelSrc {
         #[serde(default)]
         choir: ChoirState,
     },
+    /// Synkopa Guitar: a classical guitar computed from its strings (see `crate::guitar`).
+    Guitar {
+        #[serde(default)]
+        guitar: GuitarState,
+    },
     /// Hybrid: a recording of a Synkopa Instruments instrument layered with the synth's
     /// oscillators in one voice (see `crate::poly::voice::Layer`).
     Hybrid {
@@ -1568,6 +1573,7 @@ impl Default for MusicBoxState {
 }
 
 pub use crate::choir::params::ChoirState;
+pub use crate::guitar::params::GuitarState;
 pub use crate::piano::params::PianoState;
 
 /// A Resonator channel's settings (percentages, seconds, and discrete indices; see `crate::resonator`).
@@ -1943,7 +1949,7 @@ pub struct Note {
     /// A slide note (FL Studio's): it starts no sound of its own. When it starts, the notes of
     /// its channel that are sounding glide by the distance from the highest of them to this
     /// note's key, over this note's length, and keep that pitch until they end. Sampler, Synkopa
-    /// Keys and Synth channels play it; plugin instruments ignore it.
+    /// Keys, Synth, Choir and Guitar channels play it; plugin instruments ignore it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub slide: bool,
     /// A muted note (FL Studio's Mute tool, Alt+M): it stays in the pattern, drawn dimmed in
@@ -1958,7 +1964,7 @@ pub struct Note {
     pub lyric: Option<String>,
     /// The string this note is played on in the Score view's tablature, 1 = the highest. Set
     /// when the user moves a note to another string; without one the tab picks the fingering.
-    /// Never changes the sound.
+    /// Synkopa Guitar plays it there; it changes no other instrument's sound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub string: Option<u8>,
 }
@@ -2550,6 +2556,11 @@ pub enum AutoTarget {
     },
     /// A Synkopa Choir channel's knob (an id of `crate::choir::params::KNOBS` that is `live`).
     Choir {
+        chan_id: Id,
+        param: String,
+    },
+    /// A Synkopa Guitar channel's knob (an id of `crate::guitar::params::KNOBS` that is `live`).
+    Guitar {
         chan_id: Id,
         param: String,
     },
@@ -3545,6 +3556,9 @@ impl Project {
             }
             if let ChannelSrc::Choir { choir } = &mut ch.src {
                 choir.normalize();
+            }
+            if let ChannelSrc::Guitar { guitar } = &mut ch.src {
+                guitar.normalize();
             }
             if let ChannelSrc::Keys { keys } = &mut ch.src {
                 use crate::keys::{VIBRATO, VIBRATO_RATE};
