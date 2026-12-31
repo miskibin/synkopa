@@ -240,6 +240,65 @@ fn full_chords_keep_headroom_and_every_setting_stays_finite() {
     }
 }
 
+/// The partials of many trained voices beat against each other where each of them carries best.
+#[test]
+fn a_section_sings_with_less_edge_than_its_soloists() {
+    // power below 900 Hz and between 1 and 4 kHz, over notes and time: voices together drift in and out of step
+    let edge = |section: usize, singer: usize, voices: f32| {
+        let mut sum = [0.0f64; 2];
+        for up in [0, 2, 5] {
+            let mut c = dry(|s| (s.section, s.singer, s.voices) = (section as f32, singer as f32, voices));
+            c.note(0, SR * 4, [69u8, 62, 55, 48][section - 3] + up, 0.7, DEST, 0.0, 1.0, 0.0);
+            run(&mut c, 0.6);
+            for _ in 0..6 {
+                let x = run(&mut c, 0.1);
+                for f in (150..4000).step_by(10).filter(|f| !(900..1000).contains(f)) {
+                    let (mut re, mut im) = (0.0, 0.0);
+                    for (i, v) in x.iter().enumerate() {
+                        let hann = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / x.len() as f64).cos();
+                        let (s, k) = (std::f64::consts::TAU * f as f64 * i as f64 / SR as f64).sin_cos();
+                        re += *v as f64 * hann * k;
+                        im += *v as f64 * hann * s;
+                    }
+                    sum[(f >= 1000) as usize] += re * re + im * im;
+                }
+                run(&mut c, 0.3);
+            }
+        }
+        10.0 * (sum[1] / sum[0]).log10()
+    };
+    let mut less = 0.0;
+    for section in 3..=6 {
+        let alone = (1..=4).map(|s| edge(section, s, 1.0)).sum::<f64>() / 4.0;
+        let together = edge(section, 1, 12.0);
+        println!("section {section}: alone {alone:.1} dB, together {together:.1} dB");
+        less += (alone - together) / 4.0;
+    }
+    assert!(less > 2.5, "a section has only {less:.1} dB less edge than its voices alone");
+}
+
+#[test]
+fn a_soloist_has_as_wide_a_vibrato_low_as_high() {
+    let width = |key: u8| {
+        let mut sum = 0.0;
+        for singer in 1..=4 {
+            let mut c = dry(|s| {
+                plain(s);
+                (s.section, s.singer, s.vibrato) = (4.0, singer as f32, 60.0);
+            });
+            c.note(0, SR * 3, key, 0.7, DEST, 0.0, 1.0, 0.0);
+            run(&mut c, 1.0);
+            let at: Vec<f64> = (0..45).map(|_| pitch(&run(&mut c, 0.03))).collect();
+            let mean = at.iter().sum::<f64>() / at.len() as f64;
+            sum += (at.iter().map(|p| (p - mean).powi(2)).sum::<f64>() / at.len() as f64).sqrt() * 141.4;
+        }
+        sum / 4.0
+    };
+    let (low, high) = (width(57), width(74));
+    println!("vibrato {low:.0} cents low, {high:.0} cents high");
+    assert!((0.75..1.25).contains(&(high / low)), "vibrato {low:.0} cents low, {high:.0} cents high");
+}
+
 #[test]
 fn every_preset_is_valid_and_sings() {
     for (name, set) in params::PRESETS {

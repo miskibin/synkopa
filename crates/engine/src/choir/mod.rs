@@ -37,6 +37,8 @@ pub const CHUNK: usize = 64;
 const MAX_EVENTS: usize = 1024;
 const PAD: usize = 256;
 const HEADROOM: f32 = 0.16;
+/// Decibels taken out of the middle of a section's sound.
+const SOFT: f32 = -4.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
@@ -202,6 +204,8 @@ pub struct ChoirInst {
     /// Strength and vowel each voice type shares, and its dice.
     sway: [([Wander; 3], u32); 4],
     shelf: [f32; 2],
+    /// The section's softening bell: its decibels now, and its state at each ear.
+    blend: (f32, [[f32; 2]; 2]),
     hall: Hall,
     wet: f32,
     gain: (f32, f32),
@@ -298,6 +302,7 @@ impl ChoirInst {
             buf: [vec![0.0; len], vec![0.0; len]],
             sway: std::array::from_fn(|i| (Default::default(), 0x9E37_79B9u32.wrapping_mul(2 * i as u32 + 3))),
             shelf: [0.0; 2],
+            blend: (0.0, [[0.0; 2]; 2]),
             hall: Hall::new(sr, ir),
             wet: p.space,
             gain: (1.0, 1.0),
@@ -444,6 +449,7 @@ impl ChoirInst {
         self.notes.iter_mut().for_each(|v| v.on = false);
         self.buf.iter_mut().for_each(|b| b.fill(0.0));
         self.shelf = [0.0; 2];
+        self.blend = (0.0, [[0.0; 2]; 2]);
         self.hall.reset();
         self.idle = true;
     }
@@ -793,6 +799,14 @@ impl ChoirInst {
     }
 
     fn stage(&mut self, l: &mut [f32; CHUNK], r: &mut [f32; CHUNK], m: usize) {
+        // many trained voices together pile up energy around 1..4 kHz, where their partials beat
+        // against each other and sound rough; the lows and the air above stay
+        let soft = if self.p.voices > 1 { SOFT } else { 0.0 };
+        let (db, state) = &mut self.blend;
+        *db += (soft - *db) * (1.0 - (-(m as f32) / (0.02 * self.sr)).exp());
+        for (ear, z) in [&mut l[..m], &mut r[..m]].into_iter().zip(state) {
+            singer::bell(ear, std::f32::consts::TAU * 1750.0 / self.sr, 2.45, *db, z);
+        }
         let a = 1.0 - (-std::f32::consts::TAU * 2500.0 / self.sr).exp();
         let hi = 10f32.powf(self.p.tone / 20.0);
         let (mut wl, mut wr) = ([0f32; CHUNK], [0f32; CHUNK]);

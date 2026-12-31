@@ -82,7 +82,7 @@ pub struct Common {
 }
 
 /// A bell of `db` around `w` (radians per sample), `oct` octaves wide, over `x`.
-fn bell(x: &mut [f32], w: f32, oct: f32, db: f32) {
+pub(super) fn bell(x: &mut [f32], w: f32, oct: f32, db: f32, state: &mut [f32; 2]) {
     if w > 2.9 || db.abs() < 0.02 {
         return;
     }
@@ -91,13 +91,14 @@ fn bell(x: &mut [f32], w: f32, oct: f32, db: f32) {
     let (b0, b2, a0, a2) = (1.0 + q * a, 1.0 - q * a, 1.0 + q / a, 1.0 - q / a);
     let k = 1.0 / a0;
     let (b0, b1, b2, a2) = (b0 * k, -2.0 * w.cos() * k, b2 * k, a2 * k);
-    let (mut z1, mut z2) = (0f32, 0f32);
+    let [mut z1, mut z2] = *state;
     for x in x {
         let y = b0 * *x + z1;
         z1 = b1 * (*x - y) + z2;
         z2 = b2 * *x - a2 * y;
         *x = y;
     }
+    *state = [z1, z2];
 }
 
 /// How a syllable begins.
@@ -305,7 +306,7 @@ impl Singer {
         self.off = r.normal() * if self.alone { 4.0 } else { 9.0 };
         self.miss = r.normal() * if self.alone { 5.0 } else { 14.0 };
         self.rate = 5.45 + 0.42 * r.draw() + if low_voice(who) { -0.15 } else { 0.1 };
-        self.depth = 1.0 + 0.35 * r.draw();
+        self.depth = 1.0 + if self.alone { 0.15 } else { 0.35 } * r.draw();
         self.quick = 1.0 + 0.3 * r.draw();
         self.colour = [0.07 * r.draw(), 0.07 * r.draw()];
         // in a choir some voices stand out and others hide, which keeps it from sounding as one pipe
@@ -456,6 +457,8 @@ impl Singer {
         // the high notes and with the strength of the voice
         let bloom = 0.35 + 0.65 * ((self.sung - 0.05) / 0.45).clamp(0.0, 1.0);
         let high = 1.0 + 0.25 * ((self.pitch * 0.01 + 69.0 - REG_KEYS[low_voice(self.who) as usize][1]) / 12.0).clamp(-1.0, 1.5);
+        // a soloist's is as wide at the bottom of the voice as at the top
+        let high = if self.alone { 1.1 } else { high };
         let wide = high * (0.75 + 0.35 * self.power);
         let vib = self.vib.sin() * d.vibrato * self.depth * (1.0 + 0.24 * vw).max(0.1) * bloom * wide * (1.0 - 0.35 * moving);
         let h = d.human;
@@ -510,12 +513,14 @@ impl Singer {
             self.rng = r.0;
             return;
         }
-        let strength = (self.power + d.swell + all.push + self.push * h + 0.06 * h * press).clamp(0.0, 1.0);
+        // a trained voice alone keeps its strength steadier than one in a crowd
+        let even = if self.alone { 0.4 } else { 1.0 };
+        let strength = (self.power + d.swell + all.push + even * h * (self.push + 0.06 * press)).clamp(0.0, 1.0);
         // twenty-two decibels between a whisper of a note and the full voice
         let up = (cents * 0.01 + 69.0 - REG_KEYS[low_voice(self.who) as usize][1]) / 12.0;
         let db = -22.0 * (1.0 - strength) - self.dip
             + 4.5 * up.clamp(-1.5, 1.5)
-            + 1.3 * h.min(1.5) * arc
+            + 1.3 * even * h.min(1.5) * arc
             + hush * self.shut
             + h.min(1.0) * swell;
         self.gain = env * grown * (1.0 + 0.05 * h * press + 0.04 * vib / d.vibrato.max(1.0)) * 10f32.powf(db / 20.0);
@@ -542,7 +547,9 @@ impl Singer {
                 reg += ((key - keys[i]) / (keys[i + 1] - keys[i])).clamp(0.0, 1.0);
             }
             // a voice opens as it swells and closes as it dies away
-            let dy = 1.0 + ((strength + 0.05 * h * arc + 0.03 * swell - 0.2) / 0.5).clamp(0.0, 1.0) - dark;
+            // among others one sings with less edge, so that the voices melt together
+            let effort = if self.alone { 1.0 } else { 0.7 };
+            let dy = effort + ((strength + 0.05 * h * arc + 0.03 * swell - 0.2) / 0.5).clamp(0.0, 1.0) - dark;
             let now = [
                 front,
                 open,
@@ -585,7 +592,7 @@ impl Singer {
                 // alone, a voice is heard this closely; among others, its wandering mouth is enough
                 let life = if self.alone { d.life } else { 0.0 };
                 for (w, (hz, oct, db)) in self.life.iter().zip(LIFE) {
-                    bell(&mut self.ir[..sh.len + 3], hz * std::f32::consts::TAU / sr, oct, db * life * w.1);
+                    bell(&mut self.ir[..sh.len + 3], hz * std::f32::consts::TAU / sr, oct, db * life * w.1, &mut [0.0; 2]);
                 }
             }
         }
