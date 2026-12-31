@@ -24,18 +24,20 @@ export function markerTextWidth(s: string): number {
 // Only retain the last layout. Compare primitive snapshots because Solid can update
 // a marker in place. Pointer moves and paints should not serialize the entire list.
 let lastZoom = NaN;
+let lastFont = '';
 let lastMarkers: Marker[] = [];
 let lastBoxes: MarkerBox[] = [];
 
 export function markerBoxes(markers: readonly Marker[] | undefined, bw: number): MarkerBox[] {
   const list = markers ?? [];
-  if (bw === lastZoom && list.length === lastMarkers.length && list.every((m, i) => {
+  if (bw === lastZoom && MARKER_FONT === lastFont && list.length === lastMarkers.length && list.every((m, i) => {
     const prev = lastMarkers[i];
     return m.id === prev.id && m.at === prev.at && m.name === prev.name && m.color === prev.color;
   })) return lastBoxes;
   lastBoxes = layoutMarkers(list, bw, markerTextWidth);
   lastMarkers = list.map(m => ({ ...m }));
   lastZoom = bw;
+  lastFont = MARKER_FONT;
   return lastBoxes;
 }
 

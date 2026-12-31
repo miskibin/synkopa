@@ -8,6 +8,7 @@ import { createSignal } from '../../lib/reactive';
 import { chosenName, naturalAt, spellOf, type Accidental } from '../../lib/spell';
 import type { RollCtx } from '../roll/types';
 import { gestureOpen, storedOf, type Reading } from './edit';
+import { accidentalEdit } from './entry';
 import type { GlyphName } from './glyphs';
 import { diaOf, diaToMidi, keyAlter, midiToDia } from './model';
 
@@ -72,7 +73,7 @@ export function pressAccidental(ctx: RollCtx, r: Reading | null, a: Accidental):
     const { spell: _, ...n } = notes[i];
     notes[i] = off ? { ...n, p } : { ...n, p, spell: spellOf(d, alter) };
   }
-  ctx.commitNotes(notes, t('b.pr.accLabel'));
+  accidentalEdit(ctx, () => ctx.commitNotes(notes, t('b.pr.accLabel')));
   const lead = notes[idx[idx.length - 1]];
   ctx.audition(keyOf(lead, ctx.ch()), lead.v ?? 1);
   ctx.say(off ? t('b.pr.accOffSay', { x: notesText(idx.length) }) : t('b.pr.accSay', { x: notesText(idx.length), a: SIGN[a] }));

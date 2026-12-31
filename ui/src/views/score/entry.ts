@@ -154,6 +154,23 @@ export function barEdit(ctx: RollCtx, edit: () => void): void {
   if (done.length > KEPT) done.shift();
   undone = []; late = null;
 }
+/** An accidental put on the selected notes (`edit`). Where the caret wrote them last it knows them by
+ *  their new keys, and the edit is a step of its history. */
+export function accidentalEdit(ctx: RollCtx, edit: () => void): void {
+  const from = caret(), before = ctx.notes().slice(), own = from ? lastMade(ctx, from) : [];
+  edit();
+  const after = ctx.notes().slice(), key = (n: Note) => keyOf(n, ctx.ch());
+  if (!from || after.length !== before.length) return;
+  for (const x of typed.slice()) {
+    const i = before.findIndex(n => same(n, x.note));
+    if (i >= 0 && !same(after[i], x.note)) typed.push({ note: after[i], staff: x.staff });
+  }
+  const to = { ...from, made: from.made && { ...from.made, keys: from.made.keys.map(k => { const i = own.find(j => key(before[j]) === k); return i == null ? k : key(after[i]); }) } };
+  done.push({ from, to, before, after });
+  if (done.length > KEPT) done.shift();
+  undone = []; late = null;
+  setCaret(to);
+}
 /** The caret goes along with an undo or a redo of its own edits. The state may arrive after the
  *  next press, so what the last press left behind counts too. */
 let late: readonly Note[] | null = null;

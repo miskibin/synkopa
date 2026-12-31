@@ -18,6 +18,7 @@ import { APP_GLYPH, ROLE_GLYPH } from '../ui/menuIcons';
 import { U } from '../state/ui';
 import { DialogBoundary } from '../ui/PanelBoundary';
 import { modal } from '../ui/modal';
+import { themeVersion } from '../ui/theme';
 import { useSize } from './patternShared';
 
 /** A role's colour on the map and in the list: the app's own role families (Channel Rack colours). */
@@ -181,7 +182,7 @@ function NebMap(props: { matching: Set<string> | null }) {
   const redraw = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); };
   effect(() => {
     // everything the picture depends on
-    void [size(), NEB.view.cx, NEB.view.cy, NEB.view.k, NEB.sel, NEB.favs.length, NEB.status.kind, hover(), props.matching, NEB.data];
+    void [size(), themeVersion(), NEB.view.cx, NEB.view.cy, NEB.view.k, NEB.sel, NEB.favs.length, NEB.status.kind, hover(), props.matching, NEB.data];
     redraw();
   });
   onCleanup(() => cancelAnimationFrame(raf));

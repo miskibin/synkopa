@@ -200,3 +200,20 @@ it('an accidental pressed first goes on the next letter only', () => {
   expect(d.s.notes.map(n => [n.p, n.spell])).toEqual([[75, -3], [76, undefined]]);
   expect(armed()).toBeNull();
 });
+
+it('an accidental on a note the caret stands behind: the chord goes on, Backspace takes all of it, undo gives it back', () => {
+  const d = desk([]);
+  d.on(); d.type('d');
+  d.s.sel = new Set([0]);
+  pressAccidental(d.ctx, d.read(), -1);
+  expect([d.s.notes[0].p, caret()!.made!.keys]).toEqual([73, [73]]);
+  d.type('F');
+  expect(caret()!.made!.keys).toEqual([73, 77]);
+  d.key('Backspace');
+  expect([d.s.notes.length, caret()!.step]).toEqual([0, 0]);
+  d.type('d');
+  d.s.sel = new Set([0]);
+  pressAccidental(d.ctx, d.read(), -1);
+  d.key('z', { ctrlKey: true });
+  expect(caret()!.made!.keys).toEqual([74]);
+});
