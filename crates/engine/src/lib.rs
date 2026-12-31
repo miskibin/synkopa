@@ -14,6 +14,7 @@ pub mod comp;
 pub mod content;
 pub mod demo;
 pub mod factory;
+pub mod flute;
 pub mod fx_locate;
 pub mod guitar;
 pub mod harmonize;

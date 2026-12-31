@@ -24,6 +24,7 @@ mod extract_stems;
 mod fine_pitch;
 mod flac_export;
 mod flagrepro;
+mod flute;
 mod gate_filter_fx;
 mod gesture_events;
 mod global_links;

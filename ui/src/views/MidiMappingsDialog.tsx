@@ -157,7 +157,7 @@ function glyphOf(tg: AutoTarget) {
   }
   if (tg.kind === 'selChanVol' || tg.kind === 'selChanPan') return <Icon d={tg.kind === 'selChanPan' ? PAN : VOL} />;
   const chanId = 'chanId' in tg ? tg.chanId : tg.id;
-  const ch = tg.kind === 'chanVol' || tg.kind === 'chanPan' || tg.kind === 'synth' || tg.kind === 'keys' || tg.kind === 'musicBox' || tg.kind === 'resonator' || tg.kind === 'piano' || tg.kind === 'choir' || tg.kind === 'guitar' || tg.kind === 'pluginInst'
+  const ch = tg.kind === 'chanVol' || tg.kind === 'chanPan' || tg.kind === 'synth' || tg.kind === 'keys' || tg.kind === 'musicBox' || tg.kind === 'resonator' || tg.kind === 'piano' || tg.kind === 'choir' || tg.kind === 'guitar' || tg.kind === 'flute' || tg.kind === 'pluginInst'
     ? S.project.channels?.find(c => c.id === chanId) : undefined;
   if (ch) return <ChannelIcon c={ch} size={13} deviceSize={13} />;
   const pan = tg.kind === 'insertPan' || tg.kind === 'clipPan' || tg.kind === 'insertWidth';

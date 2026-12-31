@@ -663,6 +663,8 @@ pub(crate) struct Core {
     choirs: HashMap<Id, ([f32; crate::choir::params::N], (u32, u16))>,
     /// The same for guitar channels.
     guitars: HashMap<Id, ([f32; crate::guitar::params::N], (u32, u16))>,
+    /// The same for flute channels.
+    flutes: HashMap<Id, ([f32; crate::flute::params::N], (u32, u16))>,
     /// A piano or a choir still waits for its room (a choir also for its voices), or for space in
     /// the command queue.
     inst_retry: bool,
@@ -936,6 +938,7 @@ impl Engine {
                 pianos: HashMap::new(),
                 choirs: HashMap::new(),
                 guitars: HashMap::new(),
+                flutes: HashMap::new(),
                 inst_retry: false,
                 timeline_retry: false,
                 res_retry: false,
@@ -1173,6 +1176,7 @@ impl Engine {
         c.pianos.clear();
         c.choirs.clear();
         c.guitars.clear();
+        c.flutes.clear();
         self.forget_plugs(&mut c);
         // the old stream is gone: keep what it captured instead of orphaning the take
         cut = self.cut_take(&mut c);

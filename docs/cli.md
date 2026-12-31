@@ -309,6 +309,10 @@ synkopa channels --ch "Synkopa Choir" --param voices --value 4   # its knobs: se
 synkopa channels --guitar                            # Synkopa Guitar (beta): a classical guitar computed from its strings (see docs/guitar.md)
 synkopa channels --ch "Synkopa Guitar" --preset "Flamenco"  # load a factory preset
 synkopa channels --ch "Synkopa Guitar" --param nail --value 80   # its knobs: nail, pluck, mute, hold, space, room, dynamics, vibrato, width, fingers, resonance, sustain (%); strum (ms); tune (cents)
+synkopa channels --flute                             # Synkopa Flute, computed flute (see docs/flute.md)
+synkopa channels --ch "Synkopa Flute" --preset "Concert Solo"
+synkopa channels --ch "Synkopa Flute" --param rate --value 5.2
+synkopa channels --ch "Synkopa Flute" --param body --value 1  # 0 concert, 1 alto, 2 traverso, 3 piccolo
 synkopa channels --resonator                         # Resonator: the physical-modeling instrument (see docs/resonator.md)
 synkopa channels --ch "Resonator" --preset "Midnight Kalimba"  # load one of the 22 starter presets
 synkopa channels --ch "Resonator" --param material --value 50  # its knobs: exciter 0..3; hardness, grit, sustain, material, structure, position, brightness, dynamics, motion, life, ensemble, space (%); decay (0.08..10 s); motionTarget 0..2

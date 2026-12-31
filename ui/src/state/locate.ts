@@ -36,6 +36,7 @@ function targetKey(t: AutoTarget): string {
     case 'piano': return `gp:${t.chanId}:${t.param}`;
     case 'choir': return `choir:${t.chanId}:${t.param}`;
     case 'guitar': return `guitar:${t.chanId}:${t.param}`;
+    case 'flute': return `flute:${t.chanId}:${t.param}`;
     case 'resonator': return `res:${t.chanId}:${t.param}`;
     case 'plugin': return `plug:${t.fxId}:${t.paramId}`;
     case 'pluginInst': return `pinst:${t.chanId}:${t.paramId}`;

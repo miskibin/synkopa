@@ -18,6 +18,7 @@
 //       note's strings from A0, 0 still .. 255 full scale, 0.35 dB a step; absent = none)
 //   u32 nChoirs × {u32 channel, u32 nSingers × 8 bytes} (the sounding Synkopa Choirs; one singer: lib/choir.ts `singerAt`)
 //   u32 nGuitars × {u32 channel, 6 strings × 4 bytes} (the sounding Synkopa Guitars; one string: lib/guitar.ts `stringAt`)
+//   optional u32 nFlutes x {u32 channel, 4 key and airflow byte pairs}
 //
 // The decoder writes into long-lived objects so a 60 Hz stream does not allocate per frame.
 
@@ -88,6 +89,8 @@ export interface Frame {
   choirs: Map<number, ChoirFrame>;
   /** The strings of the Synkopa Guitars sounding now, by channel (lib/guitar.ts `stringAt`). */
   guitars: Map<number, Uint8Array>;
+  /** Four (MIDI key, airflow byte) pairs per sounding flute. */
+  flutes: Map<number, Uint8Array>;
   /** fx present in *this* frame (analysis frames only). */
   fxIds: number[];
   rec: RecFrame | null;
@@ -97,7 +100,7 @@ export class TelemetryDecoder {
   frame: Frame = {
     seq: 0, beat: 0, playing: false, recording: false, previewing: false,
     inLevel: 0, previewPos: -1, cpu: 0, chordAuditionId: 0, chordAuditionPos: -1,
-    patBeat: -1, underruns: 0, collisions: [], patCount: 0, patRec: null, ins: new Map(), pianos: new Map(), choirs: new Map(), guitars: new Map(), fxIds: [], rec: null,
+    patBeat: -1, underruns: 0, collisions: [], patCount: 0, patRec: null, ins: new Map(), pianos: new Map(), choirs: new Map(), guitars: new Map(), flutes: new Map(), fxIds: [], rec: null,
   };
   /** Latest analysis per fx id (persists across frames that carry no fx). */
   fx = new Map<number, FxFrame>();
@@ -266,6 +269,17 @@ export class TelemetryDecoder {
       }
       if (f.guitars.size > nGuitars) for (const id of [...f.guitars.keys()]) if (!this.seen.has(id)) f.guitars.delete(id);
       this.seen.clear();
+      const nFlutes = o + 4 <= buf.byteLength ? v.getUint32(o, true) : 0; o += 4;
+      for (let i = 0; i < nFlutes; i++, o += 12) {
+        if (o + 12 > buf.byteLength) return false;
+        const id = v.getUint32(o, true);
+        let keys = f.flutes.get(id);
+        if (!keys) f.flutes.set(id, keys = new Uint8Array(8));
+        keys.set(new Uint8Array(buf, o + 4, 8));
+        this.seen.add(id);
+      }
+      if (f.flutes.size > nFlutes) for (const id of [...f.flutes.keys()]) if (!this.seen.has(id)) f.flutes.delete(id);
+      this.seen.clear();
     } catch {
       return false;
     }
@@ -298,6 +312,7 @@ export interface EncFrame {
   pianos?: { chan: number; pedal: number; strings: Uint8Array }[];
   choirs?: { chan: number; cast: Uint8Array }[];
   guitars?: { chan: number; strings: Uint8Array }[];
+  flutes?: { chan: number; keys: Uint8Array }[];
   ins: { id: number; l: number; r: number; rl?: number; rr?: number }[];
   fx: EncFx[];
   rec: null | { track: number; clipStart: number; seconds: number; peakOffset: number; peaks: ArrayLike<number> };
@@ -309,7 +324,7 @@ export function encodeFrame(f: EncFrame): ArrayBuffer {
   const nCol = f.collisions?.length ?? 0;
   const prBytes = f.patRec ? 12 + 8 + (f.patRec.done.length + f.patRec.held.length) * 20 : 0;
   const size = 36 + f.ins.length * 20 + 4 + f.fx.length * FX_BYTES + xyBytes + 4 + recBytes + 8 + 4 + 4 + nCol * 28 + 8 + 4 + prBytes + 8 + 4 + (f.pianos?.length ?? 0) * PIANO_BYTES
-    + 4 + (f.choirs ?? []).reduce((a, e) => a + 8 + e.cast.length, 0) + 4 + (f.guitars?.length ?? 0) * (4 + GUITAR_BYTES);
+    + 4 + (f.choirs ?? []).reduce((a, e) => a + 8 + e.cast.length, 0) + 4 + (f.guitars?.length ?? 0) * (4 + GUITAR_BYTES) + (f.flutes?.length ? 4 + 12 * f.flutes.length : 0);
   const buf = new ArrayBuffer(size);
   const v = new DataView(buf);
   v.setUint32(0, MAGIC, true);
@@ -386,5 +401,13 @@ export function encodeFrame(f: EncFrame): ArrayBuffer {
   }
   v.setUint32(o, f.guitars?.length ?? 0, true); o += 4;
   for (const e of f.guitars ?? []) { v.setUint32(o, e.chan, true); new Uint8Array(buf, o + 4, GUITAR_BYTES).set(e.strings); o += 4 + GUITAR_BYTES; }
+  if (f.flutes?.length) {
+    v.setUint32(o, f.flutes.length, true); o += 4;
+    for (const e of f.flutes) {
+      v.setUint32(o, e.chan, true);
+      new Uint8Array(buf, o + 4, 8).set(e.keys);
+      o += 12;
+    }
+  }
   return buf;
 }

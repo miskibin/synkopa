@@ -6,7 +6,7 @@ const svg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="
 const K = '#1E1E24';
 
 /** Synkopa's built-in instruments, as the Channel Rack's "Add channel" menu offers them. */
-export type BuiltinInstrument = 'synth' | 'hybrid' | 'keys' | 'musicbox' | 'resonator' | 'piano' | 'choir' | 'guitar';
+export type BuiltinInstrument = 'synth' | 'hybrid' | 'keys' | 'musicbox' | 'resonator' | 'piano' | 'choir' | 'guitar' | 'flute';
 
 export const INST_ART: Record<BuiltinInstrument, string> = {
   synth: svg(`
@@ -40,6 +40,14 @@ export const INST_ART: Record<BuiltinInstrument, string> = {
   <circle cx="62" cy="62" r="6" fill="#FDE68A" stroke="${K}" stroke-width="2.5"/>
   <path d="M74 60h12v-10" stroke="${K}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
   <circle cx="86" cy="46" r="5" fill="#FDE68A" stroke="${K}" stroke-width="2.5"/>`),
+  flute: svg(`
+  <g transform="rotate(-42 50 50)" stroke="${K}" stroke-width="2.5">
+    <rect x="2" y="42" width="96" height="16" rx="3" fill="#9DDDD2"/>
+    <rect x="10" y="39" width="19" height="22" rx="8" fill="#D6F4EF"/>
+    <ellipse cx="19" cy="50" rx="4" ry="3" fill="${K}"/>
+    <path d="M37 42V58M43 40H93"/>
+    ${[47, 60, 73, 86].map(x => `<circle cx="${x}" cy="51" r="6" fill="#F1FFFC"/>`).join('')}
+  </g>`),
   choir: svg(`
   <circle cx="26" cy="33" r="10" fill="#F2C39A" stroke="${K}" stroke-width="3"/><path d="M8 78C8 58 15 47 26 47C37 47 44 58 44 78z" fill="#7C6BD6" stroke="${K}" stroke-width="3"/>
   <circle cx="74" cy="33" r="10" fill="#F2C39A" stroke="${K}" stroke-width="3"/><path d="M56 78C56 58 63 47 74 47C85 47 92 58 92 78z" fill="#5C93D8" stroke="${K}" stroke-width="3"/>

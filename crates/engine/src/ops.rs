@@ -918,6 +918,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
             if let ChannelSrc::Guitar { guitar } = &c.src {
                 guitar.check().map_err(OpError::Invalid)?;
             }
+            if let ChannelSrc::Flute { flute } = &c.src {
+                flute.check().map_err(OpError::Invalid)?;
+            }
             if let ChannelSrc::Plugin { plugin } = &c.src {
                 if plugin.format != PluginRef::VST3 && plugin.format != PluginRef::CLAP {
                     return Err(OpError::Invalid(format!("{} instruments are not supported (VST3 and CLAP only)", plugin.format_label())));
@@ -952,6 +955,7 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                         (ChannelSrc::Piano { .. }, ChannelSrc::Piano { .. }) => true,
                         (ChannelSrc::Choir { .. }, ChannelSrc::Choir { .. }) => true,
                         (ChannelSrc::Guitar { .. }, ChannelSrc::Guitar { .. }) => true,
+                        (ChannelSrc::Flute { .. }, ChannelSrc::Flute { .. }) => true,
                         // a Hybrid's recordings are in the channel table, which the timeline carries
                         (ChannelSrc::Hybrid { hybrid: a }, ChannelSrc::Hybrid { hybrid: b }) => a.layer_source() == b.layer_source(),
                         // a plugin's saved state is not what its notes play: the live instance is
