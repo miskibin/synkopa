@@ -640,6 +640,9 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
             Value::Null
         }
         "typing_note" => {
+            if let (true, Some(s)) = (b(a, "on").unwrap_or(false), arg(a, "string").and_then(Value::as_u64)) {
+                e.point_at_string(u(a, "ch")?, s.min(6) as u8);
+            }
             e.typing_note(u(a, "ch")?, u(a, "key")? as u8, f(a, "vel").unwrap_or(0.8) as f32, b(a, "on").unwrap_or(false));
             Value::Null
         }

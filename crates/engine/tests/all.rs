@@ -29,6 +29,7 @@ mod gesture_events;
 mod global_links;
 mod graph_swap;
 mod groups;
+mod guitar;
 mod hosted_plugins;
 mod hybrid;
 mod hybrid2;

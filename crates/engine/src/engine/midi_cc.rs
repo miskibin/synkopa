@@ -289,6 +289,11 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
                 let i = crate::choir::params::index_of(param).filter(|i| crate::choir::params::KNOBS[*i].live)?;
                 crate::choir::params::KNOBS[i].norm(choir.values()[i])
             }
+            AutoTarget::Guitar { chan_id, param } => {
+                let ChannelSrc::Guitar { guitar } = &channel(*chan_id)?.src else { return None };
+                let i = crate::guitar::params::index_of(param).filter(|i| crate::guitar::params::KNOBS[*i].live)?;
+                crate::guitar::params::KNOBS[i].norm(guitar.values()[i])
+            }
             AutoTarget::Resonator { chan_id, param } => {
                 let ChannelSrc::Resonator { resonator: r } = &channel(*chan_id)?.src else { return None };
                 match param.as_str() {
@@ -494,6 +499,11 @@ pub(super) fn resend_unbound(c: &mut Core) -> bool {
                     send(c, Cmd::ChoirKnobs { chan: chan_id, knobs });
                 }
             }
+            AutoTarget::Guitar { chan_id, .. } => {
+                if let Some((knobs, _)) = c.guitars.get(&chan_id).copied() {
+                    send(c, Cmd::GuitarKnobs { chan: chan_id, knobs });
+                }
+            }
             // the rest live in the timeline, rebuilt from the project with the bindings; a
             // hosted plugin keeps its parameters itself (editor, slider and saved state agree)
             _ => {}
@@ -645,6 +655,17 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
             let res = put(choir.get_mut(k.id)?, k.denorm(v), params_d);
             if res.is_some() {
                 choir.preset = None;
+            }
+            res
+        }
+        AutoTarget::Guitar { chan_id, param } => {
+            let ChannelSrc::Guitar { guitar } = &mut p.channels.iter_mut().find(|c| c.id == *chan_id)?.src else {
+                return None;
+            };
+            let k = crate::guitar::params::KNOBS.iter().find(|k| k.id == param && k.live)?;
+            let res = put(guitar.get_mut(k.id)?, k.denorm(v), params_d);
+            if res.is_some() {
+                guitar.preset = None;
             }
             res
         }

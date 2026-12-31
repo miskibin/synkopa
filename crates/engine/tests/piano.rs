@@ -247,8 +247,8 @@ fn telemetry_shows_the_strings_that_move() {
     bank.publish(&s.pianos);
     let f = telemetry::frame(2, &s, &[], None, None, &[], None);
     assert_eq!(f.len(), none.len() + 8 + 2 * KEYS);
-    // the count of choirs follows
-    let end = f.len() - 4;
+    // the counts of choirs and guitars follow
+    let end = f.len() - 8;
     let own = &f[end - 2 * KEYS..end - KEYS];
     let loudest = (0..KEYS).max_by_key(|i| own[*i]).unwrap();
     assert_eq!(loudest, 60 - 21);

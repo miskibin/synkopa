@@ -1226,6 +1226,8 @@ u32 nPianos × { u32 channel, f32 pedal,                      // Synkopa Pianos 
 u32 nChoirs × { u32 channel, u32 nSingers × {                 // Synkopa Choirs that sound (missing = none), one entry a singer:
                 u8 who, u8 seat, u8 level, u16 pitch,         // 4 × part (S A T B) + voice, + 16 while drawing breath; 0 left .. 255 right; as above; cents above MIDI 0
                 u8 front, u8 open, u8 shut } }                // tongue, mouth, and how far a consonant or humming shuts it, 0..255
+u32 nGuitars × { u32 channel, 6 × {                           // Synkopa Guitars that sound (missing = none), thickest string first:
+                u8 level, u8 fret, u8 what, u8 aside } }      // as above; tenths of a fret; 1 held + 2 sliding + 4 harmonic; pulled aside, 128 = not, 50 a semitone
 ```
 
 ## Performance budget

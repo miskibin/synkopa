@@ -389,8 +389,8 @@ export interface Backend {
   previewSource(id: Id, span?: [number, number]): Promise<PreviewWave>;
   /** Play one note of a channel now (not an edit). `key` MIDI (default: the channel's root), `vel` 0..1, `pattern`: the one being edited (routing). */
   noteAudition(args: { ch: Id; key?: number; vel?: number; pattern?: Id }): Promise<void>;
-  /** Computer keyboard as a piano: key down (`on`) / up on a channel. */
-  typingNote(args: { ch: Id; key: number; vel?: number; on: boolean }): Promise<void>;
+  /** Computer keyboard as a piano: key down (`on`) / up on a channel. `string`: where on a guitar (1 = the highest). */
+  typingNote(args: { ch: Id; key: number; vel?: number; on: boolean; string?: number }): Promise<void>;
   /** Loop one pattern on its own (null stops), from `from` beats into it (default 0) and only
    *  over `range` (beats; none = the whole pattern). Exclusive with the song transport. Starting
    *  the pattern that plays again jumps to `from`. */

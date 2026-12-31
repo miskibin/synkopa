@@ -11,6 +11,7 @@ import { KEYS_CATALOG } from '../lib/keysCatalog';
 import { pluginVariants, variantName } from '../lib/pluginVariants';
 import { createSignal } from '../lib/reactive';
 import { CHOIR_PRESETS } from '../lib/choir';
+import { GUITAR_PRESETS } from '../lib/guitar';
 import { PIANO_PRESETS } from '../lib/piano';
 import { RES_PRESETS } from '../lib/resonator';
 import { instrumentMemory, instrumentPluginKey, projectInstruments } from '../state/instrumentUse';
@@ -59,6 +60,7 @@ const STOCK: { kind: BuiltinInstrument; name: () => string; desc: TranslationKey
   { kind: 'resonator', name: () => tr('b.pe.menuResonatorShort'), desc: 'c.ipick.resonator' },
   { kind: 'piano', name: () => 'Synkopa Piano', desc: 'd.gp.pick' },
   { kind: 'choir', name: () => 'Synkopa Choir', desc: 'd.ch.pick' },
+  { kind: 'guitar', name: () => 'Synkopa Guitar', desc: 'd.gt.pick' },
   { kind: 'keys', name: () => 'Synkopa Instruments', desc: 'c.ipick.keys' },
   { kind: 'musicbox', name: () => tr('b.pe.menuMusicBoxShort'), desc: 'c.ipick.musicbox' },
 ];
@@ -71,7 +73,7 @@ function presetsOf(kind: BuiltinInstrument): Preset[] {
       ...cat.categories.flatMap(c => cat.presets.filter(p => p.category === c).map((p): Preset => ({ name: tName(p.name), group: tName(c), pick: { kind, preset: p.name } })))];
   }
   if (kind === 'keys') return KEYS_CATALOG.map(k => ({ name: k.name, pick: { kind, instrument: k.id } }));
-  if (kind === 'piano' || kind === 'choir') return (kind === 'piano' ? PIANO_PRESETS : CHOIR_PRESETS).map(p => ({ name: p.name, pick: { kind, preset: p.name } }));
+  if (kind === 'piano' || kind === 'choir' || kind === 'guitar') return { piano: PIANO_PRESETS, choir: CHOIR_PRESETS, guitar: GUITAR_PRESETS }[kind].map(p => ({ name: p.name, pick: { kind, preset: p.name } }));
   if (kind === 'resonator') return RES_PRESETS.map(r => ({ name: r.name, pick: { kind, preset: r.name } }));
   return [];
 }
@@ -154,7 +156,7 @@ function InstrumentPicker(props: { to: InstrumentTarget }) {
     closeInstrumentPicker();
     if (p) to.pick({ kind: 'plugin', plugin: p });
     else if (e.patcher) to.patch!(choice?.patch?.sound);
-    else to.pick(choice?.pick ?? (e.kind === 'synth' || e.kind === 'hybrid' ? { kind: e.kind, preset: null } : { kind: e.kind as 'keys' | 'musicbox' | 'resonator' | 'piano' | 'choir' }));
+    else to.pick(choice?.pick ?? (e.kind === 'synth' || e.kind === 'hybrid' ? { kind: e.kind, preset: null } : { kind: e.kind as 'keys' | 'musicbox' | 'resonator' | 'piano' | 'choir' | 'guitar' }));
   };
   const formats = (e: Entry) => [...new Set(e.builds!.map(b => PLUGIN_FORMAT_LABEL[b.format]))].join(' · ');
 

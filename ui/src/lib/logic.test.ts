@@ -103,7 +103,7 @@ describe('telemetry decoder', () => {
     const d = new TelemetryDecoder(), buf = encodeFrame({ ...base, pianos: [{ chan: 9, pedal: 0.5, strings }] });
     expect(d.decode(buf)).toBe(true);
     expect(d.frame.pianos.get(9)).toEqual({ pedal: 0.5, strings });
-    expect(d.decode(buf.slice(0, -5))).toBe(false);
+    expect(d.decode(buf.slice(0, -9))).toBe(false);
     expect(d.decode(encodeFrame(base))).toBe(true);
     expect(d.frame.pianos.size).toBe(0);
   });
@@ -115,12 +115,22 @@ describe('telemetry decoder', () => {
     expect(d.frame.choirs.get(9)!.n).toBe(3);
     expect(d.frame.choirs.get(9)!.cast.slice(0, 24)).toEqual(cast(3));
     expect(d.frame.choirs.get(4)!.cast.slice(0, 8)).toEqual(cast(1));
-    expect(d.decode(buf.slice(0, -1))).toBe(false);
+    expect(d.decode(buf.slice(0, -5))).toBe(false);
     expect(d.decode(encodeFrame({ ...base, choirs: [{ chan: 9, cast: cast(2) }] }))).toBe(true);
     expect([...d.frame.choirs.keys()]).toEqual([9]);
     expect(d.frame.choirs.get(9)!.n).toBe(2);
     expect(d.decode(encodeFrame(base))).toBe(true);
     expect(d.frame.choirs.size).toBe(0);
+  });
+  it('carries the strings of each sounding guitar, and forgets a guitar that fell silent', () => {
+    const base = { seq: 1, beat: 0, playing: false, recording: false, previewing: false, inLevel: 0, previewPos: -1, cpu: 0, ins: [], fx: [], rec: null };
+    const strings = Uint8Array.from({ length: 24 }, (_, i) => i);
+    const d = new TelemetryDecoder(), buf = encodeFrame({ ...base, guitars: [{ chan: 9, strings }] });
+    expect(d.decode(buf)).toBe(true);
+    expect(d.frame.guitars.get(9)).toEqual(strings);
+    expect(d.decode(buf.slice(0, -1))).toBe(false);
+    expect(d.decode(encodeFrame(base))).toBe(true);
+    expect(d.frame.guitars.size).toBe(0);
   });
   it('round-trips a full frame', () => {
     const spec = Array.from({ length: SPEC_BANDS }, (_, i) => -i);
@@ -148,7 +158,7 @@ describe('telemetry decoder', () => {
     expect(f.rec).toMatchObject({ track: 5, clipStart: 16.25, peakOffset: 100, nPeaks: 2 });
     expect(Array.from(f.rec!.peaks)).toEqual([-0.5, 0.5, -0.25, 0.25]);
     expect(d.frame).toMatchObject({ chordAuditionId: 91, chordAuditionPos: 1.25 });
-    expect(d.decode(buf.slice(0, -16))).toBe(true);
+    expect(d.decode(buf.slice(0, -20))).toBe(true);
     expect(d.frame).toMatchObject({ chordAuditionId: 0, chordAuditionPos: -1 });
   });
   it('keeps the last analysis when a frame carries no fx, and rejects bad magic', () => {
@@ -166,7 +176,7 @@ describe('telemetry decoder', () => {
     const base = { seq: 1, beat: 0, playing: false, recording: false, previewing: false, inLevel: 0, previewPos: -1, cpu: 0.5, ins: [], fx: [], rec: null };
     // The same layout crates/engine/tests/underruns.rs checks on the writer's side.
     const buf = encodeFrame({ ...base, underruns: 2 });
-    expect(buf.byteLength).toBe(80 + 4 + 4);
+    expect(buf.byteLength).toBe(80 + 4 + 4 + 4);
     expect(new DataView(buf).getFloat64(44, true)).toBe(-1);
     expect(new DataView(buf).getUint32(52, true)).toBe(2);
     expect(new DataView(buf).getFloat64(60, true)).toBe(0);
@@ -186,7 +196,7 @@ describe('telemetry decoder', () => {
     const patRec = { pattern: 9, serial: 3, offset: 1, done: [n(4, 2)], held: [n(20, 6.5)] };
     const buf = encodeFrame({ ...base, patCount: 2.5, patRec });
     // crates/engine/tests/underruns.rs `a_pattern_recordings_notes_follow_the_count_in`
-    expect(buf.byteLength).toBe(68 + 4 + 12 + 4 + 20 + 4 + 20 + 8 + 4 + 4);
+    expect(buf.byteLength).toBe(68 + 4 + 12 + 4 + 20 + 4 + 20 + 8 + 4 + 4 + 4);
     const v = new DataView(buf);
     expect([v.getUint32(68, true), v.getUint32(72, true), v.getUint32(76, true), v.getUint32(80, true), v.getUint32(84, true)]).toEqual([1, 9, 3, 1, 1]);
     expect([v.getUint32(88, true), v.getUint32(92, true), v.getFloat32(96, true), v.getFloat32(100, true), v.getFloat32(104, true)]).toEqual([77, 61, 0.5, 4, 2]);
@@ -195,8 +205,8 @@ describe('telemetry decoder', () => {
     expect(d.frame.patCount).toBe(2.5);
     expect(d.frame.patRec).toEqual(patRec);
     // a truncated note list is a malformed frame
-    expect(d.decode(buf.slice(0, buf.byteLength - 20))).toBe(false);
-    expect(d.decode(buf.slice(0, buf.byteLength - 12))).toBe(false);
+    expect(d.decode(buf.slice(0, buf.byteLength - 24))).toBe(false);
+    expect(d.decode(buf.slice(0, buf.byteLength - 16))).toBe(false);
   });
 });
 

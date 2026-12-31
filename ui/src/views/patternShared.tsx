@@ -349,6 +349,7 @@ function stockInstrumentItems(pick: (p: InstrumentPick) => void, find?: () => vo
   if (synth.length) stock.push({ t: 'sub', label: t('b.pe.menuSynth'), device: { t: 'inst', kind: 'synth' }, items: synth });
   stock.push({ t: 'item', label: 'Synkopa Piano', device: { t: 'inst', kind: 'piano' }, act: () => pick({ kind: 'piano' }) });
   stock.push({ t: 'item', label: 'Synkopa Choir', device: { t: 'inst', kind: 'choir' }, act: () => pick({ kind: 'choir' }) });
+  stock.push({ t: 'item', label: t('d.gt.menu'), device: { t: 'inst', kind: 'guitar' }, act: () => pick({ kind: 'guitar' }) });
   stock.push({ t: 'item', label: 'Synkopa Instruments', device: { t: 'inst', kind: 'keys' }, act: () => pick({ kind: 'keys' }) });
   const hybrid = presetItems('hybrid', pick);
   if (hybrid.length) stock.push({ t: 'sub', label: 'Hybrid', device: { t: 'inst', kind: 'hybrid' }, items: hybrid });

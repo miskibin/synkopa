@@ -343,7 +343,7 @@ fn telemetry_shows_every_singer() {
     bank.publish(&s.choirs);
     let f = telemetry::frame(2, &s, &[], None, None, &[], None);
     assert_eq!(f.len(), none.len() + 8 + 3 * 8);
-    let cast: Vec<&[u8]> = f[f.len() - 24..].chunks(8).collect();
+    let cast: Vec<&[u8]> = f[f.len() - 28..f.len() - 4].chunks(8).collect();
     for x in &cast {
         assert!(x[0] < 4, "a high note is for the sopranos, not singer {}", x[0]);
         assert!(x[2] > 100, "level {}", x[2]);

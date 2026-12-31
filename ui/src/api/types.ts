@@ -358,6 +358,10 @@ export type ChoirParam =
   | 'section' | 'voices' | 'singer' | 'text' | 'solo' | 'front' | 'open' | 'hum' | 'strength' | 'vibrato' | 'human' | 'life'
   | 'breath' | 'tone' | 'attack' | 'release' | 'glide' | 'inhale' | 'width' | 'space' | 'room' | 'tune';
 export type ChoirState = { preset?: string | null } & Record<ChoirParam, number>;
+/** Synkopa Guitar's knobs (ranges and presets: lib/guitar.ts, as `crates/engine/src/guitar/params.rs`). */
+export type GuitarParam =
+  | 'nail' | 'pluck' | 'dynamics' | 'strum' | 'mute' | 'vibrato' | 'hold' | 'fingers' | 'sustain' | 'resonance' | 'tune' | 'width' | 'space' | 'room';
+export type GuitarState = { preset?: string | null } & Record<GuitarParam, number>;
 /**
  * Resonator (physical-modeling instrument: exciter → 24-mode modal bank + String waveguide →
  * stereo BBD ensemble + acoustic space). Mirrors `crates/engine/src/resonator.rs` (verified by
@@ -496,6 +500,7 @@ export type ChannelSrc =
   | { kind: 'resonator'; resonator: ResonatorState }
   | { kind: 'piano'; piano: PianoState }
   | { kind: 'choir'; choir: ChoirState }
+  | { kind: 'guitar'; guitar: GuitarState }
   | { kind: 'plugin'; plugin: PluginRef };
 /**
  * A Channel Rack row, global to the project (every pattern can have notes for it).
@@ -1024,6 +1029,8 @@ export type AutoTarget =
   | { kind: 'piano'; chanId: Id; param: PianoParam }
   /** A Synkopa Choir channel's knob (one that is `live` in lib/choir.ts). */
   | { kind: 'choir'; chanId: Id; param: ChoirParam }
+  /** A Synkopa Guitar channel's knob. */
+  | { kind: 'guitar'; chanId: Id; param: GuitarParam }
   /** A hosted plugin parameter (`paramId` as `pluginParams` reports it: VST3 id, LV2 port index); values are normalized 0..1. */
   | { kind: 'plugin'; fxId: Id; paramId: number }
   /** A parameter of the plugin instrument a Channel Rack channel hosts (`chanId`); `paramId` and values as for `plugin`. */

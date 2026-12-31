@@ -331,6 +331,23 @@ Synkopa Choir contains no recordings. The table of levels it computes its voices
 Alison Wahl and Bryan Pardo, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): measured,
 smoothed and revoiced (see `docs/choir.md`).
 
+## Synkopa Guitar
+
+* **Sounds of the hands** (`crates/engine/src/guitar/touch.bin`, `travel.bin`): 44 short excerpts, up to a
+  third of a second each, of "Lágrima" (Francisco Tárrega) and "Romance" played by **Mark Bodino** on
+  [Classical Guitar Works](https://archive.org/details/jamendo-170782), licensed
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Changed: cut, the partials of the notes removed,
+  filtered, resampled to 24 kHz. Music made with Synkopa Guitar contains these sounds unless its **Fingers** knob is at
+  0: credit them as the licence asks. The colour of the instrument was also adjusted to this recording.
+* **Two of the boxes** (`g0.bin`, `g16.bin`) are modal fits to bridge impulses from
+  [Robert Mores' archive of classical and flamenco guitars](https://zenodo.org/records/4604577) (2021), licensed
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). No impulse is included.
+* **The strings and the third box** (`body.bin`) were measured on the guitar notes of the
+  [University of Iowa Musical Instrument Samples](https://theremin.music.uiowa.edu/MISguitar.html). No recording is
+  included.
+
+See `docs/guitar.md`.
+
 ## Synkopa Instruments instruments downloaded on demand
 
 These are not in the installer; Synkopa downloads them when you ask, unmodified, and plays them
