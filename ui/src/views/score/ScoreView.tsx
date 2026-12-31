@@ -8,6 +8,7 @@ import type { Clip, Id, Note, NotationScore, StaffLayout, StaffViewResult } from
 import { clamp, mod } from '../../lib/format';
 import { t } from '../../lib/i18n';
 import { keyOf, snapStep } from '../../lib/pattern';
+import type { Accidental } from '../../lib/spell';
 import type { BeatRange } from '../../lib/patLoop';
 import { enqueue, gestureDepth } from '../../state/edit';
 import { prefs } from '../../state/prefs';
@@ -16,10 +17,12 @@ import { U } from '../../state/ui';
 import { dblCheck, dragCursor, edgeScroller, panDrag, track, trackFrame } from '../../ui/drag';
 import { addFrameTask, fitCanvas, fonts, releaseCanvases } from '../../ui/frameLoop';
 import { dprOf, winOf } from '../../ui/surfaces';
+import { SANS } from '../../ui/font';
 import { rgba, T, themeVersion } from '../../ui/theme';
 import { ZoomScrollbar } from '../../ui/ZoomScrollbar';
 import { useSize } from '../patternShared';
 import type { Box, RollCtx } from '../roll/types';
+import { armed, disarm, litNow, pressAccidental, setLit } from './accidental';
 import { endGesture, eventsOf, hitHead, hover, key, press, spans, spotOn, storedOf, wheel, writeStep, type Moving, type Reading, type Surface } from './edit';
 import { BAND, engraveParts, NAME_SIZE, overflow } from './engrave';
 import { caret, entryClicked, entryKey, enterAt, keepOnStaff, stopEntry, toggleEntry } from './entry';
@@ -39,13 +42,13 @@ const [zoom, setZoom] = createSignal<number | null>(null);
 export { zoom as scoreZoom, setZoom as setScoreZoom };
 
 /** Longest name before the staves of a full score (staff spaces). */
-const NAME_MAX = 10, FONT = '"Geist Variable", Geist, sans-serif';
+const NAME_MAX = 10;
 let ruler: CanvasRenderingContext2D | null = null;
 /** A name cut to its room, and its width in staff spaces. */
 function fitName(name: string, max: number): { s: string; w: number } {
   ruler ??= document.createElement('canvas').getContext('2d');
   if (!ruler) return { s: name, w: Math.min(max, name.length * NAME_SIZE * 0.55) };
-  ruler.font = `600 100px ${FONT}`;
+  ruler.font = `600 100px ${SANS}`;
   const wide = (s: string) => ruler!.measureText(s).width * NAME_SIZE / 100;
   let s = name.trim();
   if (wide(s) > max) { while (s && wide(s + '…') > max) s = s.slice(0, -1); s = s.trimEnd() + '…'; }
@@ -70,7 +73,7 @@ export interface Transport {
   start(): number | null; loop(): BeatRange | null; at(): number;
   seek(beat: number): void; setLoop(r: BeatRange | null): void; looped(r: BeatRange): void; clear(): void;
 }
-export interface ScoreApi { key(e: KeyboardEvent): boolean; /** Turns writing with the keyboard on or off. */ entry(): void; /** Scrolls to this step once the page has it (a bar was just added). */ show(step: number): void; /** The steps in view. */ range(): { pos: number; len: number }; /** Px a step takes, on average. */ pps(): number }
+export interface ScoreApi { key(e: KeyboardEvent): boolean; /** Turns writing with the keyboard on or off. */ entry(): void; /** A press on ♯, ♭ or ♮. */ accidental(a: Accidental): void; /** Scrolls to this step once the page has it (a bar was just added). */ show(step: number): void; /** The steps in view. */ range(): { pos: number; len: number }; /** Px a step takes, on average. */ pps(): number }
 
 /** What a click on the Song score leads to: a channel's notes in a clip's pattern, and the note under the pointer. */
 export interface Opened { clip: Clip; ch: Id; note: number | null }
@@ -151,7 +154,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
     const d = data(), { w, h } = size(), id = tuning(), staff = !id || prefs().tabStaff, chosen = zoom();
     if (!d || w < 60 || !d.parts.length) return null;
     const all = many(d);
-    if (all) void fonts.epoch; // the names are measured in it
+    if (all) { void fonts.epoch; themeVersion(); } // the names are measured in the interface font
     const list = d.parts.map(p => ({ score: p.score, layout: p.layout, octaveUp: id ? id !== 'ukulele' : p.layout === 'bass' && deep(p.score) }));
     const at = (gap: number) => {
       const width = (w - 2 * PAD) / gap, fit = names().map(n => fitName(n, Math.min(NAME_MAX, width * 0.16)));
@@ -207,8 +210,10 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   };
 
   // the caret belongs to this page, and stays in view as it moves on
-  watch([() => props.tab, () => props.full, () => props.song, patId, chId], stopEntry, { defer: true });
-  onCleanup(stopEntry);
+  const stopWriting = () => { stopEntry(); disarm(); };
+  watch([() => props.tab, () => props.full, () => props.song, patId, chId], stopWriting, { defer: true });
+  onCleanup(stopWriting);
+  watch(() => (props.song || props.tab ? null : litNow(ctx, reading())), setLit);
   watch(reading, r => { if (r) keepOnStaff(r); }, { defer: true });
   // the page too: a line that a note has just begun is there only when it was read again
   watch([caret, reading], () => {
@@ -268,7 +273,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
     setFrame(f => f + 1);
   };
   const offTop = () => { const dpr = dprOf(cv); return Math.round((top() - PAD) * dpr) / dpr; };
-  const lookNow = () => ({ ink: T.fgHi, line: rgba(T.fg3, 0.62), dim: T.fg4, paper: T.bg1, bad: T.amber, font: FONT, accent: T.blueHi, loop: T.green, head: T.fgHi });
+  const lookNow = () => ({ ink: T.fgHi, line: rgba(T.fg3, 0.62), dim: T.fg4, paper: T.bg1, bad: T.amber, font: SANS, accent: T.blueHi, loop: T.green, head: T.fgHi });
   const colours = createMemo(() => (data()?.parts ?? []).map(p => S.project.channels?.find(c => c.id === p.ch)?.color ?? T.fgHi));
   effect(() => {
     reading(); size(); top(); ctx.sel(); moving()?.gone; themeVersion(); void fonts.epoch; ctx.notes(); ctx.ch();
@@ -282,7 +287,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
     const { w, h } = size(), r = reading(), page = sheet()?.page;
     if (!w || !h) return;
     const loop = props.transport.loop(), start = props.transport.start();
-    const now = [frame(), at, bars(), moving(), box2(), write(), loop?.a, loop?.b, start, ctx.lastLen(), themeVersion(), top(), r, ctx.notes(), caret()];
+    const now = [frame(), at, bars(), moving(), box2(), write(), loop?.a, loop?.b, start, ctx.lastLen(), themeVersion(), top(), r, ctx.notes(), caret(), armed()];
     if (now.every((v, i) => v === drawn[i]) && drawn.length) return;
     drawn = now;
     fitCanvas(over, w, h);
@@ -294,7 +299,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
     const id = tuning();
     drawOverlay(g, gap(), offTop(), h, {
       page, r, base: base(), lit: k => colours()[k], notes: ctx.notes(), ch: ctx.ch(), tuning: id && TUNINGS[id], bars: bars(), moving: moving(), box: box2(), write: moving() ? null : write(),
-      start: start == null ? null : start * 4, loop: loop && { a: loop.a * 4, b: loop.b * 4 }, at, len: ctx.lastLen(), caret: caret(),
+      start: start == null ? null : start * 4, loop: loop && { a: loop.a * 4, b: loop.b * 4 }, at, len: ctx.lastLen(), acc: armed(), caret: caret(),
     }, lookNow());
   };
   onMount(() => onCleanup(addFrameTask(() => untrack(() => {
@@ -444,6 +449,7 @@ export function ScoreView(props: { ctx: RollCtx; tab: boolean; /** Every instrum
   });
   props.ref({
     entry: () => { if (!props.song) toggleEntry(ctx, reading()); },
+    accidental: a => { if (!props.song && !props.tab) pressAccidental(ctx, reading(), a); },
     show: step => { byHand(); reveal = step; },
     key: e => {
       if ((e.key === 'PageUp' || e.key === 'PageDown') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {

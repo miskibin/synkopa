@@ -134,6 +134,7 @@ fn phrase(project: &Project, a: &SoundAudition, cand: Id) -> (SoundMode, Option<
                 muted: false,
                 lyric: None,
                 string: None,
+                spell: None,
             }],
             swing: 0.0,
             channel_loops: Default::default(),
@@ -490,6 +491,7 @@ mod tests {
             muted: false,
             lyric: None,
             string: None,
+            spell: None,
         }
     }
 

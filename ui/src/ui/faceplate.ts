@@ -21,9 +21,9 @@ export const BUILTIN_FACE_THEMES: Record<FacePreset, CommunityTheme> = {
 };
 
 const FONT_STACK: Record<CommunityTheme['font'], string> = {
-  sans: '"Geist Variable", Geist, sans-serif',
+  sans: 'var(--sans)',
   mono: '"Geist Mono Variable", "Geist Mono", monospace',
-  display: '"Geist Variable", Geist, sans-serif',
+  display: 'var(--sans)',
 };
 
 const HEX_RGB = /^#[0-9a-fA-F]{6}$/;

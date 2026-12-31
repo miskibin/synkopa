@@ -4,8 +4,10 @@ import type { StaffLayout } from '../../api/types';
 import { t, type TranslationKey } from '../../lib/i18n';
 import { barOf, barsText } from '../../lib/pattern';
 import { addBar, removeBar } from '../../state/pattern';
+import type { Accidental } from '../../lib/spell';
 import { prefs, setPref } from '../../state/prefs';
 import type { RollCtx } from '../roll/types';
+import { lit, SIGN, signGlyph } from './accidental';
 import { dotted, isDotted, setValue, VALUES } from './edit';
 import { caret, barEdit } from './entry';
 import { GLYPHS, type GlyphName } from './glyphs';
@@ -26,6 +28,10 @@ function ValueIcon(props: { i: number }) {
   );
 }
 
+/** Puts a glyph's middle at the origin. */
+const centred = (g: GlyphName) => { const [x0, y0, x1, y1] = GLYPHS[g].box; return `translate(${-(x0 + x1) / 2} ${-(y0 + y1) / 2})`; };
+const ACCIDENTALS: { a: Accidental; name: TranslationKey }[] = [{ a: 1, name: 'b.pr.accSharp' }, { a: -1, name: 'b.pr.accFlat' }, { a: 0, name: 'b.pr.accNatural' }];
+
 const STRINGS: { id: TuningId; label: TranslationKey }[] = [
   { id: 'guitar', label: 'b.pr.tun.guitar' }, { id: 'dropD', label: 'b.pr.tun.dropD' }, { id: 'halfDown', label: 'b.pr.tun.halfDown' }, { id: 'wholeDown', label: 'b.pr.tun.wholeDown' },
   { id: 'dadgad', label: 'b.pr.tun.dadgad' }, { id: 'openG', label: 'b.pr.tun.openG' }, { id: 'guitar7', label: 'b.pr.tun.guitar7' },
@@ -35,7 +41,7 @@ const NOTE = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B�
 /** A tuning's open strings, lowest first, as players write them. */
 const opened = (id: TuningId) => [...TUNINGS[id]].reverse().map(m => NOTE[m % 12]).join(' ');
 
-export function ScoreTools(props: { ctx: RollCtx; tab: boolean; /** All instruments: each on the staves its notes fit. */ full: boolean; /** The whole song, to read: nothing to edit with. */ song: boolean; /** Turns writing with the keyboard on and off. */ entry: () => void; /** Brings a step of the page into view. */ show: (step: number) => void; back: (el: HTMLElement) => void }) {
+export function ScoreTools(props: { ctx: RollCtx; tab: boolean; /** All instruments: each on the staves its notes fit. */ full: boolean; /** The whole song, to read: nothing to edit with. */ song: boolean; /** Turns writing with the keyboard on and off. */ entry: () => void; /** A press on ♯, ♭ or ♮. */ accidental: (a: Accidental) => void; /** Brings a step of the page into view. */ show: (step: number) => void; back: (el: HTMLElement) => void }) {
   const ctx = props.ctx;
   /** The value shown: what the selected notes share, else what the next note gets. */
   const len = () => {
@@ -69,6 +75,17 @@ export function ScoreTools(props: { ctx: RollCtx; tab: boolean; /** All instrume
           <svg width="10" height="19" viewBox="0 0 10 19" fill="currentColor" aria-hidden="true"><circle cx="5" cy="14" r="2" /></svg>
         </button>
       </div>
+      <Show when={!props.tab}>
+        <div class="seg tools values" role="group" aria-label={t('b.pr.accLabel')}>
+          <For each={ACCIDENTALS}>{x => (
+            <button type="button" class={['chip', { on: lit() === x.a }]} aria-pressed={lit() === x.a ? 'true' : 'false'} data-accidental={SIGN[x.a]}
+              title={t('b.pr.accTip', { name: t(x.name) })} aria-label={t(x.name)}
+              onClick={e => { props.accidental(x.a); props.back(e.currentTarget); }}>
+              <svg width="10" height="19" viewBox="-0.8 -1.52 1.6 3.04" fill="currentColor" aria-hidden="true"><path transform={centred(signGlyph(x.a))} d={GLYPHS[signGlyph(x.a)].d} /></svg>
+            </button>
+          )}</For>
+        </div>
+      </Show>
       <Show when={props.tab} fallback={<Show when={!props.full}>
         <select class="sel" title={t('b.pr.staffLayoutTip')} value={prefs().scoreLayout}
           onChange={e => { setPref('scoreLayout', e.currentTarget.value as StaffLayout | 'auto'); props.back(e.currentTarget); }}>

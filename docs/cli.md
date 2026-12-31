@@ -354,6 +354,10 @@ A note can also carry a `lyric` — one syllable of text (at most 64 bytes): wha
 `bake-voice` sings on it. `"lyric":"some"` sings it; an empty string or `null`
 carries the previous word's vowel.
 
+`spell` is the name a note is written with in a score, on the line of fifths: C = 0, G = 1,
+F = -1, C♯ = 7, D♭ = -5 (-8..12). It holds while the note's key is one that name stands for,
+changes no sound, and without it the notation picks the name.
+
 `--loop N` (with `--ch`) sets the channel's loop: its first `N` steps repeat to fill the
 pattern, phase-anchored to the start, so a 3-step shaker sits under a 16-step kick. Setting
 it removes that channel's notes from step `N` on (one undo step, nothing hidden); `0` or

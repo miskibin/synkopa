@@ -38,6 +38,7 @@ fn note(step: f32, len: f32, key: u8, v: f32) -> Note {
         muted: false,
         lyric: None,
         string: None,
+        spell: None,
     }
 }
 

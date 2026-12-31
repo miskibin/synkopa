@@ -219,6 +219,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>, label: Option
                         pan: 0.0,
                         lyric: None,
                         string: None,
+                        spell: None,
                         fine: 0.0,
                         slide: false,
                         muted: false,
@@ -324,6 +325,7 @@ fn import_into(app: &dyn Host, f: &MusicXmlFile, picks: &[usize], into: &Value, 
                 v: 1.0,
                 lyric: None,
                 string: None,
+                spell: None,
                 trig: Some(false),
                 slide: false,
                 muted: false,
@@ -478,10 +480,9 @@ fn split_of(layout: &str) -> u8 {
 /// channel's root — each with its channel and the index of the stored note it comes from.
 fn written(p: &Project, pat: &Pattern) -> impl Iterator<Item = (Id, InNote, usize)> {
     let roots: HashMap<Id, u8> = p.channels.iter().map(|c| (c.id, c.root)).collect();
-    wave_engine::model::played_notes_ix(pat)
-        .into_iter()
-        .filter(|(_, n)| !n.slide)
-        .map(move |(i, n)| (n.ch, InNote { midi: n.p.or_else(|| roots.get(&n.ch).copied()).unwrap_or(60), step: n.step, len: n.len }, i))
+    wave_engine::model::played_notes_ix(pat).into_iter().filter(|(_, n)| !n.slide).map(move |(i, n)| {
+        (n.ch, InNote { midi: n.p.or_else(|| roots.get(&n.ch).copied()).unwrap_or(60), step: n.step, len: n.len, spell: n.spell }, i)
+    })
 }
 
 /// The sheet a pattern is written on: the project's meter for its bar length and its key; a
@@ -586,7 +587,7 @@ pub fn song_score(app: &dyn Host) -> R<Value> {
         each_clip_note(c, pat, |(ix, n), at, len| {
             let own = by_channel.entry(n.ch).or_default();
             let midi = n.p.or_else(|| roots.get(&n.ch).copied()).unwrap_or(60);
-            own.0.push(InNote { midi, step: (at * 4.0) as f32, len: (len * 4.0) as f32 });
+            own.0.push(InNote { midi, step: (at * 4.0) as f32, len: (len * 4.0) as f32, spell: n.spell });
             own.1.push((c.id, ix));
         });
     }

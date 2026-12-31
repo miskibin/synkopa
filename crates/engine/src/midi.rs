@@ -395,6 +395,7 @@ pub fn layout(notes: &[RecNote], ch: Id, sig: &crate::model::SigMap) -> Option<R
             muted: false,
             lyric: None,
             string: None,
+            spell: None,
         })
         .collect();
     Some(RecordedClip { start, len, bar, notes })
@@ -442,6 +443,7 @@ fn pattern_note(n: &RecNote, ch: Id, at: f64, len: f64) -> Note {
         muted: false,
         lyric: None,
         string: None,
+        spell: None,
     }
 }
 
@@ -691,7 +693,8 @@ mod tests {
                 slide: false,
                 muted: false,
                 lyric: None,
-                string: None
+                string: None,
+                spell: None,
             }
         );
         assert_eq!(c.notes[1].step, 4.0);

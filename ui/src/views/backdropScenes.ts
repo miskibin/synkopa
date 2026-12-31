@@ -10,6 +10,7 @@
 //   changes;
 // - the song index is a sorted typed-array view of the clips, rebuilt when the arrangement
 //   changes, so "what plays now" is a binary search plus the few clips that overlap the playhead.
+import { SANS } from '../ui/font';
 import { channelSoloActive } from '../lib/audibility';
 import { lighthouseOverlay, lighthouseStatic } from './lighthouseScene';
 import { trainStatic, trainOverlay } from './trainScene';
@@ -579,7 +580,7 @@ export function songmapStatic(g: CanvasRenderingContext2D, w: number, h: number,
   songGeom(s, w, h, o, idx.tracks);
   const { x0, x1, top, bot, rowH, pad } = s;
   if (!idx.n) {
-    g.font = `500 12px ${'Geist Variable, sans-serif'}`;
+    g.font = `500 12px ${SANS}`;
     g.fillStyle = T.fg5; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(tx.empty, w / 2, h / 2);
     g.textAlign = 'left';
@@ -669,7 +670,7 @@ export function songmapOverlay(g: CanvasRenderingContext2D, w: number, h: number
   g.textBaseline = 'alphabetic';
   let x = x0;
   if (sec >= 0) {
-    g.font = '600 28px Geist Variable, sans-serif';
+    g.font = '600 28px ' + SANS;
     g.fillStyle = T.fg; g.globalAlpha = Math.min(1, 0.2 + 0.12 * o.intensity);
     g.fillText(marks[sec].name, x, ty);
     x += g.measureText(marks[sec].name).width + 18;
@@ -775,7 +776,7 @@ export function keysStatic(g: CanvasRenderingContext2D, w: number, h: number, ke
     g.strokeStyle = T.line3; g.globalAlpha = 0.8; g.stroke();
     if (o.info) {
       g.save(); g.translate(x, ky + ph + 6); g.rotate(Math.PI / 2);
-      g.font = '500 10px Geist Variable, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle';
+      g.font = '500 10px ' + SANS; g.textAlign = 'left'; g.textBaseline = 'middle';
       g.fillStyle = T.fg4; g.globalAlpha = 0.9;
       g.fillText(fitName(g, idx!.chName[ch] ?? '', h - (ky + ph + 10)), 0, 0);
       g.restore();
@@ -869,7 +870,7 @@ function keysChord(g: CanvasRenderingContext2D, w: number, h: number, s: SceneSt
   }
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   if (s.chord) {
-    g.font = '600 44px Geist Variable, sans-serif'; g.fillStyle = T.fg; g.globalAlpha = Math.min(1, 0.12 + 0.08 * o.intensity);
+    g.font = '600 44px ' + SANS; g.fillStyle = T.fg; g.globalAlpha = Math.min(1, 0.12 + 0.08 * o.intensity);
     g.fillText(s.chord, w / 2, h * 0.3);
   }
   g.font = '500 12px Geist Mono Variable, monospace'; g.fillStyle = T.fg5; g.globalAlpha = 0.7;

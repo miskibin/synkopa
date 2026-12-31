@@ -545,6 +545,7 @@ mod tests {
                     muted: false,
                     lyric: None,
                     string: None,
+                    spell: None,
                 })
                 .collect(),
         };

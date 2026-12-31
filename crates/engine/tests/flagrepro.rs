@@ -6,7 +6,7 @@
 use wave_engine::notation::{notate_split, InNote};
 
 fn n(midi: u8, at: f32, len: f32) -> InNote {
-    InNote { midi, step: at, len }
+    InNote { midi, step: at, len, spell: None }
 }
 
 fn heads(score: &wave_engine::notation::Score) -> Vec<&wave_engine::notation::NotEvent> {

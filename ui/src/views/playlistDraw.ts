@@ -1,5 +1,6 @@
 // Canvas rendering of the playlist: lanes, grid, clips (pattern notes / waveforms), the
 // recording clip. Only the visible window is drawn; everything is in grid coordinates.
+import { onFont, SANS } from '../ui/font';
 import { shadeBands, shadeUnit } from '../lib/gridShade';
 import type { Automation, Channel, Clip, Comp, Id, Note, Pattern, Project, Source, Take, Track } from '../api/types';
 import { keyOf } from '../lib/pattern';
@@ -90,7 +91,8 @@ export function refreshLookupPattern(lookups: ReturnType<typeof gridLookups>, p:
   for (const k of lookups.previews.keys()) if (k.startsWith(prefix)) lookups.previews.delete(k);
 }
 
-const FONT = '500 10px "Geist Variable", Geist, system-ui, sans-serif';
+let FONT = '';
+onFont(() => { FONT = '500 10px ' + SANS; });
 const MONO9 = '500 9px "Geist Mono Variable", "Geist Mono", monospace';
 const OFFLINE = () => t('d.miss.offline');
 
@@ -650,7 +652,7 @@ function drawClip(g: CanvasRenderingContext2D, v: View, c: Clip, src: Pattern | 
     g.fillStyle = rgba(text, hot ? 0.2 : 0.12);
     g.fillRect(cx + deleteLeft, cy, deleteRight - deleteLeft, 15);
     g.fillStyle = hot ? text : rgba(text, 0.75);
-    g.font = '500 12px "Geist Variable", Geist, system-ui, sans-serif';
+    g.font = '500 12px ' + SANS;
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('×', mx, my);
     g.restore();
@@ -824,7 +826,7 @@ function drawRec(g: CanvasRenderingContext2D, v: View, r: LiveRecording, track: 
     g.fillRect(x, y, w, h);
     if (main) {
       g.fillStyle = T.red; g.fillRect(x, y, w, 15);
-      g.fillStyle = T.onFill; g.font = '600 10px "Geist Variable", sans-serif';
+      g.fillStyle = T.onFill; g.font = '600 10px ' + SANS;
       g.fillText('● REC ' + (count ? 'T' + ((r.pass ?? 0) + 1) + ' · ' : '') + (r.seconds > 0 ? r.seconds.toFixed(1) + ' s' : 'count-in'), x + 5, y + 11);
     }
     const pk = wave.peaks.subarray(0, wave.nPeaks * 2);

@@ -4,6 +4,7 @@ import { mockNotation } from '../../api/mockNotation';
 import type { Mods, RollCtx } from '../roll/types';
 vi.mock('../../state/edit', async original => ({ ...await original<object>(), wheelEdit: (_k: string, _l: string, ops: unknown[]) => { turned = ops[0] as Note[]; } }));
 import { endGesture, eventsOf, gestureOpen, hover, isDotted, dotted, key, moveNotes, moveStrings, press, rollOnly, setValue, spotOn, storedOf, type Moving, type Reading, type Surface, spans, wheel } from './edit';
+import { armed, disarm, litNow, pressAccidental } from './accidental';
 import { engrave } from './engrave';
 import { xOfStep, yOfDia, type Head } from './model';
 import { fingerScore, TUNINGS } from './tab';
@@ -46,7 +47,7 @@ function desk(notes: Note[], o: { tab?: boolean; noStaff?: boolean; bars?: numbe
   };
 }
 const C4 = 35, short = (n: Note) => [n.p, n.step, n.len];
-beforeEach(() => endGesture());
+beforeEach(() => { endGesture(); disarm(); });
 
 describe('writing', () => {
   it('a click writes the line it is on, in the key, one undo step', () => {
@@ -282,4 +283,68 @@ it('a page older than the pattern never points at another note', () => {
   d.s.notes = [note(64, 4, 2)];
   expect(d.read.score.events.map((_, k) => storedOf(d.read, d.ctx, k)).filter(i => i >= 0)).toEqual([]);
   expect(eventsOf(d.read, d.ctx, () => true).size).toBe(0);
+});
+
+describe('the accidental buttons', () => {
+  const pick = (d: ReturnType<typeof desk>, ...i: number[]) => { d.s.sel = new Set(i); };
+  it('a flat keeps the note on its line, and comes off again', () => {
+    const d = desk([note(62, 0, 4), note(64, 4, 4)]);
+    pick(d, 0);
+    pressAccidental(d.ctx, d.read, -1);
+    expect(d.s.notes[0]).toMatchObject({ p: 61, spell: -5 }); // D♭, not C♯
+    expect([d.s.steps, litNow(d.ctx, d.read), d.s.notes[1].p]).toEqual([1, -1, 64]);
+    // straight to another one, before the page is read again
+    pressAccidental(d.ctx, d.read, 1);
+    expect(d.s.notes[0]).toMatchObject({ p: 63, spell: 9 }); // D♯
+    pressAccidental(d.ctx, d.read, 1);
+    expect(d.s.notes[0].p).toBe(62);
+    expect('spell' in d.s.notes[0]).toBe(false);
+    expect(litNow(d.ctx, d.read)).toBeNull();
+  });
+  it('the page writes the chosen name', () => {
+    const at = (n: Note) => { const e = desk([n]).read.score.events.find(x => !x.rest)!; return [e.step, e.alter, e.octave, e.accidental]; };
+    expect(at(note(61, 0, 4, { spell: -5 }))).toEqual([1, -1, 4, 'flat']);
+    expect(at(note(61, 0, 4, { spell: 7 }))).toEqual([0, 1, 4, 'sharp']);
+    expect(at(note(60, 0, 4, { spell: 12 }))).toEqual([6, 1, 3, 'sharp']);
+    expect(at(note(62, 0, 4, { spell: -5 }))).toEqual([1, 0, 4, undefined]);
+  });
+  it('taking it off goes back to the key signature, which also needs no button of its own', () => {
+    const d = desk([note(66, 0, 4)], { fifths: 1 }); // F♯ in G major
+    pick(d, 0);
+    expect(litNow(d.ctx, d.read)).toBeNull();
+    pressAccidental(d.ctx, d.read, 1);
+    expect([d.s.steps, d.s.said !== '']).toEqual([0, true]);
+    pressAccidental(d.ctx, d.read, 0);
+    expect([d.s.notes[0].p, litNow(d.ctx, d.read)]).toEqual([65, 0]);
+    pressAccidental(d.ctx, d.read, 0);
+    expect(d.s.notes[0].p).toBe(66);
+  });
+  it('several notes each get it on their own line, in one step', () => {
+    const d = desk([note(60, 0, 4), note(64, 0, 4), note(71, 4, 4)]);
+    pick(d, 0, 1, 2);
+    pressAccidental(d.ctx, d.read, 1);
+    expect([d.s.notes.map(n => n.p), d.s.steps]).toEqual([[61, 65, 72], 1]);
+  });
+  it('nothing past the last key', () => {
+    const d = desk([note(0, 0, 4)]);
+    pick(d, 0);
+    pressAccidental(d.ctx, d.read, -1);
+    expect([d.s.notes[0].p, d.s.steps]).toEqual([0, 0]);
+  });
+  it('with nothing selected it waits for one note', () => {
+    const d = desk([]);
+    pressAccidental(d.ctx, d.read, -1);
+    expect([armed(), litNow(d.ctx, d.read)]).toEqual([-1, -1]);
+    pressAccidental(d.ctx, d.read, -1);
+    expect(armed()).toBeNull();
+    pressAccidental(d.ctx, d.read, -1);
+    d.at(...d.place(C4 + 1, 0)); d.up();
+    expect(d.s.notes[0]).toMatchObject({ p: 61, spell: -5 });
+    expect(armed()).toBeNull();
+  });
+  it('a named note dragged by a line takes its accidental along', () => {
+    const n = note(61, 0, 4, { spell: -5 });
+    expect(moveNotes([n], [0], 0, 1, 0, chan)[0]).toMatchObject({ p: 63, spell: -4 + 1 }); // E♭
+    expect(moveNotes([n], [0], 4, 0, 0, chan)[0]).toMatchObject({ p: 61, step: 4, spell: -5 });
+  });
 });

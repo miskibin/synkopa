@@ -1,12 +1,14 @@
 // The Playlist's marker strip: a thin row above the ruler that shows the song's time markers
 // (FL Studio's time markers) as flags with their names. Only drawn while the song has markers.
+import { onFont, SANS } from '../ui/font';
 import type { Id, Marker } from '../api/types';
 import { LABEL_PAD, layoutMarkers, type MarkerBox } from '../lib/markers';
 import { rgba, T } from '../ui/theme';
 
 /** Strip height (px). */
 export const MARKER_H = 18;
-export const MARKER_FONT = '500 11px "Geist Variable", "Geist", system-ui, sans-serif';
+export let MARKER_FONT = '';
+onFont(() => { MARKER_FONT = '500 11px ' + SANS; });
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 /** Text width in the strip's font (a shared offscreen context: hit tests need it before a paint). */

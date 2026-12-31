@@ -1968,10 +1968,19 @@ pub struct Note {
     /// Synkopa Guitar plays it there; it changes no other instrument's sound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub string: Option<u8>,
+    /// The name this note is written with in a score, as a place on the line of fifths: C = 0,
+    /// G = 1, F = -1, C♯ = 7, D♭ = -5 (see [`NOTE_SPELL`]). Set when the user picks ♯, ♭ or ♮ in
+    /// the Score view; without one the notation chooses. It holds in any octave and only while the
+    /// key is one that name stands for, so moving the note leaves no wrong name behind. It changes
+    /// no sound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell: Option<i8>,
 }
 
 /// Most strings a tablature has.
 pub const NOTE_STRING_MAX: u8 = 8;
+/// The names a note can be pinned to: F♭ to B♯, every letter with a flat, plain or with a sharp.
+pub const NOTE_SPELL: std::ops::RangeInclusive<i8> = -8..=12;
 
 fn is_one(v: &f32) -> bool {
     *v == 1.0
@@ -1980,7 +1989,21 @@ fn is_one(v: &f32) -> bool {
 impl Note {
     /// A held note: note-on at `step`, note-off `len` steps later.
     pub fn new(ch: Id, step: f32, len: f32, p: Option<u8>) -> Self {
-        Self { ch, step, len, p, v: 1.0, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None, string: None }
+        Self {
+            ch,
+            step,
+            len,
+            p,
+            v: 1.0,
+            trig: Some(false),
+            pan: 0.0,
+            fine: 0.0,
+            slide: false,
+            muted: false,
+            lyric: None,
+            string: None,
+            spell: None,
+        }
     }
     /// A Channel Rack step: a trigger in one grid cell.
     pub fn trigger(ch: Id, step: f32, p: Option<u8>) -> Self {

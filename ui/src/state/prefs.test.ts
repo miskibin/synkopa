@@ -43,6 +43,27 @@ describe('PDC readouts', () => {
   });
 });
 
+describe('interface font preference', () => {
+  it('is Geist until chosen, is remembered, and drops what could not be a name', async () => {
+    const m = await boot({});
+    expect(m.prefs().uiFont).toBe('');
+    const f = await import('../ui/font');
+    const geist = f.SANS;
+    let made = '';
+    f.onFont(() => { made = '10px ' + f.SANS; });
+    m.setPref('uiFont', 'Verdana');
+    expect(f.SANS).toBe('"Verdana", ' + geist);
+    expect(made).toBe('10px ' + f.SANS);
+    const again = await boot(JSON.parse(store.get('wave.prefs')!));
+    expect(again.prefs().uiFont).toBe('Verdana');
+    expect((await import('../ui/font')).SANS).toBe('"Verdana", ' + geist);
+    again.setPref('uiFont', '');
+    expect((await import('../ui/font')).SANS).toBe(geist);
+    expect((await boot({ uiFont: 'A"; } body { x: \\' })).prefs().uiFont).toBe('A body x:');
+    expect((await boot({ uiFont: 7 })).prefs().uiFont).toBe('');
+  });
+});
+
 describe('interface scale preference', () => {
   beforeEach(() => store.clear());
 
