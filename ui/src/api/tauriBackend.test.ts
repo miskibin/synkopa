@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { tauriBackend } from './backend';
+import { dropPxPerCss, tauriBackend } from './backend';
 
 const bridge = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -10,11 +10,41 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: bridge.invoke,
   Channel: class { onmessage?: (payload: unknown) => void },
 }));
+const webview = vi.hoisted(() => ({ drop: undefined as undefined | ((e: { payload: unknown }) => void), setZoom: vi.fn() }));
+vi.mock('@tauri-apps/api/webview', () => ({
+  getCurrentWebview: () => ({ setZoom: webview.setZoom, onDragDropEvent: async (cb: typeof webview.drop) => { webview.drop = cb; return () => {}; } }),
+}));
 vi.mock('@tauri-apps/api/event', () => ({ listen: bridge.listen }));
 
 beforeEach(() => {
   bridge.invoke.mockReset().mockResolvedValue(undefined);
   bridge.listen.mockReset();
+});
+
+describe('system drop positions', () => {
+  it('are physical px only in WebView2; elsewhere only the interface scale is taken out', () => {
+    expect(dropPxPerCss('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 1.5, 1.2)).toBe(1.5);
+    expect(dropPxPerCss('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 2, 1)).toBe(1);
+    expect(dropPxPerCss('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 2.4, 1.2)).toBe(1.2);
+    expect(dropPxPerCss('Mozilla/5.0 (X11; Linux x86_64)', 2, 1)).toBe(1);
+    expect(dropPxPerCss('Mozilla/5.0 (Windows NT 10.0)', 0, 1)).toBe(1);
+  });
+});
+
+describe('a system drop on a scaled Mac', () => {
+  it('reaches the app in the page\'s CSS px, whatever the interface scale', async () => {
+    vi.stubGlobal('window', { devicePixelRatio: 2.4 });
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' });
+    bridge.listen.mockResolvedValue(() => {});
+    const backend = tauriBackend(), got = vi.fn();
+    await backend.onOsDrop(got);
+    webview.drop!({ payload: { type: 'drop', paths: ['/a.wav'], position: { x: 600, y: 300 } } });
+    await backend.win!.setZoom!(1.2);
+    webview.drop!({ payload: { type: 'drop', paths: ['/a.wav'], position: { x: 600, y: 300 } } });
+    await backend.win!.setZoom!(1);
+    expect(got.mock.calls.map(([e]) => [e.x, e.y])).toEqual([[600, 300], [500, 250]]);
+    vi.unstubAllGlobals();
+  });
 });
 
 describe('Tauri supplies the native side of the shared backend', () => {

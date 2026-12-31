@@ -64,6 +64,7 @@ import { masterClip, masterClipTip, resetMasterClip } from '../state/masterClip'
 import { cpuBand, cpuText, resetUnderruns, underrunFlash, underruns } from '../state/underruns';
 import { audioStatus, openAudioSettings } from '../state/audioWatch';
 import { applyFit, fitBar, gridFits } from '../lib/toolbarFit';
+import { importToPlaylist } from './Browser';
 import { KeyBadge } from './KeyBadge';
 import { PlayIcon, playTip, PosReadout, PreviewLine, SongPos } from './ToolbarParts';
 import { shownPreview } from '../state/previewWave';
@@ -692,6 +693,7 @@ function MenuBar() {
       { t: 'sep' },
       // FL-style: what comes in and what goes out each sit behind one row
       { t: 'sub', label: t('a.mn.importSub'), glyph: G.midiImport, items: [
+        { t: 'item', label: t('a.mn.iAudio'), title: t('a.mn.iAudioTip'), act: () => void importToPlaylist() },
         { t: 'item', label: t('a.mn.iMidi'), act: () => void A.midiImport() },
         { t: 'item', label: t('a.mn.iXml'), act: () => void A.musicxmlImport() },
       ] },

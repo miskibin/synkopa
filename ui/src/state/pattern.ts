@@ -472,7 +472,7 @@ export function splitByChannel(pt = curPat()) {
     ids = [...ids, ins.newId];
   }
   setCurPattern(plan.made[0].id, true);
-  say(t('b.st.splitSay', { name: pt.name, n: plan.made.length }));
+  say(t(plan.routed ? 'b.st.splitRouted' : 'b.st.splitSay', { name: pt.name, n: plan.made.length, m: plan.routed }));
 }
 /**
  * Moves notes `idx` of `pt` to a new pattern at the same steps (one undo step), made current.
@@ -797,12 +797,14 @@ export function replaceChannel(c: Channel, pick: InstrumentPick): boolean {
 /** An audio file to make a sampler of: a library file (which may know its root key) or a path dropped from disk. */
 export type SampleFile = Pick<LibFile, 'path'> & Partial<LibFile>;
 /** Imports files and waits until their sources are in the store (the import's state event may still be in flight). */
-async function importSources(files: SampleFile[]): Promise<Id[]> {
+async function importSources(files: SampleFile[]): Promise<Id[]> { return (await loadSources(files)).sourceIds; }
+/** The same, with what could not be read. The edit that uses the sources is the undo step. */
+export async function loadSources(files: SampleFile[]) {
   stopPreviewSound(); // it was heard to be picked: now it is in the song
   const r = await journal.track('Import audio', () => be().importAudio({ paths: files.map(f => f.path), step: false })); // the channel made from them is the undo step
   for (let k = 0; k < 50 && !r.sourceIds.every(id => S.project.sources.some(s => s.id === id)); k++) await new Promise(res => setTimeout(res, 20));
   if (r.sourceIds.length) for (const f of files) if (!r.errors.some(e => e.path === f.path)) rememberSample(f);
-  return r.sourceIds;
+  return r;
 }
 /**
  * Make `c` a sampler of a file: a library file, or the first one picked in the file dialog.

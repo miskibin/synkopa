@@ -9,12 +9,15 @@ import { batch, createSignal, createStore, effect, watch, onCleanup, onMount } f
 import { be, isWebDemo } from '../api/backend';
 import type { Channel, ClipKind, Id, Kit, LibFile, LibraryProgress, VoiceBankDownload, Op, Pattern, SampleKey, SampleOrigin, SampleTempo, Source } from '../api/types';
 import { clamp, fmtBytes, baseName } from '../lib/format';
+import { TOTAL_BEATS } from '../api/types';
 import { t } from '../lib/i18n';
 import { rackSampleDrop } from '../lib/rack';
 import { snapFloor } from '../lib/snap';
 import * as A from '../state/actions';
 import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
-import { patternDataVersion, rawOf, S } from '../state/store';
+import { allocId, patternDataVersion, rawOf, S, srcLenBeats } from '../state/store';
+import { newTrack, sharedSound, stackPatternClips } from '../lib/clipOps';
+import { freeRun } from '../lib/recTarget';
 import { barOf, barsText } from '../lib/pattern';
 import { openMenu, revealInPlaylist, say, setU, U, type MenuItem } from '../state/ui';
 import { guardSidebarControl, sidebarHandle, sidebarMenu, sidebarOrder, SidebarSplit } from './browserDock';
@@ -24,7 +27,7 @@ import { rangeSelect, toggleSelect } from '../lib/mixer';
 import { patternPreview } from './playlistDraw';
 import { commit } from '../state/edit';
 import { playPreview, stopPreviewSound } from '../state/previewWave';
-import { addSampler, addSamplerFiles, chanById, channels, curPat, loadIntoSampler, selChan, newPattern, samplerTarget, openPattern, hybridSampleFile, hybridSampleSource, replaceWithFile, replaceWithSource, showPatternWindow, type SampleFile, type SamplerLoad } from '../state/pattern';
+import { loadSources, addSampler, addSamplerFiles, chanById, channels, curPat, loadIntoSampler, selChan, newPattern, samplerTarget, openPattern, hybridSampleFile, hybridSampleSource, replaceWithFile, replaceWithSource, showPatternWindow, type SampleFile, type SamplerLoad } from '../state/pattern';
 import { libGroup, STD_KIT } from '../state/library';
 import { browserSources, FACTORY_FILES, libKitOf } from '../lib/factory';
 import { flatten, groupFiles, groupKeys, groupOpen, GHEAD_H, matches, ROW_H, searchTerms, stepIndex, TREE_INDENT, windowRange, type FlatItem, type TreeGroup } from '../lib/libraryView';
@@ -96,6 +99,30 @@ export async function importFiles(paths: string[], at?: { track: number; beat: n
     if (r.errors.length) say(t('d.br.partial', { names: r.errors.map(e => baseName(e.path)).join(', ') }));
     else if (placed && paths.length === 1) say(t('d.br.fitted', { name: paths.map(p => samples.find(f => f.path === p)?.name?.replace(/\.[^.]+$/, '') ?? baseName(p)).join(', '), from: bpmText(placed.from), to: bpmText(placed.to) }));
     else say(t('d.br.loaded', { names: paths.map(baseName).join(', ') }));
+  } catch (err) { say(t('d.br.loadfail', { err: String(err) })); }
+}
+
+/**
+ * File ▸ Import ▸ Audio to the Playlist: the picked files at the song position, one free track each
+ * (added below when there are too few), selected; the files and their clips are one undo step.
+ */
+export async function importToPlaylist() {
+  try {
+    const paths = await be().pickAudioFiles();
+    if (!paths?.length) return;
+    const r = await loadSources(paths.map(path => ({ path })));
+    const failed = () => say(t('d.br.partial', { names: r.errors.map(e => baseName(e.path)).join(', ') }));
+    if (!r.sourceIds.length) return failed();
+    openPlaylist();
+    const lens = r.sourceIds.map(id => srcLenBeats('audio', id)), longest = Math.max(...lens);
+    const start = clamp(U.start, 0, TOTAL_BEATS - Math.min(longest, TOTAL_BEATS)), p = rawOf(S.project), n = p.tracks.length;
+    const track = freeRun(p, start, start + longest, r.sourceIds.length);
+    const put = stackPatternClips(r.sourceIds, track, start, n, TOTAL_BEATS, ref => srcLenBeats('audio', ref), allocId, 'audio');
+    const clips = put.clips.map(c => ({ ...c, ...sharedSound(p.clips, c.ref) }));
+    commit([...Array.from({ length: put.newTracks }, (_, i) => ({ op: 'putTrack', track: newTrack(allocId(), n + i) }) as Op), { op: 'putClips', clips }], t('a.pl.insertClips', { n: clips.length }));
+    setU({ sel: clips.map(c => c.id), cur: { kind: 'audio', ref: clips[0].ref, clipId: clips[0].id } });
+    if (r.errors.length) failed();
+    else say(t('d.br.placed', { names: paths.map(baseName).join(', '), track: S.project.tracks[track]?.name ?? '' }));
   } catch (err) { say(t('d.br.loadfail', { err: String(err) })); }
 }
 

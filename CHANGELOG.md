@@ -6,8 +6,19 @@ shown in the app after an update and is published as the release notes (see
 
 ## Unreleased
 
+### Added
+
+- **Work on many tracks, mixer inserts or channels at once.** Shift+click takes a range and Ctrl+click single Playlist tracks (in the mixer, Shift+click and Ctrl+Shift+click). Right-click the selection to delete, colour, mute, route or group all of them in one undo step. **Select unused** finds the ones nothing uses, so an old project is tidy in a few clicks.
+- **Audio straight to the Playlist.** **File → Import → Audio to the Playlist…** puts the files you pick at the song position, one free track each.
+- **Stem Fission on Apple silicon uses the Mac's GPU.** If the GPU runs out of memory, the separation starts again on the processor.
+
+### Changed
+
+- **Split by channel leaves nothing unrouted.** Every channel without a mixer insert gets its own, still playing through the insert the track had. The track, the channel and the insert now share one name.
+
 ### Fixed
 
+- **Audio dropped on the Playlist lands where you drop it on a Mac.** On Retina displays it went to the Browser only, or to the wrong spot.
 - **The playhead is where the song is on scaled displays.** With Windows scaling at 175% or more, the white line fell further behind the ruler the later you were in the song. It now stands exactly on the beat, in the Playlist, the Piano roll and the editors.
 
 ## 0.9.72 - 2026-12-30

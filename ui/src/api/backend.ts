@@ -3,6 +3,7 @@
 import { autoMobile } from '../state/mobile';
 import type { AskService } from '../lib/askLink';
 import type { HostKey } from '../lib/keymap';
+import { osName } from '../lib/about';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { createCommandBackend, toF32 } from './commandBackend';
@@ -651,10 +652,10 @@ export interface WindowCtl {
   setCursor?(x: number, y: number): Promise<void>;
 }
 
+/** The webview's zoom, as last set here: a client px is that many logical px of the window. */
+let zoom = 1;
 function tauriWindow(): WindowCtl {
   const w = () => import('@tauri-apps/api/window').then(m => m.getCurrentWindow());
-  // the webview's zoom, as last set here: a client px is that many logical px of the window
-  let zoom = 1;
   return {
     minimize: async () => (await w()).minimize(),
     toggleMaximize: async () => (await w()).toggleMaximize(),
@@ -789,7 +790,7 @@ export function tauriBackend(): Backend {
       };
       const offMain = await getCurrentWebview().onDragDropEvent(e => {
         const p = e.payload as { type: string; paths?: string[]; position?: { x: number; y: number } };
-        emit(p.type, p.paths, p.position?.x ?? 0, p.position?.y ?? 0, window.devicePixelRatio || 1);
+        emit(p.type, p.paths, p.position?.x ?? 0, p.position?.y ?? 0, dropPxPerCss(navigator.userAgent, window.devicePixelRatio, zoom));
       });
       // a detached panel's window (app/src/detach.rs): already in that page's CSS px
       const offDetached = await listen<{ panel: OsDropEvent['panel']; type: string; paths: string[]; x: number; y: number }>('detached-drop', e => {
@@ -815,6 +816,13 @@ export function tauriBackend(): Backend {
     timeTravelTo: async (index, expect) => stateAfter(await invoke<number>('time_travel_to', { index, expect: expect ?? null })),
   };
 }
+
+/**
+ * What a system drop's position is divided by to get the page's CSS px. Tauri calls it physical px on
+ * every system, but only WebView2's is: on macOS and Linux wry hands over the window's own logical
+ * points, so only the interface scale (`zoom`) is left to take out. `detach.rs` does the same.
+ */
+export const dropPxPerCss = (ua: string, dpr: number, zoom: number) => (osName(ua) === 'Windows' ? dpr : zoom) || 1;
 
 export const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 

@@ -17,6 +17,17 @@ export function freeTrack(p: Project, from: number, until: number): number {
   return p.tracks.findIndex((_, i) => !p.clips.some(c => c.track === i && c.start < until - 1e-9 && c.start + c.len > from + 1e-9));
 }
 
+/**
+ * Where `n` files imported together at `from` go, one track each, the longest until `until`: the
+ * first track that starts a run of `n` free ones. The run may go on past the last track (tracks to add).
+ */
+export function freeRun(p: Project, from: number, until: number, n: number): number {
+  const busy = new Set(p.clips.filter(c => c.start < until - 1e-9 && c.start + c.len > from + 1e-9).map(c => c.track));
+  let i = 0;
+  for (let k = 0; k < p.tracks.length && k < i + n; k++) if (busy.has(k) || p.tracks[k].instrumentChannel != null) i = k + 1;
+  return i;
+}
+
 /** The loop end a recording from `from` cycles to (recording always loops over a set loop), else Infinity. */
 export function recUntil(p: Project): number {
   return p.loop && p.loop.b > p.loop.a ? p.loop.b : Infinity;

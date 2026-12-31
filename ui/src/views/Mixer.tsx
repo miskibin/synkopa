@@ -27,7 +27,8 @@ import { locateMatches } from '../state/locate';
 import { MiniKnob } from '../ui/Knob';
 import { arrVersion, heardInserts, insName, projVersion, rawOf, S, srcOf } from '../state/store';
 import { tele } from '../state/telemetry';
-import { detached, openGradient, openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
+import { insertsMenu, unusedInsertsItem } from './bulkMenus';
+import { detached, openMenu, openRename, say, setU, U, type MenuItem } from '../state/ui';
 import { elementAt, query } from '../ui/surfaces';
 import { dragCursor, edgeScroller, escCancels, KNOB_TRAVEL, knobDblPress, knobDrag, lockDrag, track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
@@ -259,18 +260,12 @@ function startInsertDrag(e: PointerEvent, id: Id) {
 }
 
 function openStripMenu(x: number, y: number, id: Id) {
-  const m = mixerInserts().find(v => v.id === id); if (!m) return;
+  const m = mixerInserts().find(v => v.id === id); if (!m || insertsMenu(x, y, id)) return;
   openMenu(x, y, [
     { t: 'title', label: insName(m) },
     { t: 'item', label: tr('c.mix.rename'), act: () => openRename(x, y, m.name, v => A.renameLinked({ kind: 'insert', id }, v, tr('c.mix.undoName'))) },
     { t: 'swatches', current: m.color, pick: col => A.setInsert(id, { color: col }, tr('c.mix.undoColor')) },
     ...A.trackIconItems(S.project.tracks.findIndex(t => t.instrumentChannel != null && t.insert === id)),
-    ...((() => {
-      const selIds = A.selectedInserts();
-      const sel = mixerInserts().filter(v => selIds.includes(v.id));
-      if (sel.length < 2 || !selIds.includes(id)) return [];
-      return [{ t: 'item', label: tr('a.ui.gradient'), act: () => openGradient(x, y, sel[0].color || '#4f8ef7', sel[sel.length - 1].color || '#e05a8a', sel.length, cols => A.gradientInserts(sel.map(v => v.id), cols)) } as MenuItem];
-    })()),
     { t: 'sep' },
     { t: 'item', label: tr('c.mix.addFx'), act: () => openFxMenu(x, y, id) },
     { t: 'sub', label: tr('c.mix.fxChain'), items: chainItems(x, y, m) },
@@ -288,6 +283,7 @@ function openStripMenu(x: number, y: number, id: Id) {
         { t: 'item', label: tr('c.mix.moveLeft'), kbd: 'Alt+←', disabled: at <= 1, act: () => { A.selectInsert(id); moveInsertBy(-1, id); } },
         { t: 'item', label: tr('c.mix.moveRight'), kbd: 'Alt+→', disabled: at >= mixerInserts().length - 1, act: () => { A.selectInsert(id); moveInsertBy(1, id); } },
         { t: 'sep' },
+        unusedInsertsItem(),
         { t: 'item', label: tr('c.mix.removeInsert'), danger: true, act: () => A.removeInsert(id) },
       ] as MenuItem[];
     })()),
@@ -431,6 +427,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
     if (e.button === 2) { e.preventDefault(); return openStripMenu(e.clientX, e.clientY, m().id); }
     // FL: Ctrl+Shift+click selects several mixer tracks; their faders and mutes then move together
     if (e.button === 0 && (e.ctrlKey || e.metaKey) && e.shiftKey) return A.toggleInsertSelected(m().id);
+    if (e.button === 0 && e.shiftKey) return A.selectInsertRange(m().id);
     A.selectInsert(m().id);
   };
   const panDown = (e: PointerEvent) => {

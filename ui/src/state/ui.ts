@@ -77,6 +77,8 @@ export interface UiState {
   mixMin: boolean; mixSel: Id; fxSel: Id | null; fxDrag: Id | null;
   /** Mixer strips selected besides `mixSel` (Ctrl+Shift+click, FL): their faders and mutes move together. */
   mixMulti: Id[];
+  /** Playlist tracks selected together by their headers (Shift+click / Ctrl+click), by id; empty = none. */
+  trackSel: Id[];
   /** F9: the Mix view fills the workspace with the mixer (not saved: a launch starts in the arrange layout). */
   mixView: boolean;
   plugs: PlugWin[];
@@ -198,7 +200,7 @@ export const revealInPlaylist = (track: number, beat: number) => setRevealReq(r 
 export const [U, setU] = createStore<UiState>({
   tool: 'draw', snap: -1, bw: 22, sel: [], cur: { kind: 'pat', ref: 1, clipId: null },
   start: 0, follow: true, alt: false,
-  mixMin: false, mixView: false, mixSel: 6, fxSel: 903, fxDrag: null, mixMulti: [],
+  mixMin: false, mixView: false, mixSel: 6, fxSel: 903, fxDrag: null, mixMulti: [], trackSel: [],
   plugs: [], plugsHidden: false, tuckZ: 0, editor: null, menu: null, help: false, settings: false, exportOpen: false, videoExportOpen: false, midiMaps: false, historyOpen: false, exportBusy: false, videoExportBusy: false, vstPicker: null, fxPicker: null, fxChainWin: null, musicWin: null, newProjWin: false, missingOpen: false, midiWin: null, musicxmlWin: null, lfo: null,
   openingProject: false,
   projectZipBusy: false,
@@ -274,6 +276,9 @@ export function shiftTakesOpen(ids: readonly Id[], i: number, movedId: Id) {
     // appending (i = n): every lane keeps its slot, the appended one starts with none
     [movedId, i < n ? U.takesOpen[ids[n - 1]] : undefined],
   ]);
+  // the selected tracks moved to the slots below too
+  const sel = new Set(U.trackSel);
+  if (sel.size && i < n) setU('trackSel', [...ids, movedId].filter((_, j) => j !== i && sel.has(ids[j < i ? j : j - 1])));
   setU('takesOpen', { ...U.takesOpen, ...open });
 }
 export function menuPos(x: number, y: number, h: number, w: Window = window) {

@@ -88,6 +88,15 @@ export function restoreArrange(a: Arrange): Partial<UiState> {
  * is the user's, not free. The engine mirrors this in `midi_actions.rs` (`free_inserts`).
  */
 export function freeInserts(p: Project): Insert[] {
+  const used = insertsInUse(p);
+  const pristine = (m: Insert) => !m.fx.length && !m.sends?.length && (!m.name.trim() || isDefaultInsertName(m.name))
+    && Math.abs(m.vol - VOL_UNITY) < 1e-4 && m.pan === 0 && !m.muted && !m.solo && (m.width ?? 1) === 1 && m.master !== false
+    && eqIsDefault(eqOf(m));
+  return p.inserts.filter(m => m.id !== 0 && !used.has(m.id) && pristine(m));
+}
+
+/** The inserts something is routed to, listens to (a sidechain key) or automates. */
+export function insertsInUse(p: Project): Set<Id> {
   const used = new Set<Id>();
   for (const c of p.channels ?? []) if (c.insert != null) used.add(c.insert);
   for (const t of p.tracks) used.add(t.insert);
@@ -95,10 +104,7 @@ export function freeInserts(p: Project): Insert[] {
   for (const m of p.inserts) for (const s of m.sends ?? []) used.add(s.to);
   for (const m of p.inserts) for (const f of m.fx) if (f.key != null) used.add(f.key);
   for (const a of p.automations ?? []) if (a.target.kind === 'insertVol' || a.target.kind === 'insertPan' || a.target.kind === 'insertEq' || a.target.kind === 'insertWidth') used.add(a.target.id);
-  const pristine = (m: Insert) => !m.fx.length && !m.sends?.length && (!m.name.trim() || isDefaultInsertName(m.name))
-    && Math.abs(m.vol - VOL_UNITY) < 1e-4 && m.pan === 0 && !m.muted && !m.solo && (m.width ?? 1) === 1 && m.master !== false
-    && eqIsDefault(eqOf(m));
-  return p.inserts.filter(m => m.id !== 0 && !used.has(m.id) && pristine(m));
+  return used;
 }
 
 /** `freeInserts`' first pick (null when every insert is in use). */

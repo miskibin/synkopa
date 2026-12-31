@@ -167,8 +167,11 @@ pub fn new_window<R: Runtime>(app: &AppHandle<R>, url: Url, features: NewWindowF
             let (to, panel, label) = (app.clone(), panel, label.clone());
             window.on_webview_event(move |e| {
                 let WebviewEvent::DragDrop(d) = e else { return };
-                // CSS px of the page: physical px over the monitor's scale and the page's zoom
-                let scale = to.get_webview_window(&label).and_then(|w| w.scale_factor().ok()).unwrap_or(1.0);
+                // CSS px of the page: the drop's px over the page's zoom, and over the monitor's
+                // scale where they are physical. Only WebView2's are: wry hands over logical points
+                // on macOS and Linux (`dropPxPerCss` in backend.ts does the same for the main window)
+                let scale =
+                    if cfg!(windows) { to.get_webview_window(&label).and_then(|w| w.scale_factor().ok()).unwrap_or(1.0) } else { 1.0 };
                 let _ = to.emit_to("main", "detached-drop", drop_payload(panel, d, scale * zoom().unwrap_or(1.0)));
             });
             NewWindowResponse::Create { window }
@@ -181,7 +184,7 @@ pub fn new_window<R: Runtime>(app: &AppHandle<R>, url: Url, features: NewWindowF
 }
 
 /// A system drop on a detached window, for the main window's script (`backend.ts` `onOsDrop`):
-/// the panel, what happened and where, in the page's CSS px (`px_per_css`: physical px per CSS px).
+/// the panel, what happened and where, in the page's CSS px (`px_per_css`: the drop's px per CSS px).
 fn drop_payload(panel: &str, d: &DragDropEvent, px_per_css: f64) -> serde_json::Value {
     let k = if px_per_css > 0.0 { px_per_css } else { 1.0 };
     let paths = |p: &[std::path::PathBuf]| p.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>();

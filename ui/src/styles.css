@@ -227,6 +227,8 @@ a { color: var(--blue); }
 .lanesCol { position: sticky; left: 0; z-index: 4; flex: none; background: var(--bg4); border-right: 1px solid var(--sep); }
 .lane { position: relative; display: flex; border-bottom: 1px solid var(--sep); background: var(--bg4); }
 .lane.armrec { background: var(--arm-bg); }
+/* selected with others (Shift+click / Ctrl+click): the right-click menu acts on all of them */
+.lane.sel { background: var(--sel-bg2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sel-ring) 55%, transparent); }
 .lane .stripe { width: 4px; flex: none; }
 .lane .body { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 7px; padding: 0 6px 0 7px; }
 .lane .num { width: 14px; flex: none; font: 500 10px var(--sans); font-variant-numeric: tabular-nums; color: var(--fg5); }
