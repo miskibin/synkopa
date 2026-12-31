@@ -113,6 +113,137 @@ fn a_slide_note_carries_the_sounding_string() {
 }
 
 #[test]
+fn travel_obeys_sample_boundaries_and_stops_with_the_note() {
+    for rate in [22_050, 48_000, 96_000] {
+        let mut g = GuitarInst::new(CH, guitar::Params::default(), rate as f32);
+        g.choose(Some(1));
+        g.note(0, rate / 2, 67, 0.8, DEST, 0.0, 1.0, 0.0);
+        // Same instant as the pluck, shorter than the old minimum duration.
+        let len = rate / 85 + 7;
+        g.slide(0, 72, len);
+        let advance = |g: &mut GuitarInst, n| {
+            g.process(n as usize, 1.0, 1.0, |_, a, b| {
+                assert!(a.iter().chain(b).all(|s| s.is_finite()));
+            })
+        };
+        advance(&mut g, len - 1);
+        assert_ne!(g.seen()[5][2] & bank::MOVING, 0);
+        advance(&mut g, 1);
+        assert_eq!(g.seen()[5][2], bank::HELD);
+        assert_eq!(seen(&g, 5).1, 8.0);
+        g.slide(0, 65, rate);
+        advance(&mut g, rate / 2 - len + 1);
+        assert_eq!(g.seen()[5][2] & (bank::MOVING | bank::HELD), 0);
+        assert!(seen(&g, 5).1 > 2.0);
+    }
+}
+
+#[test]
+fn a_stationary_slide_is_silent_and_a_wound_slide_keeps_its_low_note() {
+    let play = |target| {
+        let mut g = dry(|s| s.vibrato = 0.0);
+        g.choose(Some(6));
+        note(&mut g, 0.0, 1.8, 45, 0.8);
+        if let Some(key) = target {
+            g.slide(24_000, key, 7680);
+        }
+        run(&mut g, 1.4)
+    };
+    let plain = play(None);
+    assert_eq!(play(Some(45)), plain);
+    let slide = play(Some(52));
+    assert_eq!(&slide[..24_000], &plain[..24_000]);
+    let ring = secs(&slide, 0.72, 1.16);
+    assert!(cents(ring, 52.0, 60).abs() <= 20);
+    assert!(at(ring, 164.81) > 0.0001);
+    assert_eq!(slide, play(Some(52)));
+}
+
+#[test]
+fn entrance_and_release_move_at_opposite_ends() {
+    let mut g = dry(|_| {});
+    for key in [art::SLIDE_IN, art::SLIDE_OUT] {
+        note(&mut g, 0.0, 0.1, key, 0.8);
+    }
+    g.choose(Some(5));
+    note(&mut g, 0.0, 0.5, 52, 0.77);
+    run(&mut g, 0.05);
+    assert_eq!(g.seen()[1][2], bank::HELD | bank::MOVING);
+    assert!((4.0..7.0).contains(&seen(&g, 1).1));
+    run(&mut g, 0.3);
+    assert_eq!(g.seen()[1][2], bank::HELD);
+    assert_eq!(seen(&g, 1).1, 7.0);
+    run(&mut g, 0.25);
+    assert_eq!(g.seen()[1][2], bank::MOVING);
+    assert!((1.0..7.0).contains(&seen(&g, 1).1));
+    run(&mut g, 0.2);
+    assert_eq!(g.seen()[1][2], 0);
+}
+
+#[test]
+fn a_bend_changes_pitch_without_traversing_frets() {
+    let mut g = dry(|s| s.vibrato = 0.0);
+    note(&mut g, 0.0, 1.2, art::BEND, 0.8);
+    g.choose(Some(2));
+    note(&mut g, 0.0, 1.2, 60, 0.84);
+    g.slide(4800, 62, 9600);
+    run(&mut g, 0.35);
+    assert_eq!(seen(&g, 4).1, 1.0);
+    assert_eq!(g.seen()[4][3], 228);
+    assert!(cents(&run(&mut g, 0.5), 62.0, 60).abs() <= 20);
+    g.slide(0, 60, 4800);
+    run(&mut g, 0.15);
+    assert_eq!(g.seen()[4][3], 128);
+}
+
+#[test]
+fn shift_uses_the_previous_string_and_ends_before_the_stroke() {
+    let render = |string, key, fingers, preview| {
+        let mut g = dry(|s| s.fingers = fingers);
+        g.choose(Some(string));
+        note(&mut g, 0.0, 0.38, key, 0.8);
+        let mut out = Vec::new();
+        for block in 0..100 {
+            if preview {
+                let mut next = Coming::default();
+                next.add(24_000 - block * 240, 76);
+                g.coming(&next);
+            }
+            out.extend(run(&mut g, 0.005));
+        }
+        out
+    };
+    let diff = |s, k, f| -> Vec<f32> { render(s, k, f, true).iter().zip(render(s, k, f, false)).map(|(a, b)| a - b).collect() };
+    let bass = diff(6, 43, 100.0);
+    let bare = diff(1, 67, 100.0);
+    assert_eq!(peak(secs(&bass, 0.0, 0.29)), 0.0);
+    assert!(rms(&bare) > 0.00001);
+    assert!(rms(&bass) > 2.0 * rms(&bare));
+    assert_eq!(peak(&diff(6, 43, 0.0)), 0.0);
+    assert!(rms(secs(&bass, 0.495, 0.5)) < 0.2 * rms(&bass));
+}
+
+#[test]
+fn harmonics_keep_the_written_note_and_knocks_follow_velocity() {
+    for key in [45, 67, 71, 76] {
+        let mut g = dry(|s| s.vibrato = 0.0);
+        note(&mut g, 0.0, 1.0, art::HARMONIC, 0.9);
+        note(&mut g, 0.0, 1.0, key, 0.8);
+        let x = run(&mut g, 0.75);
+        let ring = secs(&x, 0.1, 0.7);
+        let hz = 440.0 * 2f64.powf((key as f64 - 69.0) / 12.0);
+        assert!(cents(ring, key as f64, 50).abs() <= 18);
+        assert!(at(ring, hz) > at(ring, hz / 2.0), "key {key}");
+    }
+    let knock = |v| {
+        let mut g = dry(|_| {});
+        note(&mut g, 0.0, 0.1, art::KNOCK, v);
+        rms(&run(&mut g, 0.16))
+    };
+    assert!(knock(0.9) > 2.0 * knock(0.25));
+}
+
+#[test]
 fn the_keys_below_the_range_choose_how_a_note_is_played() {
     let play = |how: Option<u8>| {
         let mut g = dry(|_| {});

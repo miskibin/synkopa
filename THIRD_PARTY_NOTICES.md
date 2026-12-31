@@ -333,8 +333,8 @@ smoothed and revoiced (see `docs/choir.md`).
 
 ## Synkopa Guitar
 
-* **Sounds of the hands** (`crates/engine/src/guitar/touch.bin`): 37 short excerpts, up to a third of a second each,
-  of "Lágrima" (Francisco Tárrega) played by **Mark Bodino** on
+* **Sounds of the hands** (`crates/engine/src/guitar/touch.bin`, `travel.bin`): 44 short excerpts, up to a
+  third of a second each, of "Lágrima" (Francisco Tárrega) and "Romance" played by **Mark Bodino** on
   [Classical Guitar Works](https://archive.org/details/jamendo-170782), licensed
   [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Changed: cut, the partials of the notes removed,
   filtered, resampled to 24 kHz. Music made with Synkopa Guitar contains these sounds unless its **Fingers** knob is at

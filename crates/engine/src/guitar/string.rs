@@ -371,7 +371,7 @@ impl Str {
         self.each(|i, _, re, im| {
             let j = (i >= ACROSS) as usize;
             before[j] += *re * support_gain(i);
-            if !slur && rho < 1.0 && !(CARRY..ACROSS).contains(&i) {
+            if rho < 1.0 && !(CARRY..ACROSS).contains(&i) {
                 let w = PI * Self::number(i) * rho;
                 end[j] += 2.0 * w.sin() / w * *re;
             }
@@ -381,6 +381,9 @@ impl Str {
                 pair[i - ACROSS] = [*re, *im];
             }
         });
+        if slur {
+            end = end.map(|x| x * 0.78);
+        }
         let carry = |from: &[[f32; 2]], n: f32| {
             let (mut a, mut b) = (0.0, 0.0);
             for (m, x) in from.iter().enumerate() {
@@ -413,7 +416,7 @@ impl Str {
             // The new boundary forms over a finite part of the pad.
             // A sharp cut through a moving string would otherwise fold a
             // displacement step into the highest modes.
-            let keep = 1.0 / (1.0 + (hz / 2700.0).powi(4));
+            let keep = 1.0 / (1.0 + (hz / if slur { 2390.0 } else { 2700.0 }).powi(4));
             *re *= keep;
             *im *= keep;
             before[j] -= *re * support_gain(i);
@@ -424,7 +427,14 @@ impl Str {
             sum[(i >= ACROSS) as usize] += a * support_gain(i);
         });
         if slur {
-            before = [0.; 2];
+            // The fingertip yields during impact. Leave some motion
+            // in the long wave even when the hammer opposes its phase.
+            if blow > 0.0 {
+                let mut v = self.im[0].to_array();
+                v[0] += (blow * 2.0).copysign(v[0]);
+                self.im[0] = v.into();
+            }
+            before = before.map(|a| a * 0.64);
         }
         self.rest += before[0] - sum[0];
         self.rest_side += before[1] - sum[1];
@@ -434,14 +444,26 @@ impl Str {
     /// new contact gives the string a small kick.
     pub fn cross(&mut self, kick: f32) {
         let mut sum = [0.0; 2];
-        let top = if self.make.winding > 0.0 { 875.0 } else { 2700.0 };
+        let wound = self.make.winding > 0.0;
+        let top = if wound { 1490.0 } else { 2550.0 };
         self.each(|i, hz, re, im| {
-            let k = 1.0 / (1.0 + (hz / 5200.0).powi(2) * 0.5);
+            let n = Self::number(i);
+            let k = 1.0 / (1.0 + (hz / 4100.0).powi(2) + 0.008 * (n - 1.0).min(4.0));
+            let old = *re;
             (*re, *im) = (*re * k, *im * k);
-            let x = hz / top;
-            let a = (if top < 1000.0 { 2.05 } else { 1.0 }) * kick * if i & 1 == 0 { 1.0 } else { -1.0 } / (1.0 + x * x);
-            *re += a;
-            sum[(i >= ACROSS) as usize] += a * support_gain(i);
+            // The broad contact excites both planes. The moving stop
+            // deflects the long wave, without severing it at each crown.
+            let sign = if i & 1 == 0 { 1.0 } else { -1.0 };
+            let strength = if wound { 1.24 } else { 1.0 };
+            let a = kick * strength / (1.0 + (hz / top).powi(2));
+            if n == 1.0 {
+                let weight = if wound { 3.9 } else { 2.5 };
+                let impulse = a * weight * if i < ACROSS { 1.0 } else { 0.45 };
+                *im += impulse.copysign(*im) * impulse / (im.abs() + impulse.abs() + 1e-10);
+            } else {
+                *re += sign * a * if i < ACROSS { 1.0 } else { 0.47 };
+            }
+            sum[(i >= ACROSS) as usize] += (*re - old) * support_gain(i);
         });
         self.rest -= sum[0];
         self.rest_side -= sum[1];

@@ -1,8 +1,8 @@
 # Synkopa Guitar (beta)
 
 Built-in classical guitar, channel kind `guitar`, computed string by string while it plays, with nothing to
-install: `crates/engine/src/guitar/`. The strings, the box and the room are calculated. The only recording in it
-is a set of 37 short sounds of hands between notes (`touch.bin`, 290 kB).
+install: `crates/engine/src/guitar/`. The strings, the box and the room are calculated. Only the hands use
+recordings (`touch.bin`, 293 kB, and `travel.bin`, 40 kB).
 
 It is a **beta**: it plays and is saved like any instrument, but its sound may still change between versions, and
 with it songs that use it. What is known to be wrong is listed at the end.
@@ -29,6 +29,12 @@ let it slip) → six **strings** → the **box** → a small **room**.
   taken out (`scripts/guitar-fit/touch.py`). A piece leads up to a stroke, as it did in the recording. For that
   the sequencer tells the guitar its next stroke up to 0.3 s ahead (`Coming`, `rt.rs` `foresee_song`). A note
   played live has no such warning and gets only the touch itself.
+- **Travel**: a sliding finger eases its pressure as it crosses the frets. The string loses more of its
+  short waves at each crossing and catches more firmly on the last one. A slide out releases pressure
+  instead. Speed along the neck controls the sound of skin, strongest on the three wound strings.
+  The seven short scrapes come from Mark Bodino's *Romance* and *Lágrima*
+  ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). The low register and note partials are
+  removed. Rebuild the table from the two recordings with `node scripts/guitar-fit/travel.mjs`.
 - The strings share one box, so a panned note takes the whole guitar with it (`lean`).
 - Two renders of one song are identical.
 
@@ -48,8 +54,15 @@ Keys below the range do not sound. While one is held it changes the notes above 
 | A1 | 33 | Dead note |
 | A♯1 | 34 | Bend |
 
-Slide notes in the piano roll move the string that sounds. Two notes that overlap a little become a hammer-on or a
-pull-off by themselves. Pitch bend, the modulation wheel (vibrato) and the sustain pedal work.
+Draw a slide note over a sounding note in the piano roll. The nearest held string that can reach the
+target moves for the length of the slide note. Keep the original note held through the landing. For
+example, hold G4 and draw a short slide to B4, then another back to G4. Hold key 34 during the start
+of a slide to bend in place. Key 29 starts a pluck up to three frets below its target. Key 31 sends
+the finger back down on release. Both need room above the first fret.
+
+Two notes that overlap a little can become a hammer-on or a pull-off by themselves. Pitch bend, the
+modulation wheel (vibrato) and the sustain pedal work. A harmonic below E3 falls back to the written
+note because it is below the lowest octave node. Knock strength follows the velocity of key 32.
 
 ## Parameters
 
@@ -84,11 +97,14 @@ The fretboard draws the engine's strings and fingers from the telemetry frame's 
 
 - It is still recognised as a model next to a real recording. The space between notes is too clean, and the bright
   part of an attack dies about twice too fast.
-- Fast runs high up the neck can sound like an electric guitar.
-- Bends are too smooth.
+- Fast runs high up the neck can still sound electric.
+- The sequencer previews pitches without string choices. It can miss a shift that only the tablature
+  calls for. Live notes have no advance warning of a shift.
 
 ## Listening checks
 
 ```sh
 cargo run --release -p wave-engine --example guitar_render -- events.txt out.wav [preset=Flamenco] [knob=value ...]
 ```
+
+In an event list the optional string after the duration is 1 for the highest and 6 for the lowest.
