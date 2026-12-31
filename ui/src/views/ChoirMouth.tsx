@@ -1,4 +1,4 @@
-// The singer beside the rose window: a face in gold lines whose jaw, lips and breath follow the singers
+// The singer beside the plane of vowels: a face in gold lines whose jaw, lips and breath follow the singers
 // of the engine, the loudest most; at rest it shows the vowel they are given.
 import { createUniqueId } from 'solid-js';
 import { onCleanup, onMount } from '../lib/reactive';

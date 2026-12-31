@@ -46,6 +46,8 @@ export function drawFlute(g: Pen, body: number, lake: CanvasImageSource | null, 
   g.fillStyle = '#a9cbd8'; g.fillRect(0, 0, 980, 350);
   g.imageSmoothingQuality = 'high';
   if (lake) g.drawImage(lake, 0, 0, 980, 350);
+  // far away in the mist, so that the flute is the picture
+  g.fillStyle = '#dfecf0a8'; g.fillRect(0, 0, 980, 350);
   if (!flute) return;
   // its image in the water: upside down, flatter, and smeared by the ripples
   g.save();

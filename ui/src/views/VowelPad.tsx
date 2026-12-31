@@ -25,7 +25,6 @@ const at = (front: number, open: number) => ({ left: 100 - front + '%', top: ope
 export function VowelPad(props: { p: InstPanel<ChoirParam> }) {
   const p = props.p, front = () => shown(p, 'front'), open = () => shown(p, 'open');
   const dots: HTMLElement[] = [];
-  let glass!: HTMLDivElement;
   let finish: (() => void) | undefined;
   const targets = () => [p.target('front'), p.target('open')] as const;
   const put = (f: number, o: number) => p.write({ ...p.state(), preset: null, front: Math.round(f * 100), open: Math.round(o * 100) });
@@ -85,7 +84,6 @@ export function VowelPad(props: { p: InstPanel<ChoirParam> }) {
   };
   onMount(() => {
     const m: Mouth = { level: 0, front: 0, open: 0, shut: 0, inhales: false }, was = [0, 0, 0, 0];
-    let lit = -1;
     const stop = addFrameTask(() => {
       const f = tele.frame.choirs.get(p.chan().id);
       if (!f && was.every(x => x === 0)) return;
@@ -95,15 +93,11 @@ export function VowelPad(props: { p: InstPanel<ChoirParam> }) {
         if (m.level) { el.style.left = (1 - m.front) * 100 + '%'; el.style.top = m.open * 100 + '%'; }
         was[i] = m.level;
       });
-      // the window is lit from behind by those who sing
-      const light = Math.round(20 * Math.max(...was)) / 20;
-      if (light !== lit) { lit = light; glass.style.setProperty('--light', String(Math.min(1, 0.45 + 0.7 * light))); }
     });
     onCleanup(() => { finish?.(); stop(); });
   });
   return (
     <div class="ch-plane">
-      <div class="ch-rose" ref={glass} aria-hidden="true" style={{ '--x': 19 + 0.62 * (100 - front()) + '%', '--y': 17 + 0.7 * open() + '%' }} />
       <div class="ch-pad" role="group" tabindex="0" aria-label={t('d.ch.vowelLabel', { front: Math.round(front()), open: Math.round(open()) })} title={t('d.ch.vowelTip')} onPointerDown={down} onKeyDown={key} onContextMenu={menu}>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0H100V45L50 100L0 40Z" /><path d="M50 0V100M0 40L50 50L100 45" /></svg>
         <div class="ch-at" style={at(front(), open())} />

@@ -1,7 +1,7 @@
 // The guitar's knobs and presets live in Rust (`crates/engine/src/guitar/params.rs`) and in
 // `lib/guitar.ts`: this reads the Rust source, so the two cannot drift apart.
 import { describe, expect, it } from 'vitest';
-import { fretAt, neck, pluckAt, pluckOf, xOf, yOf } from './fretboard';
+import { fretAt, neck, xOf, yOf } from './fretboard';
 import { GUITAR, GUITAR_KNOBS, GUITAR_PRESETS, stringAt } from './guitar';
 import source from '../../../crates/engine/src/guitar/params.rs?raw';
 
@@ -35,9 +35,9 @@ describe('the guitar on its panel', () => {
       }
       expect(fretAt(n, n.nut + 40, 2)).toBeNull();
       expect(xOf(n, 12)).toBeCloseTo((n.nut + n.bridge) / 2);
-      for (const p of [0, 60, 100]) expect(pluckOf(n, pluckAt(n, p))).toBeCloseTo(p);
-      // the right hand plays past the last fret
-      expect(pluckAt(n, 100)).toBeGreaterThan(xOf(n, 19));
+      // as slim as a real neck: a string is about 13 times as long as the strings are wide apart at the nut
+      expect((n.bridge - n.nut) / (yOf(n, 0, n.nut) - yOf(n, 5, n.nut))).toBeGreaterThan(12);
+      expect(xOf(n, 19)).toBeLessThan(w);
     }
   });
 });

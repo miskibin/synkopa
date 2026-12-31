@@ -1,6 +1,5 @@
-// Synkopa Choir: a chapel at night. The face that shapes the sound, the rose window with the plane of
-// vowels it moves on, and the choir stalls with every singer where the mix has them, over the knobs.
-// Face, window and stage show what the engine's singers do (telemetry `choirs`); at rest, how they stand ready.
+// Synkopa Choir: the face that shapes the sound, the plane of vowels it moves on, and the choir with
+// every singer where the mix has them, over the knobs. Face, plane and stage show what the engine's singers do (telemetry `choirs`); at rest, how they stand ready.
 import { For, Show } from 'solid-js';
 import type { Channel, ChoirParam } from '../api/types';
 import { CHOIR_LABEL_KEY } from '../lib/automation';

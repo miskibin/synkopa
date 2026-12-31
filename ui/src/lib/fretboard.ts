@@ -1,26 +1,26 @@
-// The Synkopa Guitar's picture: a classical guitar from nut to bridge, its frets where they are on
-// a real one, the highest string on top as in a tablature. What moves comes from the engine.
+// The Synkopa Guitar's picture: the neck of a classical guitar in its true proportions, close enough
+// that the bridge lies outside the window. The highest string is on top as in a tablature. What moves comes from the engine.
 import { FRETS, STRINGS, stringAt } from './guitar';
 
 type G = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export interface Neck { w: number; h: number; nut: number; bridge: number; mid: number; atNut: number; atBridge: number }
 
 export function neck(w: number, h: number): Neck {
-  return { w, h, nut: Math.round(w * 0.055), bridge: Math.round(w * 0.925), mid: h * 0.56, atNut: h * 0.067, atBridge: h * 0.081 };
+  // the last fret stands at 86 % of the width; the strings are a little further apart than on a real
+  // neck (43 mm over a 650 mm string), so that a finger or a pointer finds them
+  const nut = Math.round(w * 0.04), length = (w * 0.86 - nut) / (1 - Math.pow(2, -FRETS / 12)), atNut = length * 0.0149;
+  return { w, h, nut, bridge: nut + length, mid: h * 0.46, atNut, atBridge: atNut * 1.209 };
 }
 /** A fret's place (0 the nut). */
 export const xOf = (n: Neck, fret: number) => n.nut + (n.bridge - n.nut) * (1 - Math.pow(2, -fret / 12));
 /** String `s` (0 = the thickest, lowest in the picture) at `x`. */
 export const yOf = (n: Neck, s: number, x: number) => n.mid + (s - 2.5) * -(n.atNut + (n.atBridge - n.atNut) * (x - n.nut) / (n.bridge - n.nut));
-/** Where the right hand plucks (`guitar/mod.rs` `pick_point`). */
-export const pluckAt = (n: Neck, percent: number) => n.bridge - (n.bridge - n.nut) * (0.035 + 0.0021 * percent);
-export const pluckOf = (n: Neck, x: number) => ((n.bridge - x) / (n.bridge - n.nut) - 0.035) / 0.0021;
 
 /** String and fret under a point; past the last fret, the open string. */
 export function fretAt(n: Neck, x: number, y: number): { string: number; fret: number } | null {
   let string = 0, near = Infinity;
   for (let s = 0; s < STRINGS; s++) { const d = Math.abs(y - yOf(n, s, x)); if (d < near) { near = d; string = s; } }
-  if (near > n.atBridge * 0.7 || x > n.bridge) return null;
+  if (near > n.atBridge * 0.8 || x > n.bridge) return null;
   if (x < n.nut || x > xOf(n, FRETS)) return { string, fret: 0 };
   let fret = 1;
   while (fret < FRETS && x > xOf(n, fret)) fret++;
@@ -52,37 +52,43 @@ function shadow(g: G, y: number, blur: number, alpha: string) {
 }
 
 /** The guitar's pictures (`views/FretboardView.tsx`), null while they load. */
-export type GuitarArt = Record<'bench' | 'body' | 'rosette' | 'neck' | 'bridge', CanvasImageSource | null>;
+export type GuitarArt = Record<'body' | 'rosette' | 'neck', CanvasImageSource | null>;
 
-/** Bench, guitar and fret numbers. The pictures were painted over this geometry at 980 x 336, so each
- *  lies at its place there and stretches with the view as the strings do; only the rosette stays round. */
+/** The neck, the edge of the body behind it and the fret numbers. */
 export function drawGuitar(g: G, n: Neck, art: GuitarArt) {
-  const { w, h, mid } = n;
-  bar(g, 0, 0, w, h, '#26100a');
-  const put = (im: CanvasImageSource | null, x: number, y: number, pw: number, ph: number) => {
-    if (im) g.drawImage(im, (x / 980) * w, (y / 336) * h, (pw / 980) * w, (ph / 336) * h);
-  };
+  const { w, h, nut, mid } = n, mm = (n.bridge - nut) / 650;
+  bar(g, 0, 0, w, h, ramp(g.createLinearGradient(0, 0, 0, h), '#1c120e', '#150d0a'));
   g.imageSmoothingQuality = 'high';
-  put(art.bench, 0, 0, 980, 336);
-  put(art.body, 420, 0, 560, 336);
-  const r = Math.min(w * 0.088, h * 0.27) * 1.36, x = w * 0.723;
+  // the body joins the neck at the twelfth fret; its shoulders are part of a wide curve
+  const joint = xOf(n, 12), round = 190 * mm, edge = (y: number) => joint + round - Math.sqrt(Math.max(0, round * round - (y - mid) ** 2));
+  g.save();
+  // a little past the window, so that only the shoulder shows its rim
+  g.beginPath(); g.moveTo(w + 9, -9);
+  for (let y = -9; y < h + 13; y += 4) g.lineTo(edge(y), y);
+  g.lineTo(w + 9, h + 13); g.closePath();
+  shadow(g, 0, 18, '#000a'); g.fillStyle = '#c98a45'; g.fill();
+  shadow(g, 0, 0, 'transparent');
+  g.save(); g.clip();
+  // plain cedar from the middle of the picture
+  if (art.body) g.drawImage(art.body, 300, 150, 700, 420, joint, 0, w - joint, h);
+  bar(g, joint, 0, w - joint, h, '#2a120640');
+  g.restore();
+  stroke(g, '#20100a', 5); stroke(g, '#d9b98a', 1);
+  g.restore();
+  const r = 60 * mm, x = xOf(n, FRETS) + 34 * mm;
   if (art.rosette) g.drawImage(art.rosette, x - r, mid - r, 2 * r, 2 * r);
-  put(art.neck, 0, 74, 680, 246);
-  put(art.bridge, 875, 44, 105, 296);
+  // painted with the nut at 53.9, 852.6 from nut to bridge, 22.5 between the strings, its middle at 114
+  const across = (n.bridge - nut) / 852.6, down = n.atNut / 22.5;
+  if (art.neck) g.drawImage(art.neck, nut - 53.9 * across, mid - 114.2 * down, 680 * across, 246 * down);
 
   g.save();
-  g.textAlign = 'center';
-  g.font = '500 11px system-ui, sans-serif';
+  g.textAlign = 'center'; g.font = '500 11px system-ui, sans-serif';
   for (const f of [3, 5, 7, 9, 12, 15]) {
-    // the last one stands on the pale top, the others on the bench
-    const pale = f === 15, at = (xOf(n, f - 1) + xOf(n, f)) / 2;
-    shadow(g, pale ? 0 : 1, pale ? 0 : 3, pale ? 'transparent' : '#000');
-    g.fillStyle = pale ? '#2a1209' : '#f9f2e1';
-    g.fillText(String(f), at, yOf(n, 0, at) + n.atNut * 0.62 + 20);
+    // from the twelfth on they stand on the pale top
+    const at = (xOf(n, f - 1) + xOf(n, f)) / 2, pale = at > joint;
+    g.fillStyle = pale ? '#2a1209' : '#cbb79b';
+    g.fillText(String(f), at, yOf(n, 0, at) + n.atNut * 0.62 + 22);
   }
-  shadow(g, 1, 4, '#000c');
-  g.font = '500 19px Georgia, "Times New Roman", serif'; g.fillStyle = '#f9f2e1';
-  g.fillText('Synkopa', w * 0.42, 27);
   g.restore();
 }
 
@@ -137,7 +143,7 @@ export function follow(m: Hand, strings: Uint8Array | null, t = performance.now(
   return +redraw;
 }
 
-export interface Shown { pluck: number; mute: number; over: { string: number; fret: number } | null; grip: boolean }
+export interface Shown { mute: number; over: { string: number; fret: number } | null }
 
 function glow(g: G, x: number, y: number, w: number, h: number, color: string) {
   g.save(); g.translate(x, y); g.scale(w, h);
@@ -219,19 +225,8 @@ function contact(g: G, x: number, y: number, r: number, node: boolean, hit: numb
 }
 
 export function drawStrings(g: G, n: Neck, m: Hand, show: Shown, t: number) {
-  const { nut, bridge } = n, px = pluckAt(n, show.pluck), r = n.atNut * 0.248;
-  const y0 = yOf(n, 5, px) - 13, y1 = yOf(n, 0, px) + 24;
+  const { nut, bridge } = n, r = n.atNut * 0.29;
   g.save();
-  if (show.mute > 0.01) {
-    const x = bridge - n.w * 0.075;
-    g.globalAlpha = show.mute;
-    bar(g, x, y0, bridge - x, y1 - y0, ramp(g.createLinearGradient(x, 0, bridge, 0), '#1a101000', '#171219bb', '#211519ee'), 4);
-    g.globalAlpha = 1;
-  }
-  g.beginPath(); g.moveTo(px, y0); g.lineTo(px, y1);
-  stroke(g, '#120b0966', 2); stroke(g, show.grip ? '#fff3ce' : '#ffe4baaa', 1);
-  g.beginPath(); g.moveTo(px - 5, y1); g.lineTo(px + 5, y1); g.quadraticCurveTo(px, y1 + 16, px - 5, y1);
-  g.fillStyle = show.grip ? '#fff3ce' : '#e5be7f'; g.fill(); stroke(g, '#271607', 1);
 
   for (let s = 0; s < STRINGS; s++) {
     const down = m.finger[s], amount = m.swing[s], node = !!m.node[s] && down > 0.03;
