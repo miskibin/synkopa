@@ -12,6 +12,8 @@ shown in the app after an update and is published as the release notes (see
 
 - **Synkopa Choir can sing words, in Latin (beta).** Turn on **Latin lyrics** in its window, double-click a note in the Piano roll, type `Ave verum corpus` into **Lyric**, and the line is split into syllables and laid on your notes. The choir sings each vowel on the beat and the consonants just before it, with the pronunciation of church Latin. The consonants still sound a little artificial, so it is off until you turn it on.
 - **Lyrics show on the notes in the Piano roll**, and a whole line can be typed at once: each syllable goes to the next note or chord.
+- **♯, ♭ and ♮ buttons in the Score view.** Select notes and click one, or click it first and write the next note. The note stays on its line, so a D becomes D♭ and not C♯, on the page and in a MusicXML export.
+- **Choose the interface font.** Settings → Look → **Font** has the system font, common fonts found on your computer, and any other installed one by name.
 
 ### Changed
 

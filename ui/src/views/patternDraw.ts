@@ -1,6 +1,7 @@
 // Canvas rendering of the pattern windows: the Channel Rack step grid and graph editor, the
 // velocity lane and the piano roll. Static parts (cell backgrounds, key rows, grid lines, the keyboard) are cached
 // offscreen in `Layer`s keyed by geometry and theme; notes are drawn on top on change only.
+import { onFont, SANS } from '../ui/font';
 import type { IndexedNote } from './roll/notes';
 import type { RackRows } from '../lib/rack';
 import type { RollRows } from '../lib/scaleLock';
@@ -20,7 +21,8 @@ const MUTED_ALPHA = 0.3;
 
 const MONO8 = '600 8px "Geist Mono Variable", "Geist Mono", monospace';
 const MONO9 = '500 9px "Geist Mono Variable", "Geist Mono", monospace';
-const SANS10 = '500 10px "Geist Variable", Geist, system-ui, sans-serif';
+let SANS10 = '';
+onFont(() => { SANS10 = '500 10px ' + SANS; });
 
 function rr(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   r = Math.max(0, Math.min(r, w / 2, h / 2));

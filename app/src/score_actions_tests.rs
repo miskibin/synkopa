@@ -23,7 +23,7 @@ fn tmp(name: &str) -> PathBuf {
 }
 
 fn n(midi: u8, step: f32, len: f32) -> InNote {
-    InNote { midi, step, len }
+    InNote { midi, step, len, spell: None }
 }
 
 /// A 4/4 sketch written with our own writer: a melody over a held chord, two staves, 97 BPM.
@@ -308,6 +308,34 @@ fn notated(v: &Value) -> Vec<(u8, f32)> {
         sounding(v).iter().map(|e| (e["midi"].as_u64().unwrap() as u8, e["onset"].as_f64().unwrap() as f32)).collect();
     got.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap().then(a.0.cmp(&b.0)));
     got
+}
+
+#[test]
+fn a_chosen_name_is_on_the_page_in_the_song_and_in_the_export() {
+    let d = tmp("spelled");
+    let doc = Files.create("empty").unwrap();
+    let note = |step: f32, spell: i8| json!({ "ch": 8800, "step": step, "len": 4.0, "p": 61, "trig": false, "spell": spell });
+    call(
+        &*doc,
+        "apply",
+        json!({ "ops": [
+        { "op": "putChannel", "channel": { "id": 8800, "name": "Keys", "kind": "keys", "color": "#e0a44a", "vol": 0.8, "pan": 0, "mute": false, "solo": false, "insert": null, "keys": { "instrument": "grand-piano", "dynamics": 100 }, "root": 60 } },
+        { "op": "putPattern", "pattern": { "id": 8801, "name": "Names", "color": "#7c8cf8", "bar": 4.0, "len": 4.0, "minLen": 4.0, "notes": [note(0.0, -5), note(4.0, 7)] } },
+        { "op": "putClips", "clips": [{ "id": 8802, "kind": "pat", "ref": 8801, "track": 0, "start": 0.0, "len": 4.0, "offset": 0.0, "muted": false, "gain": 0.0 }] }
+    ] }),
+    );
+    let names = |v: &Value| -> Vec<(i64, i64)> {
+        sounding(v).iter().map(|e| (e["step"].as_i64().unwrap(), e["alter"].as_i64().unwrap())).collect()
+    };
+    let chosen = vec![(1, -1), (0, 1)]; // D flat, then C sharp: the same key
+    assert_eq!(names(&call(&*doc, "staff_view", json!({ "pattern": 8801, "ch": 8800, "layout": "treble" }))), chosen);
+    assert_eq!(names(&call(&*doc, "song_score", json!({}))["parts"][0]), chosen);
+    let out = d.join("names.musicxml");
+    call(&*doc, "musicxml_export", json!({ "out": out, "pattern": 8801 }));
+    let xml = std::fs::read_to_string(&out).unwrap();
+    let steps: Vec<&str> = xml.split("<step>").skip(1).map(|x| &x[..1]).collect();
+    assert_eq!(steps, ["D", "C"]);
+    std::fs::remove_dir_all(&d).ok();
 }
 
 #[test]

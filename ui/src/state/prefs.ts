@@ -10,6 +10,7 @@ import { setAssistant } from './mixAssist';
 import { parseOverrides, type KeyOverrides } from '../lib/keymap';
 import { SCALE_MODES, type ScaleMode } from '../lib/scaleLock';
 import type { StaffLayout } from '../api/types';
+import { applyFont, cleanFont } from '../ui/font';
 import { TUNINGS, type TuningId } from '../views/score/tab';
 
 export const RACK_LABELS = { min: 200, initial: 248, max: 336 } as const;
@@ -19,6 +20,8 @@ export interface Prefs {
   lang: Lang;
   /** interface zoom, 0.8–1.5 */
   uiScale: number;
+  /** the font of interface text: '' Geist, 'system-ui' the system's own, else the name of an installed one (ui/font.ts) */
+  uiFont: string;
   /** instrument icons on playlist clips */
   clipIcons: boolean;
   /** the Piano roll shows the song's key (when one is known): rows out of it dimmed, its own lifted,
@@ -145,7 +148,7 @@ export const MIX_STRIPS: MixStrip[] = ['compact', 'normal', 'wide'];
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const;
 
 const KEY = 'wave.prefs';
-const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, clipIcons: true, rollKeyHl: true, rollScaleMode: 'highlight', scoreLayout: 'auto', tabTuning: 'auto', tabStaff: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, importRoute: true, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, showPdc: false, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [], keys: {}, startup: 'empty', defaultTemplate: '', mixSlots: 0 };
+const DEFAULTS: Prefs = { lang: 'en', uiScale: 1, uiFont: '', clipIcons: true, rollKeyHl: true, rollScaleMode: 'highlight', scoreLayout: 'auto', tabTuning: 'auto', tabStaff: true, noteAudition: true, autosaveMin: 2, hints: true, cpuMeter: true, startFullscreen: false, rackLabelWidth: RACK_LABELS.initial, rackSpacing: 'normal', rackAutoH: true, rackIcons: true, mixAssistant: true, rollSuggestions: true, askButton: true, clockTime: false, dblPatternRoll: false, routeFreeInsert: false, importRoute: true, chanKeys: false, pluginIcons: 'glyph', mixStrip: 'normal', mixEqOpen: false, mixFxRows: true, mixStripEq: false, mixKnobVals: true, mixDbFoot: true, mixRouting: true, showPdc: false, tempoLane: false, backdrop: 'dots', backdropReact: true, backdropIntensity: 1, backdropColors: 'tracks', backdropInfo: true, backdropCalm: [], keys: {}, startup: 'empty', defaultTemplate: '', mixSlots: 0 };
 
 function load(): Prefs {
   try {
@@ -170,7 +173,7 @@ function load(): Prefs {
     const showPdc = typeof v.showPdc === 'boolean' ? v.showPdc : v.showPdc === undefined && typeof v.mixRouting === 'boolean';
     const scoreLayout: Prefs['scoreLayout'] = ['grand', 'treble', 'bass'].includes(v.scoreLayout) ? v.scoreLayout : 'auto';
     const tabTuning: Prefs['tabTuning'] = v.tabTuning in TUNINGS ? v.tabTuning : 'auto';
-    return { ...DEFAULTS, ...v, showPdc, rollScaleMode, scoreLayout, tabTuning, tabStaff: v.tabStaff !== false, keys, startup, defaultTemplate, mixSlots, rackLabelWidth, backdrop, backdropReact, backdropIntensity, backdropColors, backdropInfo, backdropCalm, lang: parseLang(v.lang), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
+    return { ...DEFAULTS, ...v, showPdc, rollScaleMode, scoreLayout, tabTuning, tabStaff: v.tabStaff !== false, keys, startup, defaultTemplate, mixSlots, rackLabelWidth, backdrop, backdropReact, backdropIntensity, backdropColors, backdropInfo, backdropCalm, lang: parseLang(v.lang), uiFont: cleanFont(v.uiFont), uiScale: (UI_SCALES as readonly number[]).includes(v.uiScale) ? v.uiScale : DEFAULTS.uiScale, rackSpacing: ['roomy', 'wide'].includes(v.rackSpacing) ? v.rackSpacing : 'normal', pluginIcons: v.pluginIcons === 'letters' ? 'letters' : 'glyph', mixStrip: MIX_STRIPS.includes(v.mixStrip) ? v.mixStrip : 'normal' }; } catch { return { ...DEFAULTS }; }
 }
 
 const [prefs, setPrefsSig] = createSignal<Prefs>(DEFAULTS);
@@ -206,6 +209,7 @@ function applyPref(k: keyof Prefs, p: Prefs) {
   // rack and the Piano roll either (styles.css `.nohints`)
   if (k === 'hints' && typeof document !== 'undefined') document.documentElement.classList.toggle('nohints', !p.hints);
   if (k === 'uiScale') void applyScale(p.uiScale);
+  if (k === 'uiFont') applyFont(p.uiFont);
   // switching it on (or off) in Settings shows what it does now, not only at the next start
   if (k === 'startFullscreen') void setFullscreen(p.startFullscreen);
   if (k === 'mixAssistant') void setAssistant(p.mixAssistant);

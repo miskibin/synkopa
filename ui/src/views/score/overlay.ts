@@ -3,12 +3,14 @@
 // own canvas, so the page below stays as it was painted.
 import type { Channel, Note, NotationEvent } from '../../api/types';
 import { keyOf } from '../../lib/pattern';
+import { chosenName, naturalAt, type Accidental } from '../../lib/spell';
 import type { Box } from '../roll/types';
+import { signGlyph } from './accidental';
 import { HEAD_W } from './bar';
 import { HANDLE, type Moving, type Reading, type Span } from './edit';
 import type { GlyphName } from './glyphs';
 import { BAND, TAB_GAP } from './engrave';
-import { diaToMidi, keyAlter, midiToDia, systemOfStep, xOfStep, yOfDia, type Mark, type Page, type StaffBox, type System } from './model';
+import { keyAlter, midiToDia, systemOfStep, xOfStep, yOfDia, type Mark, type Page, type StaffBox, type System } from './model';
 import { drawGlyph, drawMark, onSystem, type Ink } from './paint';
 
 export interface Look extends Ink { accent: string; loop: string; head: string }
@@ -25,6 +27,8 @@ export interface Over {
   start: number | null; loop: { a: number; b: number } | null; at: number;
   /** Length of the next note written, for its head. */
   len: number;
+  /** The accidental it gets. */
+  acc: Accidental | null;
   /** Where the keyboard writes. */
   caret: { step: number; staff: number } | null;
 }
@@ -64,10 +68,10 @@ function drawNote(g: CanvasRenderingContext2D, o: Over, sys: System, n: Note, st
   for (const b of sys.staves) {
     if (b.staff) {
       if (b !== on) continue;
-      const d = midiToDia(midi, f), y = yOfDia(b, x, d), alter = keyAlter(f, ((d % 7) + 7) % 7) + midi - diaToMidi(d, f), natural = keyAlter(f, ((d % 7) + 7) % 7);
+      const d = chosenName(midi, n.spell)?.d ?? midiToDia(midi, f), y = yOfDia(b, x, d), alter = midi - naturalAt(d), natural = keyAlter(f, ((d % 7) + 7) % 7);
       g.fillStyle = look.accent; g.globalAlpha = 0.25; bar(g, x, x1, y, 0.7); g.globalAlpha = 1;
       head(g, b, x, y, headOf(n.len), look.accent, look.accent);
-      if (alter !== natural) { const a: GlyphName = alter > 0 ? 'sharp' : alter < 0 ? 'flat' : 'natural'; drawGlyph(g, a, x - HEAD_W / 2 - 1.2, y); }
+      if (alter !== natural) { drawGlyph(g, signGlyph(alter), x - HEAD_W / 2 - 1.2, y); }
     } else if (o.tuning) {
       const s = n.string != null && n.string <= o.tuning.length && midi >= o.tuning[n.string - 1] ? n.string - 1 : string ?? o.tuning.findIndex(t => t <= midi);
       if (s < 0) continue;
@@ -136,7 +140,10 @@ export function drawOverlay(g: CanvasRenderingContext2D, gap: number, top: numbe
       if (o.write && o.write.sys === sys) {
         const { x, y, staff, label } = o.write;
         g.globalAlpha = 0.45;
-        if (staff) head(g, staff, x, y, headOf(o.len), look.accent, look.accent);
+        if (staff) {
+          head(g, staff, x, y, headOf(o.len), look.accent, look.accent);
+          if (o.acc != null) drawGlyph(g, signGlyph(o.acc), x - HEAD_W / 2 - 1.2, y);
+        }
         else { g.fillStyle = look.accent; drawMark(g, { t: 'text', s: label, x, y, size: TAB_GAP * 1.06, over: true }, look); }
         g.globalAlpha = 1;
       }

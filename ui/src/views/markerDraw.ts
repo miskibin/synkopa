@@ -1,12 +1,14 @@
 // The Playlist's marker strip: a thin row above the ruler that shows the song's time markers
 // (FL Studio's time markers) as flags with their names. Only drawn while the song has markers.
+import { onFont, SANS } from '../ui/font';
 import type { Id, Marker } from '../api/types';
 import { LABEL_PAD, layoutMarkers, type MarkerBox } from '../lib/markers';
 import { rgba, T } from '../ui/theme';
 
 /** Strip height (px). */
 export const MARKER_H = 18;
-export const MARKER_FONT = '500 11px "Geist Variable", "Geist", system-ui, sans-serif';
+export let MARKER_FONT = '';
+onFont(() => { MARKER_FONT = '500 11px ' + SANS; });
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 /** Text width in the strip's font (a shared offscreen context: hit tests need it before a paint). */
@@ -22,18 +24,20 @@ export function markerTextWidth(s: string): number {
 // Only retain the last layout. Compare primitive snapshots because Solid can update
 // a marker in place. Pointer moves and paints should not serialize the entire list.
 let lastZoom = NaN;
+let lastFont = '';
 let lastMarkers: Marker[] = [];
 let lastBoxes: MarkerBox[] = [];
 
 export function markerBoxes(markers: readonly Marker[] | undefined, bw: number): MarkerBox[] {
   const list = markers ?? [];
-  if (bw === lastZoom && list.length === lastMarkers.length && list.every((m, i) => {
+  if (bw === lastZoom && MARKER_FONT === lastFont && list.length === lastMarkers.length && list.every((m, i) => {
     const prev = lastMarkers[i];
     return m.id === prev.id && m.at === prev.at && m.name === prev.name && m.color === prev.color;
   })) return lastBoxes;
   lastBoxes = layoutMarkers(list, bw, markerTextWidth);
   lastMarkers = list.map(m => ({ ...m }));
   lastZoom = bw;
+  lastFont = MARKER_FONT;
   return lastBoxes;
 }
 

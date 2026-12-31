@@ -203,6 +203,7 @@ pub fn base() -> Project {
                         muted: false,
                         lyric: None,
                         string: None,
+                        spell: None,
                     },
                     Note::new(31, 4.0, 4.0, Some(57)),
                     Note::new(31, 8.0, 4.0, Some(60)),
