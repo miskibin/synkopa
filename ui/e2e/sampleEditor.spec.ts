@@ -1,7 +1,7 @@
-// The Sample editor's work on a Playlist clip: a typed length.
+// The Sample editor's work on a Playlist clip: a typed length, and the selected part dragged to the Playlist.
 import type { Page } from '@playwright/test';
 import type { Clip } from '../src/api/types';
-import { engine, expect, MOD, pollEngine, test } from './fixtures';
+import { drag, engine, expect, MOD, pollEngine, test } from './fixtures';
 
 type MockWindow = Window & { __waveMock: {
   importAudio(args: { paths: string[]; track: number; beat: number }): Promise<{ clipIds: number[]; sourceIds: number[] }>;
@@ -94,4 +94,79 @@ test('A Channel Rack sampler takes a typed length too (#929)', async ({ app }) =
   await expect(app.locator('.tbstatus')).toContainText('up to 128');
   await app.keyboard.press(`${MOD}+z`);
   await expect.poll(sampler).toBe(0);
+});
+
+test('The selected part dragged onto the Playlist becomes a clip of exactly that part (#928)', async ({ app }) => {
+  const { id, source, part } = await openPart(app);
+  const before = (await engine(app)).project;
+  const wave = (await app.locator('.smpwave').boundingBox())!, win = app.locator('.smpwin'), ghost = app.locator('.ghost');
+  const file = before.sources.find(s => s.id === source)!, beats = file.dur * before.bpm / 60;
+  const inPart = { x: wave.x + wave.width * (part.offset + part.len / 2) / beats, y: wave.y + wave.height / 2 };
+  const clips = () => engine(app).then(s => s.project.clips);
+
+  // nothing changes: a click (it plays the sound), a drop on the window itself, one beside the Playlist,
+  // Escape over the Playlist, and a drag from outside the selected part
+  const target = await at(app, 1, 37.4);
+  await app.mouse.click(inPart.x, inPart.y);
+  const lift = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await app.mouse.move(from.x, from.y);
+    await app.mouse.down();
+    await app.mouse.move(to.x, to.y, { steps: 6 });
+  };
+  const header = (await app.locator('[data-track-header="1"]').boundingBox())!;
+  for (const to of [{ x: inPart.x + 40, y: inPart.y + 150 }, { x: header.x + 20, y: header.y + 20 }]) {
+    await lift(inPart, to);
+    await expect(ghost).toHaveText('Guitar Loop');
+    await app.mouse.up();
+    await expect(ghost).toHaveCount(0);
+  }
+  await lift(inPart, target);
+  await expect(ghost).toBeVisible();
+  await app.keyboard.press('Escape');
+  await expect(ghost).toHaveCount(0);
+  await app.mouse.up();
+  await expect(win).toBeVisible();
+  await lift({ x: wave.x + wave.width * 0.9, y: inPart.y }, target);
+  await expect(ghost).toHaveCount(0);
+  await app.mouse.up();
+  expect(await clips()).toEqual(before.clips);
+
+  // over the Playlist beside the window: on that track, snapped to the grid like a Browser sound
+  const box = (await win.boundingBox())!;
+  expect(target.x > box.x + box.width, 'the Playlist shows beside the window there').toBe(true);
+  await lift(inPart, target);
+  await app.mouse.up();
+  await expect.poll(async () => (await clips()).length).toBe(before.clips.length + 1);
+  const made = (await clips()).find(c => !before.clips.some(b => b.id === c.id))!;
+  expect(made).toEqual({ ...part, id: made.id, track: 1, start: 37 });
+  await expect(app.locator('.tbstatus')).toContainText('Guitar Loop → 10:2');
+  // the clip it came from, the other clips and the recording are as they were; one undo takes it back
+  expect((await clips()).filter(c => c.id !== made.id)).toEqual(before.clips);
+  expect((await engine(app)).project.sources).toEqual(before.sources);
+  await app.keyboard.press(`${MOD}+z`);
+  await expect.poll(clips).toEqual(before.clips);
+
+  // the markers still set the part
+  const end = (await app.locator('[data-sample-handle="end"]').boundingBox())!;
+  await lift({ x: end.x + end.width / 2, y: inPart.y }, { x: end.x + end.width / 2 + wave.width / beats, y: inPart.y });
+  await expect(ghost).toHaveCount(0);
+  await app.mouse.up();
+  await expect.poll(async () => (await clipOf(app, id)).len).toBeCloseTo(part.len + 1, 1);
+});
+
+test('A sampler\'s selected part dragged onto the Playlist plays that part (#928)', async ({ app }) => {
+  const { source, part } = await openPart(app);
+  await app.locator('[data-to-sampler]').click();
+  await expect(app.locator('.smptabs')).toBeVisible();
+  const before = (await engine(app)).project, wave = (await app.locator('.smpwave').boundingBox())!;
+  const s = before.channels!.at(-1)!;
+  if (s.kind !== 'sample') throw new Error('not a sampler');
+  const mid = (s.sampler!.start + s.sampler!.end) / 2, target = await at(app, 1, 37.4);
+  await drag(app, { x: wave.x + wave.width * mid, y: wave.y + wave.height / 2 }, target);
+  await pollEngine(app, x => x.project.clips.length).toBe(before.clips.length + 1);
+  const made = (await engine(app)).project.clips.find(c => !before.clips.some(b => b.id === c.id))!;
+  expect(made).toMatchObject({ kind: 'audio', ref: source, track: 1, start: 37 });
+  expect(made.offset).toBeCloseTo(part.offset, 1);
+  expect(made.len).toBeCloseTo(part.len, 1);
+  expect((await engine(app)).project.channels).toEqual(before.channels);
 });

@@ -1,5 +1,5 @@
 // Pure builders for playlist edits. They return new clips / ops; nothing here touches the store.
-import { STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, VOL_UNITY, WARP_MAX, WARP_SPACING, type Clip, type Id, type Op, type Project, type Track } from '../api/types';
+import { STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, VOL_UNITY, WARP_MAX, WARP_SPACING, type Clip, type Id, type Op, type Project, type SamplerState, type Source, type Track } from '../api/types';
 import { clamp } from './format';
 import { threshold } from './slicer';
 
@@ -363,6 +363,19 @@ export function muteOps(cs: Clip[], val: boolean): Op[] {
 
 /** The "Fit to" lengths of the sample window, in beats (1, 2 beats; 1, 2, 4, 8 bars). */
 export const FIT_BEATS = [1, 2, 4, 8, 16, 32] as const;
+
+/**
+ * A clip playing the part of `src` a sampler has selected, as its waveform shows it: the region, reversed or not,
+ * with its fades, its level settings and its length in beats (`bpm`: the song's). Like any new clip of a source
+ * it takes the sound the source's clips share, if it has some. `id`, `track` and `start` are the caller's.
+ */
+export function samplerPartClip(s: SamplerState, src: Source, clips: readonly Clip[], bpm: number): Clip {
+  const beats = src.dur * bpm / 60, len = Math.max(MIN_CLIP_LEN, (s.end - s.start) * beats);
+  const c: Clip = { ...newClip(0, 0, 0, len, 'audio', src.id), norm: s.norm, rev: s.reverse, polarity: !!s.polarity, swapStereo: !!s.swapStereo,
+    ...sharedSound(clips, src.id), fadeIn: (s.fadeInMs ?? 0) / 1000, fadeOut: (s.fadeOutMs ?? 0) / 1000 };
+  c.offset = (c.rev ? 1 - s.end : s.start) * beats;
+  return (s.length && fitClip({ ...c, resample: !s.keepPitch }, s.length, src.dur)) || c;
+}
 
 /**
  * The whole length nearest to `beats` (the Quick fix "Fit to …"): a quarter or half beat, 1 or 2 beats, or a

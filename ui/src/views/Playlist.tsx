@@ -138,6 +138,20 @@ export function dropClipAt(clientX: number, clientY: number, kind: Clip['kind'],
   return true;
 }
 
+/** Place a copy of `clip` at a client point, as `dropClipAt` places a whole sound (the part dragged out of the
+ *  Sample editor). Only where the Playlist shows: a window over it takes no drop, nor does the page beside it. */
+export function dropPartAt(clientX: number, clientY: number, clip: Clip, alt: boolean): boolean {
+  const el = geom.grid?.isConnected ? document.elementFromPoint(clientX, clientY) : null;
+  if (!el || !geom.scroll?.contains(el)) return false;
+  const p = gridPoint(clientX, clientY);
+  if (!p.inside || p.track < 0) return false;
+  const nc: Clip = { ...copyClip(clip), id: allocId(), track: p.track, start: clamp(snapFloor(p.beat, unit(alt)), 0, TOTAL - clip.len), muted: false };
+  commit([{ op: 'putClips', clips: [nc] }], tl('a.pl.insertClip'));
+  setU('sel', [nc.id]);
+  say((S.project.sources.find(x => x.id === nc.ref)?.name ?? '') + ' → ' + fmtPos(nc.start, compiledSig(S.project.sigPoints)) + ' · ' + (S.project.tracks[nc.track]?.name ?? ''));
+  return true;
+}
+
 /** The track and the bar under a client point, for something a bar long: null off the grid or past the song's end. */
 export function barSpotAt(clientX: number, clientY: number): { track: number; start: number; bar: number; len: number } | null {
   const p = gridPoint(clientX, clientY);

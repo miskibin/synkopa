@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { TOTAL_BEATS, type Clip } from '../api/types';
-import { fitClip, nearestFit, parseBeats } from './clipOps';
+import { samplerDefault, TOTAL_BEATS, type Clip, type Source } from '../api/types';
+import { fitClip, nearestFit, parseBeats, samplerPartClip } from './clipOps';
 
 const clip = (p: Partial<Clip> = {}): Clip => ({ id: 1, track: 0, start: 4, len: 3, offset: 0, kind: 'audio', ref: 9, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false, ...p });
 
@@ -67,5 +67,23 @@ describe('nearestFit', () => {
     expect(nearestFit(0.4)).toBe(0.5);
     expect(nearestFit(0.4, 0.4)).toBe(0.25);
     expect(nearestFit(3.5, 3)).toBe(2);
+  });
+});
+
+describe('samplerPartClip', () => {
+  const src = { id: 9, name: 'loop', path: 'loop.wav', dur: 8, sr: 48000, ch: 2, color: '#fff' } as Source; // 16 beats at 120
+  const part = (s: Partial<ReturnType<typeof samplerDefault>>, clips: Clip[] = []) => samplerPartClip({ ...samplerDefault(), start: 0.25, end: 0.5, ...s }, src, clips, 120);
+  it('plays the selected region of the file', () => {
+    expect(part({ fadeInMs: 20, norm: true, polarity: true })).toMatchObject({ kind: 'audio', ref: 9, offset: 4, len: 4, fadeIn: 0.02, norm: true, rev: false, polarity: true });
+    // reversed: the same audio, counted from the end of the file
+    expect(part({ reverse: true })).toMatchObject({ offset: 8, len: 4, rev: true });
+  });
+  it('takes the sound the clips of the source share, and still plays the same audio', () => {
+    expect(part({}, [clip({ rev: true, gain: -3 })])).toMatchObject({ offset: 8, len: 4, rev: true, gain: -3 });
+  });
+  it('keeps the length it is fitted to, if a clip can be that long', () => {
+    expect(part({ length: 7, keepPitch: true })).toMatchObject({ len: 7, offset: 7, stretch: 1.75, resample: false });
+    expect(part({ length: 2 })).toMatchObject({ len: 2, offset: 2, stretch: 0.5, resample: true });
+    expect(part({ length: 64 })).toMatchObject({ len: 4, offset: 4 });
   });
 });

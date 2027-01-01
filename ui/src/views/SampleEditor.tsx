@@ -4,7 +4,7 @@ import type { JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import { CLIP_PITCH, SAMPLE_ROOT, SAMPLER, samplerDefault, type AutoTarget, type Channel, type Clip, type Id, type Op, type SamplerState, type Source } from '../api/types';
-import { fitClip, MIN_CLIP_LEN, muteOps, nearestFit, parseBeats, putSoundClips, TOTAL, warpActive } from '../lib/clipOps';
+import { fitClip, MIN_CLIP_LEN, muteOps, nearestFit, parseBeats, putSoundClips, samplerPartClip, TOTAL, warpActive } from '../lib/clipOps';
 import { baseName, clamp, dbg, dbText, panText } from '../lib/format';
 import { pluralForm, t, type TranslationKey } from '../lib/i18n';
 import { envelopeGraph, msText, STAGES, TENSION_KEY, type Bent, type Stage } from '../lib/sampler';
@@ -34,6 +34,8 @@ import { requestInfo, sampleInfo } from '../state/sampleInfo';
 import { rgba, T, theme } from '../ui/theme';
 import { chanHeardInsert, ChannelHeadStrip } from './ChannelWindow';
 import { ChannelFrame } from './ChannelFrame';
+import { dragGhost } from './browserDrag';
+import { dropPartAt } from './Playlist';
 import { outerZ } from '../state/winOrder';
 import { SlicePanel } from './SlicePanel';
 import { FunctionsPage, funcActive, funcRange } from './ChannelFunc';
@@ -94,6 +96,8 @@ interface WaveProps {
   previewPosition?: () => number | null;
   title: TranslationKey;
   drag: (handle: Handle) => (delta: number) => DragEdit | undefined;
+  /** The selected part as a clip: dragged from the waveform it is placed on the Playlist. */
+  part?: () => Clip;
   reset?: (handle: Handle) => void;
   /** Shown only: no region or fade markers to drag (a comp's take, whose edges the comp decides). */
   readOnly?: boolean;
@@ -393,13 +397,21 @@ function SampleWave(props: WaveProps) {
     }, () => gesture.end(), handle === 'loopMove' ? 'grabbing' : 'ew-resize');
   };
 
+  /** The selected part dragged to the Playlist. A press that stays put only plays the sound. */
+  const dragPart = (e: PointerEvent) => {
+    const src = props.source(), box0 = box.getBoundingClientRect(), x = (e.clientX - box0.left) / box0.width, { start, end } = props.region();
+    if (!src || !props.part || x < start || x > end) return;
+    const part = props.part();
+    // it goes on sounding while it is dragged and is quiet once let go, like a sample from the Browser
+    dragGhost(e, src.name, props.color(), () => {}, (cx, cy, alt) => { dropPartAt(cx, cy, part, alt); A.stopSamplePreview(); }, undefined, A.stopSamplePreview);
+  };
   const handleAt = (e: MouseEvent) => (e.target as HTMLElement).closest<HTMLElement>('[data-sample-handle]')?.dataset.sampleHandle as Handle | undefined;
   const down = (e: PointerEvent) => {
     if (e.button !== 0 || !props.source()) return;
     const lh = loopAt(e);
     if (lh) { loopDown(e, lh); return; }
     const handle = handleAt(e);
-    if (!handle) { props.preview(); return; }
+    if (!handle) { props.preview(); dragPart(e); return; }
     e.preventDefault(); e.stopPropagation();
     const edit = props.drag(handle), sx = e.clientX, width = box.clientWidth;
     const gesture = new Gesture(t(HANDLE_LABELS[handle]));
@@ -643,7 +655,7 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
     color={src().color} icon={<InstIcon id={sampleIcon(src()) ?? 'sample'} size={14} />}
     wave={{
       source: src, color: () => src().color, normalized: () => c().norm, reversed: () => c().rev,
-      gain: () => dbg(c().gain), preview, previewPosition, title: 'd.smp.waveTip', drag,
+      gain: () => dbg(c().gain), preview, previewPosition, title: 'd.smp.waveTip', drag, part: () => plain(c()),
       region: () => {
         const duration = durB();
         return { start: c().offset / duration, end: (c().offset + c().len) / duration,
@@ -976,6 +988,7 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
     wave={{
       source: src, color: () => c().color, normalized: () => s().norm, reversed: () => s().reverse, region,
       preview: () => { if (src()) audition(c().id, c().root, 0.9, true); }, title: 'b.sm.waveTitle', drag, reset,
+      part: () => samplerPartClip(plain(s()), plain(src()!), S.project.clips, bpm()),
       loop: loopRegion, loopDrag,
     }}
     toggles={<WaveToggles polarity={() => !!s().polarity} swap={() => !!s().swapStereo} stereo={() => src()?.ch !== 1}
