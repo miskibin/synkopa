@@ -127,16 +127,17 @@ function openChannelWindow(c: Channel, was: ReturnType<typeof chanWin>) {
   const r = dk ? { x: dk.left, y: dk.top, w: dk.width } : U.rackWin, W = window.innerWidth;
   const center = Math.max(20, (W - width) / 2);
   // When the whole Rack won't fit alongside, leave its channel names accessible.
-  let x = center;
-  if (r && r.x + r.w + 8 + width <= W - 10) x = r.x + r.w + 8;
-  else if (r && r.x - 8 - width >= 10) x = r.x - 8 - width;
+  let x = center, y = kind === 'synth' || kind === 'hybrid' ? 70 : 110;
+  if (r && r.x + r.w + 8 + width <= W - 10) { x = r.x + r.w + 8; y = r.y; }
+  else if (r && r.x - 8 - width >= 10) { x = r.x - 8 - width; y = r.y; }
   else {
     const names = document.querySelector(r ? '.rackwin .cname' : '[data-instrument-channel] .nm')?.getBoundingClientRect();
     if (names?.width && names.right > center && names.left < center + width) {
-      x = names.right + 8 + width <= W ? names.right + 8 : Math.max(0, W - width - 10);
+      x = Math.min(names.right + 8, Math.max(0, W - width - 10));
+      // Leave the Rack's close button reachable when the windows overlap.
+      if (r) y = Math.max(y, Math.min(r.y + 46, window.innerHeight - 200));
     }
   }
-  const y = r && x !== center ? r.y : kind === 'synth' || kind === 'hybrid' ? 70 : 110;
   // Stagger the headers so the previous window can still be grabbed.
   let pos = was ?? { x, y };
   if (!was && !isMobile()) {
