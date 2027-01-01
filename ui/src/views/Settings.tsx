@@ -20,6 +20,7 @@ import { MIX_SLOT_CHOICES, prefs, resetGeneralPrefs, setPref, STARTUP_CHOICES, U
 import { BackdropPicker } from './BackdropPicker';
 import { RACK_SPACINGS, type RackSpacing } from '../state/pattern';
 import { importedThemes, importPalette, removePalette, setTheme, THEMES, themeMode, themeName, type ThemeDef } from '../ui/theme';
+import { cleanFont, fontInstalled, installedFonts, SYSTEM_FONT } from '../ui/font';
 import { mix } from '../lib/color';
 import { parseLang, t } from '../lib/i18n';
 import { UpdatesSettings } from './Updates';
@@ -392,6 +393,46 @@ function ThemeCard(p: { th: ThemeDef }) {
   );
 }
 
+/** The interface font: Geist, the system's, one of the well-known ones the computer has, or any other by name. */
+function FontRow() {
+  let sel: HTMLSelectElement | undefined;
+  const OTHER = '?';
+  const [typing, setTyping] = createSignal(false);
+  const [missing, setMissing] = createSignal('');
+  const listed = createMemo(() => {
+    const own = prefs().uiFont, all = installedFonts();
+    return own && own !== SYSTEM_FONT && !all.includes(own) ? [...all, own].sort((a, b) => a.localeCompare(b)) : all;
+  });
+  const pick = (v: string) => { setMissing(''); setTyping(v === OTHER); if (v !== OTHER) setPref('uiFont', v); };
+  const enter = (raw: string) => {
+    const name = cleanFont(raw);
+    if (!name) return setMissing('');
+    if (!fontInstalled(name)) return setMissing(name);
+    pick(name);
+  };
+  return (
+    <>
+      <Row label={t('d.set.font')} desc={t('d.set.font.tip')}>
+        <select class="sel setchoice" ref={sel} aria-label={t('d.set.font')}
+          value={kept(sel, typing() ? OTHER : prefs().uiFont)} onChange={e => pick(e.currentTarget.value)}>
+          <option value="">Geist</option>
+          <option value={SYSTEM_FONT}>{t('d.set.font.system')}</option>
+          <For each={listed()}>{f => <option value={f}>{f}</option>}</For>
+          <option value={OTHER}>{t('d.set.font.other')}</option>
+        </select>
+      </Row>
+      <Show when={typing()}>
+        <div class="lab"><span>{t('d.set.font.name')}</span><small>{t('d.set.font.name.tip')}</small>
+          <Show when={missing()}><small class="fontmiss" role="alert">{t('d.set.font.missing', { name: missing() })}</small></Show></div>
+        <div class="ctl">
+          <input class="sel setchoice fontname" type="text" maxlength="64" spellcheck={false} aria-label={t('d.set.font.name')} ref={el => queueMicrotask(() => el.focus())}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); enter(e.currentTarget.value); } }} onChange={e => enter(e.currentTarget.value)} />
+        </div>
+      </Show>
+    </>
+  );
+}
+
 function LookSection() {
   let picker!: HTMLInputElement;
   const [paletteError, setPaletteError] = createSignal(false);
@@ -441,6 +482,7 @@ function LookSection() {
             <For each={UI_SCALES}>{z => <option value={String(z)}>{Math.round(z * 100)}%</option>}</For>
           </select>
         </Row>
+        <FontRow />
         <Row label={t('d.set.rackspacing')} desc={t('d.set.rackspacing.tip')}>
           <select class="sel setchoice" ref={spacing} aria-label={t('d.set.rackspacing')}
             value={kept(spacing, prefs().rackSpacing)} onChange={e => setPref('rackSpacing', e.currentTarget.value as RackSpacing)}>

@@ -10,6 +10,7 @@ pub struct Knob {
     pub log: bool,
     /// Automation and MIDI can move it while it plays (a room is computed, not turned).
     pub live: bool,
+    pub integer: bool,
 }
 
 impl Knob {
@@ -40,7 +41,7 @@ pub type Preset = (&'static str, &'static [(&'static str, f32)]);
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __knobs {
-    ($(#[$top:meta])* $State:ident $name:literal; $($(#[$doc:meta])* $id:ident: $min:literal, $max:literal, $def:literal, $log:literal, $live:literal;)*) => {
+    ($(#[$top:meta])* $State:ident $name:literal; $($(#[$doc:meta])* $id:ident: $min:literal, $max:literal, $def:literal, $log:literal, $live:literal $(, $integer:literal)?;)*) => {
         $(#[$top])*
         #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
         #[serde(default)]
@@ -58,7 +59,7 @@ macro_rules! __knobs {
         }
 
         pub const KNOBS: &[$crate::knobs::Knob] =
-            &[$($crate::knobs::Knob { id: stringify!($id), min: $min, max: $max, def: $def, log: $log, live: $live },)*];
+            &[$($crate::knobs::Knob { id: stringify!($id), min: $min, max: $max, def: $def, log: $log, live: $live, integer: false $(|| $integer)? },)*];
         pub const N: usize = KNOBS.len();
 
         impl $State {
@@ -77,13 +78,13 @@ macro_rules! __knobs {
             pub fn normalize(&mut self) {
                 for k in KNOBS {
                     if let Some(v) = self.get_mut(k.id) {
-                        *v = if v.is_finite() { v.clamp(k.min, k.max) } else { k.def };
+                        *v = if v.is_finite() { if k.integer { v.round() } else { *v }.clamp(k.min, k.max) } else { k.def };
                     }
                 }
             }
 
             pub fn check(&self) -> Result<(), String> {
-                match KNOBS.iter().zip(self.values()).find(|(k, v)| !(v.is_finite() && (k.min..=k.max).contains(v))) {
+                match KNOBS.iter().zip(self.values()).find(|(k, v)| !(v.is_finite() && (!k.integer || v.fract() == 0.0) && (k.min..=k.max).contains(v))) {
                     Some((k, _)) => Err(format!("{} {} must be {}..{}", $name, k.id, k.min, k.max)),
                     None => Ok(()),
                 }

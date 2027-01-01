@@ -3,6 +3,7 @@
 // (lib/reverbSpace): the box is the network's equivalent room, the walls are the material that gives
 // such a room this decay, the paths are as strong as Early. The room lights up with the level of the
 // tail itself. One neutral drawing, one accent colour: the material shows in the walls' pattern.
+import { SANS } from '../../ui/font';
 import type { Fx } from '../../api/types';
 import { clamp } from '../../lib/format';
 import { t as tr, type TranslationKey } from '../../lib/i18n';
@@ -140,8 +141,8 @@ export function drawRoom(g: CanvasRenderingContext2D, W: number, H: number, fx: 
   handle(g, G, hot);
   // what it is, top left
   g.textAlign = 'left';
-  g.font = '600 18px "Geist Variable", Geist, sans-serif'; g.fillStyle = T.fgHi; g.fillText(placeName(p), 16, 30);
-  g.font = '400 12px "Geist Variable", Geist, sans-serif'; g.fillStyle = T.fg3;
+  g.font = '600 18px ' + SANS; g.fillStyle = T.fgHi; g.fillText(placeName(p), 16, 30);
+  g.font = '400 12px ' + SANS; g.fillStyle = T.fg3;
   g.fillText(G.plate ? tr('c.verb.plateNote') : tr('c.verb.wallsAre', { walls: wallName(p) }), 16, 49);
 }
 

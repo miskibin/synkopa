@@ -1,6 +1,6 @@
 // A computed instrument's settings as one table (`crates/instruments/src/knobs.rs`): ranges, defaults and
 // factory presets, and the travel of a knob between 0 and 1.
-export interface TableKnob<P extends string> { id: P; min: number; max: number; def: number; log: boolean; live: boolean }
+export interface TableKnob<P extends string> { id: P; min: number; max: number; def: number; log: boolean; live: boolean; integer?: boolean }
 export type KnobState<P extends string> = { preset?: string | null } & Record<P, number>;
 export interface KnobPreset<P extends string> { name: string; set: Partial<Record<P, number>> }
 
@@ -29,7 +29,7 @@ export function knobTable<P extends string>(what: string, knobs: TableKnob<P>[],
     untouched: (s: KnobState<P>) => s.preset == null && knobs.every(q => s[q.id] === q.def),
     /** Why the engine would refuse these settings, or null. */
     error(s: KnobState<P>): string | null {
-      const bad = knobs.find(q => !(s[q.id] >= q.min && s[q.id] <= q.max));
+      const bad = knobs.find(q => !((!q.integer || Number.isInteger(s[q.id])) && s[q.id] >= q.min && s[q.id] <= q.max));
       return bad ? `${what} ${bad.id} must be ${bad.min}..${bad.max}` : null;
     },
   };

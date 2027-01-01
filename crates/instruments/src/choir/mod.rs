@@ -20,6 +20,7 @@ pub mod params;
 mod simd;
 pub mod singer;
 pub mod table;
+pub mod words;
 
 use std::sync::Arc;
 
@@ -29,10 +30,16 @@ use crate::{pan_gains, Dest, Id};
 use singer::{Common, Direct, Rng, Singer, Wander};
 pub use singer::{Onset, Syllable};
 use table::Shapes;
+use words::Sung;
 
 pub const POLY: usize = 24;
 pub const PER_NOTE: usize = 16;
 pub const CHUNK: usize = 64;
+/// Seconds before a note that its first consonants may begin.
+pub const AHEAD: f32 = 0.45;
+/// Samples by which two reports of one beat may differ, and how much too early one may be told.
+const NEAR: u64 = 96;
+const SOON: u64 = 2048;
 const MAX_EVENTS: usize = 1024;
 const PAD: usize = 256;
 const HEADROOM: f32 = 0.16;
@@ -112,6 +119,8 @@ enum Ev {
         id: u32,
         pan: (f32, f32),
         fine: f32,
+        sung: Option<Sung>,
+        lead: f32,
     },
     /// The held notes slide by the distance from the highest to `key`, over `len` samples.
     Slide {
@@ -148,11 +157,27 @@ struct Ask {
     pan: (f32, f32),
     /// Seconds, or `f32::MAX` where nobody knows.
     long: f32,
+    /// Its words, and how many seconds ahead of the beat it was begun for them.
+    sung: Option<Sung>,
+    lead: f32,
 }
 
 impl Ask {
     fn cents(&self) -> f32 {
         (self.key as f32 - 69.0) * 100.0 + self.fine
+    }
+
+    /// Seconds until its vowel ends.
+    fn until(&self) -> f32 {
+        self.lead + (self.long - self.lead) * self.sung.map_or(1.0, |s| s.cut)
+    }
+
+    /// The syllable: its own, or else `say`.
+    fn syllable(&self, say: Syllable) -> Syllable {
+        match self.sung {
+            Some(s) => Syllable { onset: Onset::Open, vowel: s.vowel.vowel(), word: true, led: s.led },
+            None => say,
+        }
     }
 }
 
@@ -200,6 +225,10 @@ pub struct ChoirInst {
     /// Pitch bend, semitones.
     bend: f32,
     pub dest: Option<Dest>,
+    /// The words of the next [`Self::note`].
+    said: Option<Sung>,
+    /// Notes begun ahead of their beat, for the consonants: when that is, key, id.
+    early: Vec<(u64, u8, u32)>,
     rng: u32,
     buf: [Vec<f32>; 2],
     /// Strength and vowel each voice type shares, and its dice.
@@ -299,6 +328,8 @@ impl ChoirInst {
             foot: false,
             bend: 0.0,
             dest: None,
+            said: None,
+            early: Vec::with_capacity(POLY),
             rng: 0x2545_F491 ^ (chan as u32).wrapping_mul(0x9E37_79B9) | 1,
             buf: [vec![0.0; len], vec![0.0; len]],
             sway: std::array::from_fn(|i| (Default::default(), 0x9E37_79B9u32.wrapping_mul(2 * i as u32 + 3))),
@@ -355,12 +386,64 @@ impl ChoirInst {
         if self.events.len() + 2 > self.events.capacity() || vel <= 0.0 {
             return;
         }
-        let id = self.new_id();
+        let sung = self.said.take();
         let at = self.now + delay as u64;
+        let end = at + len.max(1) as u64;
         self.dest = Some(dest);
+        // its consonants are being sung already
+        if let Some(i) = self.early.iter().position(|e| e.1 == key && e.0.abs_diff(at) < NEAR) {
+            let id = self.early.swap_remove(i).2;
+            self.events.retain(|e| !matches!(e.ev, Ev::Off { id: off } if off == id));
+            self.push(Event { at: end, ev: Ev::Off { id } });
+            let long = (end - self.now) as f32 / self.sr;
+            for v in self.notes.iter_mut().filter(|v| v.on && v.id == id) {
+                v.ask.long = (self.now - v.born.max(v.turned)) as f32 / self.sr + long;
+                let (n, a) = (v.n, v.ask);
+                v.who[..n].iter_mut().for_each(|s| {
+                    s.plan(a.long);
+                    s.until(a.until());
+                });
+            }
+            return;
+        }
+        let id = self.new_id();
         let (l, r) = pan_gains(pan);
-        self.push(Event { at, ev: Ev::On { key, vel, id, pan: (l * gain, r * gain), fine } });
-        self.push(Event { at: at + len.max(1) as u64, ev: Ev::Off { id } });
+        self.push(Event { at, ev: Ev::On { key, vel, id, pan: (l * gain, r * gain), fine, sung, lead: 0.0 } });
+        self.push(Event { at: end, ev: Ev::Off { id } });
+    }
+
+    /// The words of the note that [`Self::note`] brings next.
+    pub fn say(&mut self, sung: Option<Sung>) {
+        self.said = sung;
+    }
+
+    /// Tells of a note `delay` samples from now, up to [`AHEAD`] seconds ahead, so that the consonants
+    /// it opens with are sung before its beat. [`Self::note`] still has to bring it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn coming(&mut self, delay: u32, key: u8, vel: f32, dest: Dest, pan: f32, gain: f32, fine: f32, sung: Sung) {
+        let now = self.now;
+        let at = now + delay as u64;
+        self.early.retain(|e| e.0 + NEAR > now);
+        let ahead = (sung.lead() * self.sr) as u64;
+        // one still further off is told of again
+        if ahead == 0
+            || vel <= 0.0
+            || delay as u64 > ahead + SOON
+            || self.early.len() == self.early.capacity()
+            || self.events.len() + 2 > self.events.capacity()
+            || self.early.iter().any(|e| e.1 == key && e.0.abs_diff(at) < NEAR)
+        {
+            return;
+        }
+        let from = at.saturating_sub(ahead).max(now);
+        let lead = ((at - from) as f32 / self.sr).max(1e-3);
+        self.dest = Some(dest);
+        let id = self.new_id();
+        let (l, r) = pan_gains(pan);
+        self.push(Event { at: from, ev: Ev::On { key, vel, id, pan: (l * gain, r * gain), fine, sung: Some(sung), lead } });
+        // should it never come, they fall silent
+        self.push(Event { at: at + (0.05 * self.sr) as u64, ev: Ev::Off { id } });
+        self.early.push((at, key, id));
     }
 
     /// A slide note `delay` samples from now, `len` samples long.
@@ -394,7 +477,7 @@ impl ChoirInst {
         let id = self.new_id();
         self.live[k] = id;
         self.dest = Some(dest);
-        self.push(Event { at: self.now, ev: Ev::On { key, vel, id, pan: pan_gains(0.0), fine: 0.0 } });
+        self.push(Event { at: self.now, ev: Ev::On { key, vel, id, pan: pan_gains(0.0), fine: 0.0, sung: None, lead: 0.0 } });
     }
 
     /// A live key came up: the note ends, unless the pedal holds it.
@@ -436,6 +519,8 @@ impl ChoirInst {
     /// Transport restart: pending notes are dropped and everybody stops at once, without a click.
     pub fn stop_all(&mut self) {
         self.events.clear();
+        self.early.clear();
+        self.said = None;
         self.under.clear();
         (self.live, self.kept, self.foot) = ([0; 128], [0; 128], false);
         for v in self.notes.iter_mut().filter(|v| v.on) {
@@ -490,11 +575,11 @@ impl ChoirInst {
         }
         match self.target.text {
             0 => Syllable::default(),
-            1 => Syllable { onset: Onset::M, vowel: None },
-            2 => Syllable { onset: Onset::L, vowel: None },
+            1 => Syllable { onset: Onset::M, ..Syllable::default() },
+            2 => Syllable { onset: Onset::L, ..Syllable::default() },
             _ => {
                 let (onset, v) = WORDS[self.word];
-                Syllable { onset, vowel: Some(v) }
+                Syllable { onset, vowel: Some(v), ..Syllable::default() }
             }
         }
     }
@@ -504,7 +589,9 @@ impl ChoirInst {
         while let Some(e) = self.events.get(n).copied().filter(|e| e.at <= self.now) {
             n += 1;
             match e.ev {
-                Ev::On { key, vel, id, pan, fine } => self.sing(key, vel, id, pan, fine),
+                Ev::On { key, vel, id, pan, fine, sung, lead } => {
+                    self.sing(Ask { key, id, vel, fine, pan, long: f32::MAX, sung, lead });
+                }
                 Ev::Slide { key, len } => self.slide_now(key, len),
                 Ev::Off { id } => {
                     let now = self.now;
@@ -541,17 +628,22 @@ impl ChoirInst {
         }
     }
 
-    fn sing(&mut self, key: u8, vel: f32, id: u32, pan: (f32, f32), fine: f32) {
+    fn sing(&mut self, ask: Ask) {
         self.idle = false;
         self.quiet = 0;
         let p = self.target;
         let say = self.syllable();
+        let Ask { key, id, lead, .. } = ask;
         let long = self
             .events
             .iter()
             .find(|e| matches!(e.ev, Ev::Off { id: i } if i == id))
             .map_or(f32::MAX, |e| (e.at - self.now) as f32 / self.sr);
-        let ask = Ask { key, id, vel, fine, pan, long };
+        // the consonants the note before was to sing are heard only if it played
+        let led = self.notes.iter().any(|v| v.on && v.who[..v.n].iter().any(|s| s.leads()));
+        let sung = ask.sung.map(|s| Sung { led: s.led && led, ..s });
+        // begun ahead of its beat, its end is still to be told
+        let ask = Ask { long: if lead > 0.0 { f32::MAX } else { long }, sung, ..ask };
         if p.mono {
             if self.under.len() < self.under.capacity() {
                 self.under.push(ask);
@@ -576,11 +668,15 @@ impl ChoirInst {
 
     /// The singers of `v` pass to another note.
     fn turn(v: &mut Note, a: Ask, say: Syllable, again: bool, now: u64, d: &Direct) {
+        let say = a.syllable(say);
         (v.held, v.key, v.id, v.pan, v.ask, v.turned) = (true, a.key, a.id, a.pan, a, now);
         let n = v.n;
         v.who[..n].iter_mut().for_each(|s| {
             s.slur(a.cents(), a.vel, say, again, d);
             s.plan(a.long);
+            if let Some(sung) = &a.sung {
+                s.tell(sung, a.until(), d);
+            }
         });
     }
 
@@ -661,7 +757,7 @@ impl ChoirInst {
                 Self::turn(v, a, say, still, now, &d);
             } else if v.held && v.turned > 0 && now - v.turned <= window {
                 // it had been given a note another part takes: back, and out
-                let a = Ask { key, id: 0, ..v.ask };
+                let a = Ask { key, id: 0, sung: None, ..v.ask };
                 Self::turn(v, a, Syllable::default(), false, now, &d);
                 (v.held, v.freed, v.turned) = (false, now, 0);
             }
@@ -677,6 +773,7 @@ impl ChoirInst {
     fn begin(&mut self, a: Ask, say: Syllable) {
         let p = self.target;
         let Ask { key, id, vel, pan, long, .. } = a;
+        let say = a.syllable(say);
         let cents = a.cents();
         // those who join a sounding choir steal in
         let ease = if self.notes.iter().any(|v| v.on && v.held && self.now - v.born > (0.1 * self.sr) as u64) { 1.6 } else { 1.0 };
@@ -711,6 +808,9 @@ impl ChoirInst {
             s.ease(ease);
             s.start(who, seat, cents, vel, say, &p.direct, self.rng ^ seed.rotate_left(9));
             s.plan(long);
+            if let Some(sung) = &a.sung {
+                s.tell(sung, a.until(), &p.direct);
+            }
         }
         let v = &mut self.notes[slot];
         v.who[n..].iter_mut().for_each(|s| s.on = false);

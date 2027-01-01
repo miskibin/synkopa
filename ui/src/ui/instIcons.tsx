@@ -9,6 +9,7 @@ const line = (d: string, label: TranslationKey): Glyph => ({ vb: '0 0 24 24', d,
 
 /** Track icons in picker order. Ids are saved in the project, never rename them. */
 export const INST_ICONS: Record<string, Glyph> = {
+  flute: line('M2 19L19 2l3 3L5 22z M6 15l3 3 M11 13l.4-.4 M14 10l.4-.4 M17 7l.4-.4', 'd.fl.name'),
   vocal: line('M8 6a4 4 0 0 1 8 0v5a4 4 0 0 1-8 0Z M4 10v1a8 8 0 0 0 16 0v-1 M12 19v3', 'b.ii.vocal'),
   guitar: line('M12 9c-2-2-4-1-5 2-5 0-6 5-3 8s8 2 8-3c3-1 4-3 2-5Z M10 13l10-10 M18 3h3v3', 'b.ii.guitar'),
   bass: line('M4 7c7-8 17 0 10 8l-7 6 M6 11a2 2 0 1 1 0-4 2 2 0 1 1 0 4 M20 8v.4 M20 13v.4', 'b.ii.bass'),
@@ -94,7 +95,7 @@ export function sampleIcon(s: { name: string; path?: string | null }): string | 
   return libIcon(s.path) ?? guessIcon(s.name);
 }
 
-type ChannelKind = 'sample' | 'synth' | 'hybrid' | 'keys' | 'musicbox' | 'resonator' | 'piano' | 'choir' | 'guitar' | 'plugin';
+type ChannelKind = 'sample' | 'synth' | 'hybrid' | 'keys' | 'musicbox' | 'resonator' | 'piano' | 'choir' | 'guitar' | 'flute' | 'plugin';
 type ChannelLike = { name: string; kind: ChannelKind; source?: number };
 /** A source by id (a sample channel's sample), for icons read from what the sample is. */
 export type SourceOf = (id: number) => { name: string; path: string } | undefined;
@@ -114,6 +115,7 @@ export function channelIcon(c: ChannelLike, src?: SourceOf): string {
   const i = channelHint(c, src);
   if (i) return i;
   if (c.kind === 'keys' || c.kind === 'piano') return 'piano';
+  if (c.kind === 'flute') return 'flute';
   if (c.kind === 'choir') return 'vocal';
   if (c.kind === 'guitar') return 'guitar';
   if (c.kind === 'musicbox' || c.kind === 'resonator') return 'synth';

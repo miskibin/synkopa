@@ -972,7 +972,7 @@ it on Windows and Linux), `crates/demo-synth` (its DSP: pitch, release, note ids
 wheel, voice stealing, state, presets, mono; `tests/page.rs`: the editor's page and mouse without a
 window), `crates/vst3-host/tests/editor_gui.rs` (its window on an X server, a knob turned by mouse).
 
-* **Computed instruments** (`crates/instruments`): the piano, choir and guitar, without projects, mixers or
+* **Computed instruments** (`crates/instruments`): the piano, choir, guitar and flute, without projects, mixers or
   windows. The engine re-exports them and mixes their banks (`crates/engine/src/instbank.rs`).
 
 ### Sampler slice mode

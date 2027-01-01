@@ -28,7 +28,7 @@ test.beforeEach(async ({ app }) => {
 test('one list by name holds Synkopa\'s instruments and each plugin once', async ({ app }) => {
   await open(app);
   const names = app.locator('.fxp-li > .ell:not(.fxp-ctx)');
-  await expect(names).toHaveText(['Abacus', 'Hybrid', 'Instrument Patcher', 'Music Box', 'Resonator', 'Synkopa Choir', 'Synkopa Guitar', 'Synkopa Instruments', 'Synkopa Piano', 'Synthesizer', 'Vital']);
+  await expect(names).toHaveText(['Abacus', 'Hybrid', 'Instrument Patcher', 'Music Box', 'Resonator', 'Synkopa Choir', 'Synkopa Flute', 'Synkopa Guitar', 'Synkopa Instruments', 'Synkopa Piano', 'Synthesizer', 'Vital']);
   await app.keyboard.press('Escape');
   await expect(field(app)).toBeHidden();
 });

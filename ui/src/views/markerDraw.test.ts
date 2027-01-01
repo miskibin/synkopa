@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Marker } from '../api/types';
+import { applyFont } from '../ui/font';
 import { markerBoxes } from './markerDraw';
 
 describe('markerBoxes', () => {
@@ -16,6 +17,16 @@ describe('markerBoxes', () => {
     delete m.color;
     expect(markerBoxes([m], 24)[0].color).toBeUndefined();
     expect(markerBoxes(undefined, 24)).toEqual([]);
+  });
+
+  it('measures the names again after the interface font changes', () => {
+    const ms = [mk(1, 0, 'Intro')], a = markerBoxes(ms, 24);
+    applyFont('Verdana');
+    const b = markerBoxes(ms, 24);
+    expect(b).not.toBe(a);
+    expect(markerBoxes(ms, 24)).toBe(b);
+    applyFont('');
+    expect(markerBoxes(ms, 24)).not.toBe(b);
   });
 
   it('reuses the layout while nothing changed and redoes it when a marker or the zoom does', () => {

@@ -5,6 +5,7 @@ pub mod audio_midi;
 pub mod autovocal;
 pub mod catalog;
 pub mod chanfunc;
+pub mod choir;
 pub mod chord_coach;
 pub mod chord_loops;
 pub mod chords;
@@ -84,4 +85,4 @@ pub use rt::Rt;
 /// The audio file extensions this build decodes: one list for the library, dialogs and relink.
 pub use wave_audio_file::AUDIO_EXTENSIONS;
 /// The computed instruments.
-pub use wave_instruments::{choir, guitar, knobs, piano};
+pub use wave_instruments::{flute, guitar, knobs, piano};

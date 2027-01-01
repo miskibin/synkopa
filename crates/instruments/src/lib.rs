@@ -4,6 +4,7 @@
 //! mixers or windows, so an instrument also runs by itself.
 
 pub mod choir;
+pub mod flute;
 pub mod guitar;
 pub mod instbank;
 pub mod knobs;

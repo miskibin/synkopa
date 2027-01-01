@@ -7,9 +7,11 @@ import type { Channel, Note, NotationScore } from '../../api/types';
 import { t } from '../../lib/i18n';
 import { cloneNotes } from '../../lib/noteClone';
 import { cellStep, keyOf, loop16Of, notesText, resizeNotes, snapStep, transpose } from '../../lib/pattern';
+import { chosenName, naturalAt, spellOf } from '../../lib/spell';
 import { fmtLen, MAX_STEP, wheelNotches } from '../../lib/rollEdit';
 import { wheelEdit } from '../../state/edit';
 import { grewSay, unitOf, velProp, type Box, type Mods, type RollCtx } from '../roll/types';
+import { disarm, nextNote } from './accidental';
 import { diaAt, diaToMidi, midiToDia, stepOfX, stringAt, systemAt, xOfStep, type Head, type Page, type StaffBox, type System } from './model';
 import { FRETS, type Place } from './tab';
 
@@ -135,18 +137,21 @@ export function writeStep(p: Spot, unit: number, r: Reading): number {
 
 /**
  * Moves notes `idx` by `dStep` steps and `dd` staff positions; an altered note keeps its distance
- * from the degree it is written on. The group stays together: nothing starts before the pattern,
+ * from the degree it is written on, and a name chosen for it goes along. The group stays together: nothing starts before the pattern,
  * ends past the last step or leaves MIDI's range.
  */
 export function moveNotes(orig: readonly Note[], idx: readonly number[], dStep: number, dd: number, fifths: number, chan: Channel | undefined): Note[] {
   const sel = idx.map(i => orig[i]), out = orig.slice();
   if (!sel.length) return out;
   const d = Math.min(Math.max(dStep, -Math.min(...sel.map(n => n.step))), MAX_STEP - Math.max(...sel.map(n => n.step + n.len)));
-  const dia = sel.map(n => midiToDia(keyOf(n, chan), fifths)), off = sel.map((n, k) => keyOf(n, chan) - diaToMidi(dia[k], fifths));
+  const own = sel.map(n => chosenName(keyOf(n, chan), n.spell)), dia = sel.map((n, k) => own[k]?.d ?? midiToDia(keyOf(n, chan), fifths)), off = sel.map((n, k) => keyOf(n, chan) - diaToMidi(dia[k], fifths));
   const fits = (k: number) => sel.every((_, j) => { const p = diaToMidi(dia[j] + k, fifths) + off[j]; return p >= 0 && p <= 127 && (dia[j] + k) >= 0 && (dia[j] + k) <= 74; });
   let go = dd;
   while (go && !fits(go)) go -= Math.sign(go);
-  sel.forEach((n, k) => { out[idx[k]] = { ...n, step: n.step + d, p: go ? diaToMidi(dia[k] + go, fifths) + off[k] : keyOf(n, chan) }; });
+  sel.forEach((n, k) => {
+    const p = go ? diaToMidi(dia[k] + go, fifths) + off[k] : keyOf(n, chan);
+    out[idx[k]] = { ...n, step: n.step + d, p, ...(go && own[k] ? { spell: spellOf(dia[k] + go, p - naturalAt(dia[k] + go)) } : {}) };
+  });
   return out;
 }
 /** Moves notes to other strings, `ds` away, at the same pitch; as they were when one of them
@@ -292,11 +297,12 @@ function writeNote(s: Surface, e: PointerEvent, p: Spot): void {
   const { ctx } = s, r = s.read()!, ch = ctx.ch(), tuning = s.tuning(), onTab = p.string >= 0;
   const unit = unitOf(ctx, { alt: e.altKey }), at = writeStep(p, unit, r), step = cellStep(ctx.pt(), ch.id, at), rep = at - step;
   const draw = e.shiftKey, len = draw ? Math.max(unit, 0.25) : ctx.lastLen() || unit || 1;
-  const midi = onTab ? tuning![p.string] + lastFret : diaToMidi(p.d, r.score.fifths);
+  const key = onTab ? { p: tuning![p.string] + lastFret } : nextNote(p.d, r.score.fifths), midi = key?.p ?? 128;
   if (midi > 127 || step + len > MAX_STEP) return ctx.say(t('b.pe.noFit'));
-  const n: Note = { ch: ch.id, step, len, trig: false, p: midi, ...velProp(ctx), ...(onTab ? { string: p.string + 1 } : {}) };
+  const n: Note = { ch: ch.id, step, len, trig: false, ...key, ...velProp(ctx), ...(onTab ? { string: p.string + 1 } : {}) };
   const notes = [...ctx.notes(), n], i = notes.length - 1, before = ctx.pt().len, g = ctx.gest(t('b.pe.gestNew'));
   g.update([ctx.notesOp(notes)]);
+  if (!onTab) disarm();
   grewSay(ctx, before);
   ctx.setSel(new Set([i]), true);
   ctx.hold(midi, ctx.lastVel());

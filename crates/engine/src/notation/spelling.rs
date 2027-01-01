@@ -34,6 +34,17 @@ fn alter_of(pc: i32, letter: i32) -> i32 {
     (pc - LETTER_PC[letter as usize] + 6).rem_euclid(12) - 6
 }
 
+/// Letter, alteration and octave of a key under the name chosen for it, a place on the line of
+/// fifths ([`crate::model::Note::spell`]); `None` when that name is another pitch's by now.
+pub fn chosen(midi: u8, spell: i8) -> Option<(u8, i8, i8)> {
+    let f = spell as i32;
+    if !crate::model::NOTE_SPELL.contains(&spell) || (f * 7 - midi as i32).rem_euclid(12) != 0 {
+        return None;
+    }
+    let alter = (f + 1).div_euclid(7);
+    Some((FIFTHS_LETTER[(f + 1).rem_euclid(7) as usize] as u8, alter as i8, ((midi as i32 - alter).div_euclid(12) - 1) as i8))
+}
+
 /// Letter (0 = C), alteration and octave (C4 = 60) of each key in `midi`, which is in playing
 /// order. `minor` is the mode of the key the signature stands for.
 pub fn spell_all(midi: &[u8], fifths: i8, minor: bool) -> Vec<(u8, i8, i8)> {

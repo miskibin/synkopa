@@ -1,6 +1,6 @@
 [package]
 name = "wave-instruments"
-description = "Synkopa: the instruments computed without recordings (piano, choir, guitar), apart from the engine that plays them."
+description = "Synkopa: the instruments computed without recordings (piano, choir, guitar, flute), apart from the engine that plays them."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

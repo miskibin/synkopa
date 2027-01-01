@@ -126,3 +126,5 @@
 .paletteItem { position: relative; min-width: 0; }
 .paletteItem .themecard { width: 100%; }
 .paletteItem .xbtn { position: absolute; right: 7px; top: 7px; background: var(--bg4); }
+.setdlg .setpane .form .lab .fontmiss { color: var(--danger); }
+.setdlg .setpane .form .fontname { cursor: text; }

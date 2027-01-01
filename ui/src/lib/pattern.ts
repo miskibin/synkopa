@@ -17,6 +17,7 @@ import { HYBRID_CATALOG } from '../api/hybridCatalog';
 import { hybridTexture, hybridView, synthError } from './synth';
 import { CHOIR } from './choir';
 import { GUITAR } from './guitar';
+import { FLUTE } from './flute';
 import { pianoError } from './piano';
 import { resonatorError } from './resonator';
 
@@ -562,6 +563,10 @@ export function applyPatternOp(p: Project, op: Op, strict: boolean): boolean {
       }
       if (c.kind === 'guitar') {
         const e = GUITAR.error(c.guitar);
+        if (e) fail(e);
+      }
+      if (c.kind === 'flute') {
+        const e = FLUTE.error(c.flute);
         if (e) fail(e);
       }
       if (c.kind === 'resonator') {

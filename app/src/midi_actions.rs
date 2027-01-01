@@ -332,7 +332,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
             for part in &parts {
                 if part.channel == DRUM_CHANNEL {
                     for n in &part.notes {
-                        notes.push(Note { ch: drum_ch[&n.key], step: steps(n.start), len: steps(n.len).max(0.01), p: None, v: vel(n.vel), trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None, string: None });
+                        notes.push(Note { ch: drum_ch[&n.key], step: steps(n.start), len: steps(n.len).max(0.01), p: None, v: vel(n.vel), trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None, string: None, spell: None });
                     }
                     continue;
                 }
@@ -351,7 +351,7 @@ pub fn import(app: &dyn Host, a: &Value, if_revision: Option<u64>) -> R<Value> {
                 ops.push(Op::PutChannel { channel: ch, index: None });
                 channels.push(cid);
                 for n in &part.notes {
-                    notes.push(Note { ch: cid, step: steps(n.start), len: steps(n.len).max(0.01), p: Some(n.key), v: vel(n.vel), trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None, string: None });
+                    notes.push(Note { ch: cid, step: steps(n.start), len: steps(n.len).max(0.01), p: Some(n.key), v: vel(n.vel), trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None, string: None, spell: None });
                 }
             }
             let end = parts.iter().flat_map(|p| &p.notes).map(|n| n.start + n.len).fold(0.0, f64::max);
@@ -460,6 +460,7 @@ fn import_into(app: &dyn Host, parts: &[&midi_file::Part], into: &Value, if_revi
         muted: false,
         lyric: None,
         string: None,
+        spell: None,
     }));
     let rev = e.apply(&[Op::PutPattern { pattern: pat }], false, if_revision).map_err(|x| x.to_string())?;
     Ok(json!({ "patternId": pid, "channelIds": [ch], "notes": added, "revision": rev }))
@@ -496,6 +497,7 @@ pub(crate) fn voice(p: &Project, c: &Channel) -> Voice {
         ChannelSrc::Choir { .. } => Voice { drum_key: None, program: Some(52) },
         // General MIDI program 25 (0-indexed 24) is Acoustic Guitar (nylon)
         ChannelSrc::Guitar { .. } => Voice { drum_key: None, program: Some(24) },
+        ChannelSrc::Flute { .. } => Voice { drum_key: None, program: Some(73) },
         // General MIDI program 13 (0-indexed 12) is Marimba — closest match for Resonator
         ChannelSrc::Resonator { .. } => Voice { drum_key: None, program: Some(12) },
         // a hosted plugin's sound is its own: no General MIDI program stands for it

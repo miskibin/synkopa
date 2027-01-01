@@ -1,6 +1,7 @@
 // De-esser: a scrolling level history (last 4 s) — input level, output level, the sidechain
 // (high band) level against the threshold line, sibilant moments tinted, and the gain reduction
 // hanging from the top (darker = more reduction). Right: analyser with the detection band.
+import { SANS } from '../../ui/font';
 import type { Fx } from '../../api/types';
 import type { FxFrame } from '../../api/telemetry';
 import { fx2x, x2f } from '../../lib/eq';
@@ -165,6 +166,6 @@ export class DeessViz implements Viz {
     g.fillStyle = accent; g.beginPath(); g.roundRect(fxp - 30, 4, 60, 16, 3); g.fill();
     g.fillStyle = T.onBand; g.textAlign = 'center'; g.font = MONO10; g.fillText(hzText(freq), fxp, 15.5); g.textAlign = 'left';
     g.restore();
-    if (p.listen) { g.font = '600 10px "Geist Variable", sans-serif'; g.fillStyle = T.amber; g.textAlign = 'right'; g.fillText(tr('c.viz.listenS'), G.sx + G.sw - 8, 34); g.textAlign = 'left'; }
+    if (p.listen) { g.font = '600 10px ' + SANS; g.fillStyle = T.amber; g.textAlign = 'right'; g.fillText(tr('c.viz.listenS'), G.sx + G.sw - 8, 34); g.textAlign = 'left'; }
   }
 }

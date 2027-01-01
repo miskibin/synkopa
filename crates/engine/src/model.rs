@@ -930,6 +930,11 @@ pub enum ChannelSrc {
         #[serde(default)]
         guitar: GuitarState,
     },
+    /// Synkopa Flute: computed concert flute (see `crate::flute`).
+    Flute {
+        #[serde(default)]
+        flute: FluteState,
+    },
     /// Hybrid: a recording of a Synkopa Instruments instrument layered with the synth's
     /// oscillators in one voice (see `crate::poly::voice::Layer`).
     Hybrid {
@@ -1573,6 +1578,7 @@ impl Default for MusicBoxState {
 }
 
 pub use crate::choir::params::ChoirState;
+pub use crate::flute::params::FluteState;
 pub use crate::guitar::params::GuitarState;
 pub use crate::piano::params::PianoState;
 
@@ -1957,9 +1963,10 @@ pub struct Note {
     /// for the pattern's length.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub muted: bool,
-    /// Lyric syllable sung by this note on a Voice channel (`you`, `sun`, `br` for a breath,
-    /// `-` for a rest). Notes without one carry the previous note's vowel. Ignored by every
-    /// other channel kind.
+    /// Lyric syllable sung by this note (`you`, `sun`, `br` for a breath, `-` for a rest). Notes
+    /// without one carry the previous note's vowel. A choir channel whose `lyrics` are on
+    /// sings it as Latin (see `crate::choir::words`; a hyphen at its end joins it to the next syllable of the word), the
+    /// voice bake through its voicebank; every other channel ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lyric: Option<String>,
     /// The string this note is played on in the Score view's tablature, 1 = the highest. Set
@@ -1967,10 +1974,19 @@ pub struct Note {
     /// Synkopa Guitar plays it there; it changes no other instrument's sound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub string: Option<u8>,
+    /// The name this note is written with in a score, as a place on the line of fifths: C = 0,
+    /// G = 1, F = -1, C♯ = 7, D♭ = -5 (see [`NOTE_SPELL`]). Set when the user picks ♯, ♭ or ♮ in
+    /// the Score view; without one the notation chooses. It holds in any octave and only while the
+    /// key is one that name stands for, so moving the note leaves no wrong name behind. It changes
+    /// no sound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell: Option<i8>,
 }
 
 /// Most strings a tablature has.
 pub const NOTE_STRING_MAX: u8 = 8;
+/// The names a note can be pinned to: F♭ to B♯, every letter with a flat, plain or with a sharp.
+pub const NOTE_SPELL: std::ops::RangeInclusive<i8> = -8..=12;
 
 fn is_one(v: &f32) -> bool {
     *v == 1.0
@@ -1979,7 +1995,21 @@ fn is_one(v: &f32) -> bool {
 impl Note {
     /// A held note: note-on at `step`, note-off `len` steps later.
     pub fn new(ch: Id, step: f32, len: f32, p: Option<u8>) -> Self {
-        Self { ch, step, len, p, v: 1.0, trig: Some(false), pan: 0.0, fine: 0.0, slide: false, muted: false, lyric: None, string: None }
+        Self {
+            ch,
+            step,
+            len,
+            p,
+            v: 1.0,
+            trig: Some(false),
+            pan: 0.0,
+            fine: 0.0,
+            slide: false,
+            muted: false,
+            lyric: None,
+            string: None,
+            spell: None,
+        }
     }
     /// A Channel Rack step: a trigger in one grid cell.
     pub fn trigger(ch: Id, step: f32, p: Option<u8>) -> Self {
@@ -2561,6 +2591,11 @@ pub enum AutoTarget {
     },
     /// A Synkopa Guitar channel's knob (an id of `crate::guitar::params::KNOBS` that is `live`).
     Guitar {
+        chan_id: Id,
+        param: String,
+    },
+    /// A Synkopa Flute channel's knob (an id of `crate::flute::params::KNOBS` that is `live`).
+    Flute {
         chan_id: Id,
         param: String,
     },
@@ -3559,6 +3594,9 @@ impl Project {
             }
             if let ChannelSrc::Guitar { guitar } = &mut ch.src {
                 guitar.normalize();
+            }
+            if let ChannelSrc::Flute { flute } = &mut ch.src {
+                flute.normalize();
             }
             if let ChannelSrc::Keys { keys } = &mut ch.src {
                 use crate::keys::{VIBRATO, VIBRATO_RATE};

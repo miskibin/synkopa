@@ -35,7 +35,7 @@ const HEAD_H = 26, ITEM_H = 24, OVERSCAN = 10;
 const COLOR = { inst: '#9b7cf8', fx: '#47b8a8' };
 
 const pickOf = (e: InstrumentEntry): InstrumentPick =>
-  e.plugin ? { kind: 'plugin', plugin: e.plugin } : e.kind === 'synth' || e.kind === 'hybrid' ? { kind: e.kind, preset: null } : { kind: e.kind as 'keys' | 'musicbox' | 'resonator' | 'piano' | 'choir' | 'guitar' };
+  e.plugin ? { kind: 'plugin', plugin: e.plugin } : e.kind === 'synth' || e.kind === 'hybrid' ? { kind: e.kind, preset: null } : { kind: e.kind as 'keys' | 'musicbox' | 'resonator' | 'piano' | 'choir' | 'guitar' | 'flute' };
 const plugin = (i: Item): PluginInfo | undefined => (i.inst ?? i.fx).plugin;
 const isFav = (i: Item) => (i.inst ? instrumentKeys(i.inst).some(k => instrumentMemory.pins().includes(k)) : fxMemory.pins().includes(i.fx.key));
 const toggleFav = (i: Item) => (i.inst ? instrumentMemory.togglePin(instrumentKeys(i.inst), i.name) : fxMemory.togglePin(i.fx.key, i.name));

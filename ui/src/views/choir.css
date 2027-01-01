@@ -34,7 +34,7 @@
 .ch-seg button { flex: 1 1 auto; padding: 0 7px; }
 .ch-seg button:hover, .ch-line:hover, .ch-step button:hover:not(:disabled) { color: var(--gp-ink); background: rgba(241, 234, 236, .07); }
 .ch-seg button[aria-checked=true], .ch-line[aria-checked=true] { color: var(--gp-black); background: var(--gp-brass); }
-.ch-panel :is(.ch-seg button, .ch-line, .ch-step):focus-visible { outline: 1px solid var(--gp-brass); outline-offset: 1px; }
+.ch-panel :is(.ch-seg button, .ch-line, .ch-lyrics, .ch-step):focus-visible { outline: 1px solid var(--gp-brass); outline-offset: 1px; }
 .ch-stage { flex: 1; min-height: 0; width: 100%; margin: 4px 0; cursor: ew-resize; touch-action: none; }
 .ch-cast { display: flex; align-items: center; gap: 18px; min-height: 26px; }
 .ch-step { display: flex; align-items: center; border-radius: 4px; font: 500 12px/24px var(--sans); color: var(--gp-dim); }
@@ -43,6 +43,12 @@
 .ch-step button { width: 22px; padding: 0; font-size: 15px; }
 .ch-step button:disabled { opacity: .35; cursor: default; }
 .ch-line { margin-left: auto; padding: 0 10px; }
+/* a beta: there for who looks for it */
+.ch-lyrics { align-self: flex-end; border: 0; border-radius: 4px; padding: 0 7px; background: transparent; color: var(--gp-dim); font: 400 11px/18px var(--sans); cursor: pointer; }
+.ch-lyrics:hover { color: var(--gp-ink); }
+.ch-lyrics[aria-checked=true] { color: var(--gp-brass); }
+.ch-lyrics::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border: 1px solid currentColor; border-radius: 50%; vertical-align: 1px; }
+.ch-lyrics[aria-checked=true]::before { background: currentColor; }
 @media (max-width: 760px) {
   .ch-top { grid-template-columns: 1fr 1fr; }
   .ch-room { grid-column: span 2; }

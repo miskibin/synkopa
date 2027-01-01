@@ -50,7 +50,7 @@ export function openLocateSurface(target: AutoTarget): void {
       // needed, flips it back from the plugin's own window if that had it
       void flipToSettings(target.chanId, id => toggleChannelWindow(id, true));
       break;
-    case 'synth': case 'keys': case 'musicBox': case 'resonator': case 'piano': case 'choir': case 'guitar':
+    case 'synth': case 'keys': case 'musicBox': case 'resonator': case 'piano': case 'choir': case 'guitar': case 'flute':
       if (win()?.id !== target.chanId) toggleChannelWindow(target.chanId); // open, never toggle shut
       // the Functions page hides the instrument's controls (display: none): back to the instrument
       showInstrumentPage();
