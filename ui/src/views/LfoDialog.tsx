@@ -1,6 +1,7 @@
 // The LFO tool dialog (issue #478): the shape, rate and swing of an LFO written as ordinary
 // automation points. The preview is drawn from the exact points that will be written, with
 // the `valueAt` the playlist draws with — so it cannot disagree with the result.
+import { SANS } from '../ui/font';
 import { createMemo, Show } from 'solid-js';
 import { createSignal, effect } from '../lib/reactive';
 import type { AutoPoint } from '../api/types';
@@ -99,7 +100,7 @@ export function LfoDialog() {
       ctx.lineWidth = b % 4 === 0 ? 2 : 1;
       ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
       if (b % 4 === 0 && b * 4 < l) {
-        ctx.fillStyle = fg4; ctx.font = '600 10px system-ui';
+        ctx.fillStyle = fg4; ctx.font = '600 10px ' + SANS;
         ctx.fillText(String(b / 4 + 1), gx + 4, 14);
       }
     }

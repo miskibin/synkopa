@@ -30,7 +30,12 @@ const F_HIGH: f32 = 16_000.0;
 pub const FRONT: usize = 5;
 pub const OPEN: usize = 4;
 pub const HUM: usize = FRONT * OPEN;
-pub const STEPS: usize = HUM + 1;
+/// Beside it the other sounds of a shut mouth: the tongue behind the teeth (n), at the palate (as in
+/// "agnus"), and letting the voice by at its sides (l).
+pub const NN: usize = HUM + 1;
+pub const NG: usize = HUM + 2;
+pub const ELL: usize = HUM + 3;
+pub const STEPS: usize = HUM + 4;
 /// Where the measured vowels a e i o u lie on the plane (front, open).
 pub const PLACES: [(f32, f32); VOWELS] = [(0.5, 1.0), (1.0, 0.4), (1.0, 0.0), (0.0, 0.45), (0.0, 0.0)];
 /// First three resonances of a e i o u, women then men, Hz: they travel between the vowels.
@@ -43,8 +48,12 @@ const CARRY: [f32; VOWELS] = [0.0, -0.5, -2.0, -1.0, -3.0];
 
 /// How much of each measured vowel sounds at a place on the plane.
 fn share(step: usize) -> [f32; VOWELS] {
-    if step >= HUM {
-        return [0.0, 0.0, 0.0, 0.0, 1.0];
+    match step {
+        HUM => return [0.0, 0.0, 0.0, 0.0, 1.0],
+        NN => return [0.0, 0.35, 0.15, 0.1, 0.4],
+        NG => return [0.0, 0.2, 0.65, 0.0, 0.15],
+        ELL => return [0.1, 0.3, 0.3, 0.3, 0.0],
+        _ => {}
     }
     let (x, y) = ((step % FRONT) as f32 / (FRONT - 1) as f32, (step / FRONT) as f32 / (OPEN - 1) as f32);
     let mut w = PLACES.map(|(a, b)| 1.0 / (((x - a).powi(2) + 1.4 * (y - b).powi(2)).powf(1.6) + 2e-3));
@@ -100,10 +109,14 @@ fn blended(s: usize, step: usize, kind: usize, hz: f32) -> f32 {
     let (w, f) = (share(step), &FORMANTS[low_voice(s) as usize]);
     let now: [f32; 3] = std::array::from_fn(|k| (0..VOWELS).map(|v| w[v] * f[v][k].ln()).sum::<f32>().exp());
     let mut db: f32 = (0..VOWELS).filter(|&v| w[v] > 0.01).map(|v| w[v] * level(row(s, v, kind), warp(hz, &now, &f[v]))).sum();
-    if step == HUM {
-        // lips shut: the sound leaves by the nose, dull and with a gap near 1 kHz
-        let bump = |mid: f32, k: f32| (-((hz / mid).log2() * k).powi(2)).exp();
-        db += -7.5 * (hz / 420.0).max(1.0).log2() - 9.0 * bump(1000.0, 1.7) + 4.0 * bump(260.0, 1.6);
+    // mouth shut: the sound leaves by the nose, dull and with a gap that rises the further back the
+    // tongue shuts it
+    let gap = [1000.0, 1500.0, 2300.0];
+    let bump = |mid: f32, k: f32| (-((hz / mid).log2() * k).powi(2)).exp();
+    if let Some(gap) = step.checked_sub(HUM).and_then(|i| gap.get(i)) {
+        db += -7.5 * (hz / 420.0).max(1.0).log2() - 9.0 * bump(*gap, 1.7) + 4.0 * bump(260.0, 1.6);
+    } else if step == ELL {
+        db += -3.0 * (hz / 500.0).max(1.0).log2() - 8.0 * bump(2000.0, 2.2);
     }
     // the reading of the third-of-an-octave levels and of the shifted pulses both lose a little top
     db + 1.5 * (hz / 4500.0).log2().clamp(0.0, 1.0)
@@ -121,7 +134,7 @@ fn top(s: usize, step: usize, place: usize) -> impl Fn(f32) -> f32 {
     let front = (step % FRONT) as f32 / (FRONT - 1) as f32;
     let want = at(840.0) - 9.0 - (1.0 - open) * (2.0 + 8.0 * front);
     let lack =
-        if s >= 4 || step == HUM || reg != REGS - 1 { 0.0 } else { (want - (at(1580.0) + at(1680.0) + at(1780.0)) / 3.0).clamp(0.0, 12.0) };
+        if s >= 4 || step >= HUM || reg != REGS - 1 { 0.0 } else { (want - (at(1580.0) + at(1680.0) + at(1780.0)) / 3.0).clamp(0.0, 12.0) };
     move |hz| lack * (-((hz / 1720.0).log2() / 0.24).powi(2)).exp()
 }
 
@@ -133,6 +146,37 @@ pub struct Shapes {
     ir: Vec<f32>,
     pub noise_len: usize,
     noise: Vec<f32>,
+    rush: Vec<f32>,
+}
+
+/// Air forced through a narrow place of the mouth, or let out when a shut one opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rush {
+    S,
+    Sh,
+    F,
+    /// Bursts, by where the mouth was shut.
+    Lips,
+    Teeth,
+    Palate,
+}
+
+impl Rush {
+    const ALL: [Self; 6] = [Self::S, Self::Sh, Self::F, Self::Lips, Self::Teeth, Self::Palate];
+
+    /// Level at `hz`, dB; `up`: how much higher it lies (women's mouths are smaller).
+    fn level(self, hz: f32, up: f32) -> f32 {
+        let hill = |mid: f32, oct: f32, db: f32| db - 6.0 * ((hz / (mid * up)).log2() / oct).powi(2);
+        let of = match self {
+            Self::S => hill(6000.0, 0.42, 0.0).max(hill(9000.0, 0.5, -5.0)),
+            Self::Sh => hill(3300.0, 0.40, 0.0).max(hill(5600.0, 0.55, -7.0)),
+            Self::F => hill(3500.0, 1.8, 0.0),
+            Self::Lips => hill(900.0, 1.3, 0.0),
+            Self::Teeth => hill(4000.0, 0.9, 0.0).max(hill(1800.0, 0.6, -8.0)),
+            Self::Palate => hill(1900.0, 0.45, 0.0).max(hill(4200.0, 0.7, -10.0)),
+        };
+        of.max(-45.0)
+    }
 }
 
 static CACHE: Mutex<Vec<Arc<Shapes>>> = Mutex::new(Vec::new());
@@ -234,7 +278,7 @@ impl Shapes {
                             (10f32.powf((blended(s, step, kind, f) + rise(f) + edge(f)) / 20.0) * weight(f)).powi(2)
                         })
                         .sum();
-                    let open = if step == HUM { -7.0 } else { share(step).iter().zip(CARRY).map(|(w, c)| w * c).sum() };
+                    let open = if step >= HUM { -7.0 } else { share(step).iter().zip(CARRY).map(|(w, c)| w * c).sum() };
                     let g = 10f32.powf(open / 20.0) / e.sqrt().max(1e-9);
                     // minimum phase: the folded cepstrum of the log level
                     let mut spec = inv.make_input_vec();
@@ -287,13 +331,41 @@ impl Shapes {
                 noise.extend(t.iter().chain(&t[..8]).map(|x| x * g));
             }
         }
-        Self { sr: sr as u32, len, ir, noise_len: nn, noise }
+        // consonants: as loud as a sung "a" at the same strength
+        let mut rush = Vec::with_capacity(2 * Rush::ALL.len() * nn);
+        for up in [1.12, 1.0] {
+            for kind in Rush::ALL {
+                let mut spec = ninv.make_input_vec();
+                let last = spec.len() - 1;
+                let mut loud = 0f32;
+                for (i, z) in spec.iter_mut().enumerate().take(last).skip(1) {
+                    let f = i as f32 * sr / nn as f32;
+                    let a = 10f32.powf((kind.level(f, up) + edge(f)) / 20.0);
+                    loud += 2.0 * (a * weight(f)).powi(2);
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    *z = Complex32::from_polar(a, seed as f32 / u32::MAX as f32 * std::f32::consts::TAU);
+                }
+                let mut t = ninv.make_output_vec();
+                let _ = ninv.process(&mut spec, &mut t);
+                let g = std::f32::consts::FRAC_1_SQRT_2 / loud.sqrt().max(1e-9);
+                rush.extend(t.iter().map(|x| x * g));
+            }
+        }
+        Self { sr: sr as u32, len, ir, noise_len: nn, noise, rush }
     }
 
     pub fn ir(&self, singer: usize, step: usize, reg: usize, layer: usize) -> &[f32] {
         let w = self.len + 3;
         let i = ((singer * STEPS + step) * LAYERS + layer) * REGS + reg;
         &self.ir[i * w..(i + 1) * w]
+    }
+
+    /// A loop of [`Self::noise_len`] samples.
+    pub fn rush(&self, low: bool, kind: Rush) -> &[f32] {
+        let i = low as usize * Rush::ALL.len() + kind as usize;
+        &self.rush[i * self.noise_len..(i + 1) * self.noise_len]
     }
 
     pub fn noise(&self, low: bool, step: usize) -> &[f32] {

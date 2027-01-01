@@ -23,10 +23,14 @@ export const unusedTracksItem = () => unused(B.emptyTracks(), t('a.bk.unusedTrac
 export const unusedInsertsItem = () => unused(B.idleInserts(), t('a.bk.unusedInserts'), B.selectInserts);
 export const unusedChannelsItem = () => unused(B.idleChannels(), t('a.bk.unusedChannels'), B.selectChannels);
 
+const routeItem = (label: string, act: () => void, checked: boolean, allowed: boolean) =>
+  item(label, act, { checked, disabled: !allowed, title: allowed ? undefined : t('a.bk.keepLink') });
+
 /** The menu for the selected tracks when track `i` is one of several; false = the track's own menu. */
 export function tracksMenu(x: number, y: number, i: number): boolean {
   const sel = B.selectedTracks(), n = sel.length;
   if (n < 2 || !sel.includes(i)) return false;
+  const allowed = B.trackRoutes(sel);
   const ts = sel.map(k => S.project.tracks[k]), all = n >= S.project.tracks.length;
   openMenu(x, y, [
     { t: 'title', label: t('a.bk.tracks', { n }) },
@@ -36,7 +40,7 @@ export function tracksMenu(x: number, y: number, i: number): boolean {
     muteItem(ts.every(v => v.muted), m => B.muteTracks(sel, m)),
     { t: 'sub', label: t('a.pl.routeItem'), items: [
       item(t('a.bk.own'), () => B.routeTracksOwn(sel)), sep,
-      ...mixerInserts().map(m => item(insName(m), () => B.routeTracks(sel, m.id), { checked: ts.every(v => (v.insert ?? 0) === m.id) })),
+      ...mixerInserts().map(m => routeItem(insName(m), () => B.routeTracks(sel, m.id), ts.every(v => (v.insert ?? 0) === m.id), allowed(m.id))),
     ] },
     item(t('a.bk.group'), () => B.groupTracks(sel), { title: t('a.bk.groupTip') }),
     item(t('a.pl.selTrackClips'), () => setU('sel', S.project.clips.filter(c => sel.includes(c.track)).map(c => c.id))),
@@ -75,6 +79,7 @@ export function insertsMenu(x: number, y: number, id: Id): boolean {
 export function channelsMenu(x: number, y: number, c: Channel): boolean {
   const cs = selectedChannels(), n = cs.length;
   if (n < 2 || !cs.some(v => v.id === c.id)) return false;
+  const allowed = B.channelRoutes(cs);
   const free = B.routable(cs), groups = rackGroups(channels());
   openMenu(x, y, [
     { t: 'title', label: t('a.bk.channels', { n }) },
@@ -84,7 +89,7 @@ export function channelsMenu(x: number, y: number, c: Channel): boolean {
     muteItem(cs.every(v => v.mute), m => B.muteChannels(cs, m)),
     ...(free ? [{ t: 'sub', label: t('a.pl.routeItem'), items: [
       item(t('a.bk.own'), () => B.routeChannelsOwn(cs)), sep,
-      ...mixerInserts().map(m => item(insName(m), () => B.routeChannels(cs, m.id), { checked: cs.every(v => v.insert === m.id) })),
+      ...mixerInserts().map(m => routeItem(insName(m), () => B.routeChannels(cs, m.id), cs.every(v => v.insert === m.id), allowed(m.id))),
     ] } as MenuItem] : []),
     { t: 'sub', label: t('b.rk.groupMenu'), items: [
       ...groups.map(g => item(g.name, () => B.groupChannels(cs, g.name), { checked: cs.every(v => v.group === g.name) })),

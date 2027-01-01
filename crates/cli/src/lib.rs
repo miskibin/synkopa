@@ -148,6 +148,7 @@ PATTERNS & CHANNELS  (steps: x = on, 1-9 = velocity 10-90 %, . = off; spaces and
   channels --piano                         add Synkopa Piano, the concert grand computed from its strings
   channels --choir                         add Synkopa Choir, singers computed one by one; --ch C --preset Soprano makes it a soloist
   channels --guitar                        add Synkopa Guitar (beta), a classical guitar computed from its strings
+  channels --flute                         add Synkopa Flute, computed flute (concert by default)
   channels --plugin "NAME|CID"             add a scanned VST3 instrument (name, start of a name, or class id)
   channels --synth "PRESET"                add a synth channel ("" = blank patch); --ch C --preset NAME loads one
   channels --hybrid "PRESET"               add a Hybrid: a sample layer (an instrument, a built-in texture or your own
@@ -167,6 +168,9 @@ PATTERNS & CHANNELS  (steps: x = on, 1-9 = velocity 10-90 %, . = off; spaces and
                                            vibrato, tune cents; tone dB; attack, release ms)
                                            or of Synkopa Guitar (nail, pluck, mute, hold, space, room, dynamics, vibrato, width, fingers,
                                            resonance, sustain in %; strum in ms; tune in cents)
+                                           or of Synkopa Flute (body 0 concert, 1 alto, 2 traverso, 3 piccolo,
+                                           breath, brightness, vibrato, flutter, legato, dynamics, section,
+                                           space in percent, attack and release in ms, rate in Hz, tune in cents)
   channels --remove ID|NAME                remove a channel and its notes
   pattern [--id N]                         a pattern as step strings per channel
   pattern --id N --ch C --steps "x... x... x... x..." [--vel 0.8]   replace channel C's notes with step triggers
@@ -391,6 +395,7 @@ pub trait Doc {
 const SWITCHES: &[&str] = &[
     "all",
     "choir",
+    "flute",
     "clear",
     "dither",
     "dry-run",
@@ -1099,6 +1104,9 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
             }
             if a.has("guitar") {
                 args["guitar"] = json!(true);
+            }
+            if a.has("flute") {
+                args["flute"] = json!(true);
             }
             if a.has("synth") {
                 args["synth"] = json!(a.get("synth").unwrap_or(""));

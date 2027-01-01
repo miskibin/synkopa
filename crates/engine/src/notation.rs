@@ -43,6 +43,8 @@ pub struct InNote {
     pub midi: u8,
     pub step: f32,
     pub len: f32,
+    /// The name the user chose ([`crate::model::Note::spell`]).
+    pub spell: Option<i8>,
 }
 
 /// An accidental glyph.
@@ -400,7 +402,13 @@ pub fn notate_on(notes: &[InNote], sheet: &Sheet) -> Score {
     // each note's name, from the whole part in playing order
     let order: Vec<u8> = heard.iter().map(|n| n.midi).collect();
     let minor = matches!(scale, 2 | 4 | 5 | 6) && key.is_some();
-    let names: HashMap<u32, (u8, i8, i8)> = heard.iter().map(|n| n.note_ix).zip(spelling::spell_all(&order, fifths, minor)).collect();
+    let mut names: HashMap<u32, (u8, i8, i8)> = heard.iter().map(|n| n.note_ix).zip(spelling::spell_all(&order, fifths, minor)).collect();
+    for n in &heard {
+        // a name the user chose stands, whatever the notes around it say
+        if let Some(name) = notes[n.note_ix as usize].spell.and_then(|s| spelling::chosen(n.midi, s)) {
+            names.insert(n.note_ix, name);
+        }
+    }
 
     let mut staves: [Vec<Heard>; 2] = [Vec::new(), Vec::new()];
     match split {
@@ -690,7 +698,7 @@ mod tests {
     use super::*;
 
     fn n(midi: u8, step: f32, len: f32) -> InNote {
-        InNote { midi, step, len }
+        InNote { midi, step, len, spell: None }
     }
 
     /// Notate through the notes' own extent (what most of these tests check).
@@ -788,7 +796,7 @@ mod tests {
         // note's start down: the two overlapped by a 64th and the later one fell into voice 2.
         let steps = |units: u32| (units as f64 / 12.0) as f32;
         let notes = [(76u8, 48u32, 10u32), (80, 58, 9), (83, 67, 10), (88, 77, 9), (92, 86, 10)];
-        let notes = notes.map(|(midi, start, len)| InNote { midi, step: steps(144 + start), len: steps(len) });
+        let notes = notes.map(|(midi, start, len)| InNote { midi, step: steps(144 + start), len: steps(len), spell: None });
         let s = nt(&notes, 3.0, Some(4), 1);
         assert_eq!(s.shortened, 0);
         let ns = notes_of(&s);
@@ -809,7 +817,7 @@ mod tests {
     /// start, `len` units long, as the pattern's f32 steps.
     fn laid(midi: u8, units: u32, len: u32) -> InNote {
         let steps = |u: u32| (u as f64 / 12.0) as f32;
-        InNote { midi, step: steps(144 + units), len: steps(len) }
+        InNote { midi, step: steps(144 + units), len: steps(len), spell: None }
     }
 
     /// (onset, end) of each notated note in units of its bar, in note order.
@@ -1190,6 +1198,30 @@ mod tests {
                 let (back_key, back_scale) = key_scale_from_fifths(fifths, mode);
                 assert_eq!(back_scale, scale, "scale for key {key} scale {scale}");
                 assert_eq!(back_key, Some(key), "key for key {key} scale {scale}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_chosen_name_is_written_while_it_fits_the_key() {
+        let name = |midi: u8, spell: i8| {
+            let s = nt(&[InNote { spell: Some(spell), ..n(midi, 0.0, 4.0) }], 4.0, Some(0), 1);
+            let e = s.events.iter().find(|e| !e.rest).unwrap().clone();
+            (e.step.unwrap(), e.alter.unwrap(), e.octave.unwrap(), e.accidental)
+        };
+        assert_eq!(name(61, 7), (0, 1, 4, Some(Acc::Sharp))); // C♯4
+        assert_eq!(name(61, -5), (1, -1, 4, Some(Acc::Flat))); // D♭4
+        assert_eq!(name(73, -5), (1, -1, 5, Some(Acc::Flat))); // … in any octave
+        assert_eq!(name(60, 12), (6, 1, 3, Some(Acc::Sharp))); // B♯3 sounds as C4
+        assert_eq!(name(71, -7), (0, -1, 5, Some(Acc::Flat))); // C♭5 sounds as B4
+                                                               // moved to another key, the name is dropped: D is D, not a leftover D♭
+        assert_eq!(name(62, -5), (1, 0, 4, None));
+        // every name finds its way back to the key it is for
+        for spell in crate::model::NOTE_SPELL {
+            for midi in (0..=127u8).filter(|m| (spell as i32 * 7 - *m as i32).rem_euclid(12) == 0) {
+                let (letter, alter, octave) = spelling::chosen(midi, spell).unwrap();
+                assert!((-1..=1).contains(&alter));
+                assert_eq!(written_midi(letter, alter, octave), midi as i32);
             }
         }
     }

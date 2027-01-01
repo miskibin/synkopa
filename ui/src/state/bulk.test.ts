@@ -130,6 +130,20 @@ describe('bulk edits', () => {
     await oneStep(() => B.routeChannelsOwn([other, c()]), () => { expect(lane()).toMatchObject({ insert: own }); expect(c().insert).toBe(own); });
     await oneStep(() => B.routeTracks([0, at], 3), () => { expect(lane().insert).toBe(3); expect(c().insert).toBe(3); });
   });
+  it('blocks shared, occupied and Master destinations without breaking instrument links in either menu', async () => {
+    for (const i of [6, 7]) { P.linkInstrument({ kind: 'musicbox' }, i); await sync(); }
+    const lanes = [6, 7], cs = lanes.map(i => P.chanById(store.S.project.tracks[i].instrumentChannel!)!);
+    expect(new Set(cs.map(c => c.insert)).size).toBe(2);
+    const before = music();
+    for (const [selection, to] of [[[6, 7], 3], [[6], 0], [[6], cs[1].insert!]] as const) {
+      const channels = selection.map(i => cs[i - 6]);
+      expect(B.trackRoutes(selection)(to)).toBe(false);
+      expect(B.channelRoutes(channels)(to)).toBe(false);
+      B.routeTracks(selection, to); await sync();
+      B.routeChannels(channels, to); await sync();
+      expect(music()).toBe(before);
+    }
+  });
   it('leaves a channel heard through two different inserts as it is', async () => {
     const p = store.S.project, pat = p.patterns.find(x => x.notes.some(n => P.chanById(n.ch)?.insert == null))!;
     const c = P.chanById(pat.notes.find(n => P.chanById(n.ch)?.insert == null)!.ch)!;

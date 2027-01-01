@@ -265,6 +265,33 @@ fn voices_beside_the_synths_sound_exactly_like_one_thread() {
 }
 
 #[test]
+fn flute_live_returns_and_steals_do_not_allocate() {
+    let _serial = serial();
+    let mut c = flute::FluteInst::from_knobs(1, &FluteState::default().values(), SR, piano::hall::Ir::none());
+    let dest = synth::Dest::Track(0);
+    let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
+    ALLOCS.store(0, SeqCst);
+    ARMED.with(|a| a.set(true));
+    COUNTING.store(true, SeqCst);
+    c.key_down(60, 0.8, dest);
+    for _ in 0..8 {
+        c.render_into(&mut l, &mut r);
+    }
+    c.key_down(62, 0.8, dest);
+    c.render_into(&mut l, &mut r);
+    c.key_up(62);
+    c.render_into(&mut l, &mut r);
+    for key in 63..80 {
+        c.key_down(key, 0.8, dest);
+        c.render_into(&mut l, &mut r);
+    }
+    c.silence();
+    COUNTING.store(false, SeqCst);
+    ARMED.with(|a| a.set(false));
+    assert_eq!(ALLOCS.load(SeqCst), 0);
+}
+
+#[test]
 fn workers_do_not_allocate_while_playing() {
     let _serial = serial();
     let (_, allocs, threads) = play(4, 400, true);

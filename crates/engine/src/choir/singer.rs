@@ -2,10 +2,15 @@
 //! come of it. Every pulse excites the mouth's response ([`super::table::Shapes`]) once.
 
 use super::simd;
-use super::table::{low_voice, Shapes, FRONT, HUM, LAYERS, OPEN, REGS, REG_KEYS};
+use super::table::{low_voice, Rush, Shapes, FRONT, HUM, LAYERS, OPEN, REGS, REG_KEYS};
+use super::words::{Mouth, Phone, Sung, Talk};
 
 /// Seconds of a breath between two phrases, and its strength against the air of a sung note.
 const DRAW: f32 = 0.45;
+/// Consonants of a section against a soloist's, dB: many do not fall together, and are softened.
+const MANY: f32 = 2.0;
+/// Seconds from the first consonant that leads to a note until that note, at most.
+const LED: f32 = 0.5;
 /// Quickness of a singer told to stop at once.
 const HUSH: f32 = 20.0;
 const INHALE: f32 = 5.0;
@@ -82,7 +87,7 @@ pub struct Common {
 }
 
 /// A bell of `db` around `w` (radians per sample), `oct` octaves wide, over `x`.
-fn bell(x: &mut [f32], w: f32, oct: f32, db: f32) {
+pub(super) fn bell(x: &mut [f32], w: f32, oct: f32, db: f32, state: &mut [f32; 2]) {
     if w > 2.9 || db.abs() < 0.02 {
         return;
     }
@@ -91,13 +96,14 @@ fn bell(x: &mut [f32], w: f32, oct: f32, db: f32) {
     let (b0, b2, a0, a2) = (1.0 + q * a, 1.0 - q * a, 1.0 + q / a, 1.0 - q / a);
     let k = 1.0 / a0;
     let (b0, b1, b2, a2) = (b0 * k, -2.0 * w.cos() * k, b2 * k, a2 * k);
-    let (mut z1, mut z2) = (0f32, 0f32);
+    let [mut z1, mut z2] = *state;
     for x in x {
         let y = b0 * *x + z1;
         z1 = b1 * (*x - y) + z2;
         z2 = b2 * *x - a2 * y;
         *x = y;
     }
+    *state = [z1, z2];
 }
 
 /// How a syllable begins.
@@ -133,12 +139,17 @@ impl Onset {
 pub struct Syllable {
     pub onset: Onset,
     pub vowel: Option<[f32; 2]>,
+    /// A word of the lyrics: its vowel is meant as written.
+    pub word: bool,
+    /// Its consonants were sung at the end of the note before.
+    pub led: bool,
 }
 
 impl Syllable {
     /// The vowel to sing: the text's, coloured by the one the choir is given.
     fn wanted(&self, d: &Direct) -> [f32; 2] {
-        self.vowel.map_or(d.vowel, |v| std::array::from_fn(|i| 0.65 * v[i] + 0.35 * d.vowel[i]))
+        let own = if self.word { 0.85 } else { 0.65 };
+        self.vowel.map_or(d.vowel, |v| std::array::from_fn(|i| own * v[i] + (1.0 - own) * d.vowel[i]))
     }
 }
 
@@ -197,6 +208,19 @@ pub struct Singer {
     hold: f32,
     /// How fully the mouth shuts for it: inside a phrase a consonant only leans on the line.
     firm: f32,
+    /// The sounds sung now; those at the end of the note, and the second of the note they begin at.
+    talk: Talk,
+    last: Talk,
+    last_at: f32,
+    /// The mouth for them, once they began; the voice through it (amplitude) and what it sounds like.
+    mouthed: Option<Mouth>,
+    through: f32,
+    at: usize,
+    /// Seconds since the last of them, and since the last that led to another note.
+    said: f32,
+    led: f32,
+    /// Air of a consonant: which, its place in the loop, its strength now and at the end of the block.
+    rush: (Rush, usize, f32, f32),
     /// Slow rise and fall of a line.
     arc: Wander,
     /// Seconds this note lasts, where that is known, and how far the voice has swelled in it, dB.
@@ -270,6 +294,15 @@ impl Singer {
             shut: 0.0,
             hold: 0.0,
             firm: 1.0,
+            talk: Talk::default(),
+            last: Talk::default(),
+            last_at: f32::MAX,
+            mouthed: None,
+            through: 1.0,
+            at: HUM,
+            said: 9.0,
+            led: 9.0,
+            rush: (Rush::S, 0, 0.0, 0.0),
             arc: Wander(0.0, 0.0),
             long: f32::MAX,
             swell: 0.0,
@@ -305,7 +338,7 @@ impl Singer {
         self.off = r.normal() * if self.alone { 4.0 } else { 9.0 };
         self.miss = r.normal() * if self.alone { 5.0 } else { 14.0 };
         self.rate = 5.45 + 0.42 * r.draw() + if low_voice(who) { -0.15 } else { 0.1 };
-        self.depth = 1.0 + 0.35 * r.draw();
+        self.depth = 1.0 + if self.alone { 0.15 } else { 0.35 } * r.draw();
         self.quick = 1.0 + 0.3 * r.draw();
         self.colour = [0.07 * r.draw(), 0.07 * r.draw()];
         // in a choir some voices stand out and others hide, which keeps it from sounding as one pipe
@@ -333,6 +366,8 @@ impl Singer {
         self.firm = 1.0;
         (self.shut, self.hold, self.draw) = ((say.onset != Onset::Open) as u8 as f32, say.onset.shape().0, 0.0);
         (self.vowel, self.hum) = (say.wanted(d), d.hum);
+        (self.talk, self.last, self.last_at, self.mouthed) = (Talk::default(), Talk::default(), f32::MAX, None);
+        (self.through, self.said, self.led, self.rush) = (1.0, 9.0, 9.0, (Rush::S, r.draw().to_bits() as usize, 0.0, 0.0));
         self.next = (0.5 + 0.5 * r.draw()) * 100.0;
         self.puff = 0.0;
         self.level = 0.0;
@@ -356,8 +391,13 @@ impl Singer {
         // and slides there more broadly, which is what makes a choir's change of chord soft
         let base = if self.alone { 0.1 } else { 0.24 };
         self.span = (base + 0.005 * far.min(12.0)) * (1.0 + 0.25 * r.draw()) / d.glide.max(0.05);
+        if say.led {
+            // the consonant hides the way: the vowel is there with its note
+            self.wait *= 0.5;
+            self.span *= 0.6;
+        }
         self.give = if far < 0.5 { 0.0 } else { (0.3 * (far - 1.5)).clamp(0.2, 2.8) * (1.0 + 0.3 * r.draw()) };
-        if again {
+        if again && !say.led {
             (self.way, self.span, self.give) = (0.0, 0.13, 6.0);
         }
         if far > 0.5 {
@@ -375,6 +415,33 @@ impl Singer {
     /// Tells the singer how long the note just begun will last.
     pub fn plan(&mut self, seconds: f32) {
         self.long = seconds;
+    }
+
+    /// Gives the words of the note just begun: its vowel ends after `until` seconds.
+    pub fn tell(&mut self, s: &Sung, until: f32, d: &Direct) {
+        let mut r = Rng(self.rng);
+        // mouths open and shut within some hundredths of a second of each other
+        let stray = if self.alone { 0.003 } else { 0.007 } * d.human;
+        if s.before[0] != Phone::None && !s.led {
+            self.talk = Talk::new(&s.before, s.vowel, f32::MAX);
+            self.mouthed = None;
+        } else if !s.led || self.talk.to == Phone::None {
+            self.talk = Talk::default();
+        }
+        self.last = Talk::new(&s.after, s.next, until);
+        self.last_at = until - self.last.seconds() + stray * r.normal().clamp(-2.0, 2.0);
+        self.rng = r.0;
+    }
+
+    /// Whether it has just sung the consonants of a note to come.
+    pub fn leads(&self) -> bool {
+        self.led < LED
+    }
+
+    /// The end of the vowel, for a note whose length was not known when it began.
+    pub fn until(&mut self, seconds: f32) {
+        self.last = self.last.pressed(seconds);
+        self.last_at = seconds - self.last.seconds();
     }
 
     /// For a voice that joins others who sing already: it steals in.
@@ -456,6 +523,8 @@ impl Singer {
         // the high notes and with the strength of the voice
         let bloom = 0.35 + 0.65 * ((self.sung - 0.05) / 0.45).clamp(0.0, 1.0);
         let high = 1.0 + 0.25 * ((self.pitch * 0.01 + 69.0 - REG_KEYS[low_voice(self.who) as usize][1]) / 12.0).clamp(-1.0, 1.5);
+        // a soloist's is as wide at the bottom of the voice as at the top
+        let high = if self.alone { 1.1 } else { high };
         let wide = high * (0.75 + 0.35 * self.power);
         let vib = self.vib.sin() * d.vibrato * self.depth * (1.0 + 0.24 * vw).max(0.1) * bloom * wide * (1.0 - 0.35 * moving);
         let h = d.human;
@@ -471,8 +540,35 @@ impl Singer {
         let a = 1.0 - (-dt / tau.max(0.001)).exp();
         self.env[0] += (want - self.env[0]) * a;
         self.env[1] += (self.env[0] - self.env[1]) * a;
-        let (_, hush, _, hiss) = self.say.onset.shape();
-        if ready {
+        let (_, hush, at, hiss) = self.say.onset.shape();
+        // words: the sounds at the end of the note begin in their time, and lead to the next vowel
+        if self.age >= self.last_at && !self.last.is_empty() {
+            (self.talk, self.last) = (self.last, Talk::default());
+            if let Some(v) = self.talk.to.vowel() {
+                self.say.vowel = Some(v);
+                self.led = 0.0;
+            }
+        }
+        self.mouthed = if self.talk.is_empty() { None } else { self.talk.step(dt) };
+        if self.mouthed.is_none() {
+            self.talk = Talk::default();
+        }
+        self.said = if self.mouthed.is_some() { 0.0 } else { self.said + dt };
+        self.led += dt;
+        let mut heard = 1.0;
+        let mut air = None;
+        if let Some(m) = &self.mouthed {
+            heard = if m.voice > -50.0 { 10f32.powf(m.voice / 20.0) } else { 0.0 };
+            air = m.air;
+            if m.shut > 0.0 {
+                self.at = m.at;
+            }
+            self.shut += (m.shut - self.shut) * (1.0 - (-dt / 0.009).exp());
+        } else if self.say.onset != Onset::Open {
+            self.at = at;
+        }
+        self.through += (heard - self.through) * (1.0 - (-dt / 0.006).exp());
+        if ready && self.mouthed.is_none() {
             self.hold -= dt;
             let (to, tau) = if self.hold > 0.0 { (self.firm, 0.014) } else { (0.0, 0.022) };
             self.shut += (to - self.shut) * (1.0 - (-dt / tau).exp());
@@ -510,23 +606,34 @@ impl Singer {
             self.rng = r.0;
             return;
         }
-        let strength = (self.power + d.swell + all.push + self.push * h + 0.06 * h * press).clamp(0.0, 1.0);
+        // a trained voice alone keeps its strength steadier than one in a crowd
+        let even = if self.alone { 0.4 } else { 1.0 };
+        let strength = (self.power + d.swell + all.push + even * h * (self.push + 0.06 * press)).clamp(0.0, 1.0);
         // twenty-two decibels between a whisper of a note and the full voice
         let up = (cents * 0.01 + 69.0 - REG_KEYS[low_voice(self.who) as usize][1]) / 12.0;
         let db = -22.0 * (1.0 - strength) - self.dip
             + 4.5 * up.clamp(-1.5, 1.5)
-            + 1.3 * h.min(1.5) * arc
+            + 1.3 * even * h.min(1.5) * arc
             + hush * self.shut
             + h.min(1.0) * swell;
-        self.gain = env * grown * (1.0 + 0.05 * h * press + 0.04 * vib / d.vibrato.max(1.0)) * 10f32.powf(db / 20.0);
+        let many = if self.alone { 0.0 } else { MANY };
+        // a consonant is there with the first breath, before the voice has opened
+        let (kind, blow) = air.map_or((self.rush.0, 0.0), |(k, db)| (k, 10f32.powf((db + many - 16.0 * (1.0 - strength)) / 20.0)));
+        let blow = if self.sings || env > 0.3 { blow } else { blow * env };
+        self.rush = (kind, self.rush.1, self.rush.3, blow);
+        self.gain = self.through * env * grown * (1.0 + 0.05 * h * press + 0.04 * vib / d.vibrato.max(1.0)) * 10f32.powf(db / 20.0);
         self.level = self.gain;
 
         // the mouth: vowel, register, strength
         // the air is there before the folds close on it
         self.hiss = (hiss * self.shut + 0.7 * (-self.sung / 0.05).exp() * want) * (0.3 + 0.7 * strength);
         let k = 1.0 - (-dt * if self.sung > 0.1 { 9.0 } else { 14.0 } * self.quick).exp();
-        for (v, to) in self.vowel.iter_mut().zip(self.say.wanted(d)) {
-            *v += (to - *v) * k;
+        // in and right after a consonant the mouth is quick
+        let fast_k = 1.0 - (-dt * if self.mouthed.is_some() { 60.0 } else { 34.0 }).exp();
+        let quick = if self.said < 0.15 { fast_k } else { k };
+        for (i, (v, to)) in self.vowel.iter_mut().zip(self.say.wanted(d)).enumerate() {
+            let to = self.mouthed.as_ref().map_or(to, |m| to + (m.place[i] - to) * m.pull);
+            *v += (to - *v) * quick;
         }
         self.hum += (d.hum - self.hum) * k;
         self.since += dt;
@@ -542,7 +649,9 @@ impl Singer {
                 reg += ((key - keys[i]) / (keys[i + 1] - keys[i])).clamp(0.0, 1.0);
             }
             // a voice opens as it swells and closes as it dies away
-            let dy = 1.0 + ((strength + 0.05 * h * arc + 0.03 * swell - 0.2) / 0.5).clamp(0.0, 1.0) - dark;
+            // among others one sings with less edge, so that the voices melt together
+            let effort = if self.alone { 1.0 } else { 0.7 };
+            let dy = effort + ((strength + 0.05 * h * arc + 0.03 * swell - 0.2) / 0.5).clamp(0.0, 1.0) - dark;
             let now = [
                 front,
                 open,
@@ -562,7 +671,7 @@ impl Singer {
                     (split(now[0], FRONT), split(now[1], OPEN), split(now[2], REGS), split(now[3], LAYERS));
                 // a consonant or humming: the shut mouth's response over the vowel's
                 let shut = if now[4] > 0.02 { now[4] } else { 0.0 };
-                let at = if self.shut > self.hum { self.say.onset.shape().2 } else { HUM };
+                let at = if self.shut > self.hum { self.at } else { HUM };
                 let mut xs: [&[f32]; 20] = [&[]; 20];
                 let mut ws = [0f32; 20];
                 let mut n = 0;
@@ -585,7 +694,7 @@ impl Singer {
                 // alone, a voice is heard this closely; among others, its wandering mouth is enough
                 let life = if self.alone { d.life } else { 0.0 };
                 for (w, (hz, oct, db)) in self.life.iter().zip(LIFE) {
-                    bell(&mut self.ir[..sh.len + 3], hz * std::f32::consts::TAU / sr, oct, db * life * w.1);
+                    bell(&mut self.ir[..sh.len + 3], hz * std::f32::consts::TAU / sr, oct, db * life * w.1, &mut [0.0; 2]);
                 }
             }
         }
@@ -620,6 +729,17 @@ impl Singer {
             self.next += self.period * (1.0 + jitter * rng.normal());
         }
         self.next -= n as f32;
+        let (kind, from, g0, g1) = self.rush;
+        if g0.max(g1) > 1e-5 {
+            let x = sh.rush(low_voice(self.who), kind);
+            for ((_, side), out) in ear.iter().zip([&mut *l, &mut *r]) {
+                for (j, y) in out[..n].iter_mut().enumerate() {
+                    let g = g0 + (g1 - g0) * j as f32 / n as f32;
+                    *y += g * side * x[(from + j) % x.len()];
+                }
+            }
+        }
+        self.rush.1 = (from + n) % sh.noise_len;
         const PUFF: usize = 512;
         while self.puff < n as f32 {
             let near = |x: f32, n: usize| (x.clamp(0.0, 1.0) * (n - 1) as f32).round() as usize;

@@ -46,11 +46,21 @@ export const muteTracks = (lanes: readonly number[], muted: boolean) =>
 /** An Instrument track and its channel share one insert: they are routed together (engine `sync_instrument_tracks`). */
 const linkedChannels = (lanes: readonly number[]) => lanes.flatMap(i => { const c = chanById(S.project.tracks[i].instrumentChannel ?? -1); return c ? [c] : []; });
 const linkedLanes = (cs: readonly Channel[]) => S.project.tracks.flatMap((x, i) => (cs.some(c => c.id === x.instrumentChannel) ? [i] : []));
+/** An instrument link needs a non-Master insert not claimed by another link. Recheck on
+ *  commit as well as when opening the menu: routing the whole selection must be atomic. */
+function allowedRoutes(linked: readonly number[]) {
+  if (!linked.length) return (_id: Id) => true;
+  const taken = new Set(S.project.tracks.flatMap((t, i) => t.instrumentChannel != null && i !== linked[0] ? [t.insert] : []));
+  return (id: Id) => linked.length === 1 && id !== 0 && !taken.has(id);
+}
+export const trackRoutes = (lanes: readonly number[]) => allowedRoutes(lanes.filter(i => S.project.tracks[i].instrumentChannel != null));
+export const channelRoutes = (cs: readonly Channel[]) => allowedRoutes(linkedLanes(cs));
 /** Whether a track or channel already has an insert that carries nothing else. */
 const ownsInsert = (what: Named) => !!linkedNames(rawOf(S.project), what).insert?.id;
 /** What *Each to its own insert* did, and how many it left as they were. */
 const sayOwn = (n: number, left: number) => say([n ? t('a.bk.ownDone', { n }) : '', left ? t('a.bk.ownLeft', { n: left }) : ''].filter(Boolean).join(' · '));
 export function routeTracks(lanes: readonly number[], insert: Id) {
+  if (!trackRoutes(lanes)(insert)) return say(t('a.bk.keepLink'));
   commit(real([...lanes.map(i => trackOp(i, { insert })), ...linkedChannels(lanes).map(c => chanOp(c, { insert }))]), 'Routing');
   routedTo(lanes.length, insert);
 }
@@ -136,6 +146,7 @@ export function groupChannels(cs: readonly Channel[], group: string | undefined)
 /** A Patcher's inner instruments play into its bus: their routing is the Patcher's. */
 export const routable = (cs: readonly Channel[]) => cs.every(c => patchBus(c) == null);
 export function routeChannels(cs: readonly Channel[], insert: Id) {
+  if (!channelRoutes(cs)(insert)) return say(t('a.bk.keepLink'));
   commit(real([...linkedLanes(cs).map(i => trackOp(i, { insert })), ...cs.map(c => chanOp(c, { insert }))]), t('c.mv.undoRoute'));
   routedTo(cs.length, insert);
 }

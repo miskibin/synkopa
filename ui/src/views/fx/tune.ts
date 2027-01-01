@@ -3,6 +3,7 @@
 // (needle = input offset in cents) and how much is being corrected (filled arc from 0),
 // a marker where the output lands, and a ribbon of the 12 notes showing the key/scale with
 // the current target lit. Nothing scrolls or rescales, so the picture stays put while singing.
+import { SANS } from '../../ui/font';
 import type { Fx } from '../../api/types';
 import type { FxFrame } from '../../api/telemetry';
 import { clamp } from '../../lib/format';
@@ -94,13 +95,13 @@ export class TuneViz implements Viz {
     g.fillText(tr('c.viz.targetNote'), leftW / 2, 22);
     const name = Number.isNaN(this.target) ? '—' : NOTE_NAMES[((this.target % 12) + 12) % 12];
     const oct = Number.isNaN(this.target) ? '' : String(Math.floor(this.target / 12) - 1);
-    g.font = `600 ${Math.round(clamp(mainH * 0.42, 44, 92))}px "Geist Variable", Geist, sans-serif`;
+    g.font = `600 ${Math.round(clamp(mainH * 0.42, 44, 92))}px ${SANS}`;
     g.fillStyle = rgba(on ? accent : T.fg3, vis);
     const nameW = g.measureText(name).width;
     const ny = mainH * 0.62;
     g.fillText(name, leftW / 2 - (oct ? 10 : 0), ny);
     if (oct) {
-      g.font = `500 ${Math.round(clamp(mainH * 0.16, 16, 30))}px "Geist Variable", Geist, sans-serif`;
+      g.font = `500 ${Math.round(clamp(mainH * 0.16, 16, 30))}px ${SANS}`;
       g.textAlign = 'left'; g.fillStyle = rgba(T.fg3, vis);
       g.fillText(oct, leftW / 2 - 10 + nameW / 2 + 3, ny);
       g.textAlign = 'center';
@@ -188,7 +189,7 @@ export class TuneViz implements Viz {
       g.beginPath(); g.roundRect(x, ry, pw, ribbonH - 6, 4);
       g.fillStyle = isT ? accent : inS ? rgba(accent, 0.13) : rgba(T.fg3, 0.05); g.fill();
       if (inS && !isT) { g.strokeStyle = rgba(accent, 0.35); g.lineWidth = 1; g.stroke(); }
-      g.font = '600 11px "Geist Variable", Geist, sans-serif'; g.textAlign = 'center';
+      g.font = '600 11px ' + SANS; g.textAlign = 'center';
       g.fillStyle = isT ? T.onBand : inS ? T.ink : rgba(T.fg3, 0.45);
       g.fillText(NOTE_NAMES[pcN], x + pw / 2, ry + (ribbonH - 6) / 2 + 4);
       if (k === 0) { g.fillStyle = isT ? T.onBand : accent; g.fillRect(x + pw / 2 - 6, ry + ribbonH - 10, 12, 2); }

@@ -118,6 +118,8 @@ pub struct Shared {
     pub choirs: crate::choir::bank::Views,
     /// The strings and the left hand of every sounding guitar.
     pub guitars: crate::guitar::bank::Views,
+    /// Fingerings and airflow of sounding flutes.
+    pub flutes: crate::flute::bank::Views,
     /// What the times in `keys` count from.
     born: Instant,
 }
@@ -328,6 +330,7 @@ impl Shared {
             pianos: Default::default(),
             choirs: Default::default(),
             guitars: Default::default(),
+            flutes: Default::default(),
             born: Instant::now(),
         }
     }
@@ -1166,6 +1169,11 @@ pub enum TargetRt {
         chan: Id,
         idx: usize,
     },
+    /// A flute channel's knob (index into `flute::params::KNOBS`).
+    Flute {
+        chan: Id,
+        idx: usize,
+    },
     /// An audio clip (index into `Timeline::clips`; `usize::MAX` while it does not play).
     ClipGain(usize),
     ClipPan(usize),
@@ -1273,6 +1281,8 @@ pub struct NoteRt {
     pub glide: f32,
     /// The string its player chose, 1 = the highest (see [`crate::model::Note::string`]).
     pub string: Option<u8>,
+    /// What a choir pronounces on it (see [`crate::choir::words`]).
+    pub sung: Option<crate::choir::words::Sung>,
 }
 
 impl NoteRt {
@@ -1309,6 +1319,8 @@ pub struct PatRt {
     /// Insert index of the track of the first clip that plays this pattern (where auditions
     /// of track-routed channels go while no pattern loops; the loop itself skips it).
     pub home: Option<usize>,
+    /// Whether some note opens with consonants, which a choir has to be told of ahead.
+    pub sings: bool,
 }
 
 /// A sampler channel's settings, resolved for the audio thread (see `SamplerState`).
@@ -2170,6 +2182,18 @@ pub enum Cmd {
         knobs: [f32; crate::guitar::params::N],
     },
     GuitarRemove(Id),
+    /// A flute channel's instrument, made off the audio thread (replaces one of the same channel).
+    FluteAdd(Box<crate::flute::FluteInst>),
+    FluteKnobs {
+        chan: Id,
+        knobs: [f32; crate::flute::params::N],
+    },
+    /// The room a flute channel stands in, worked out off the audio thread.
+    FluteRoom {
+        chan: Id,
+        ir: Arc<crate::piano::hall::Ir>,
+    },
+    FluteRemove(Id),
     /// A plugin-instrument channel's instance, made off the audio thread (replaces one of the
     /// same channel).
     PlugAdd(Box<PlugInst>),
@@ -2187,6 +2211,7 @@ pub enum Garbage {
     Room(Arc<crate::piano::hall::Ir>),
     Choir(Box<crate::choir::ChoirInst>),
     Guitar(Box<crate::guitar::GuitarInst>),
+    Flute(Box<crate::flute::FluteInst>),
     ResFx(Vec<crate::resonator::FxSlot>),
     Plug(Box<PlugInst>),
     Patch(Box<Patch>),
@@ -2995,6 +3020,9 @@ impl Rt {
                             if let Some(s) = self.synths.guitars.get(c.id) {
                                 s.all_notes_off();
                             }
+                            if let Some(s) = self.synths.flutes.get(c.id) {
+                                s.all_notes_off();
+                            }
                             if let Some(s) = self.plugs.get(c.id) {
                                 s.all_notes_off();
                             }
@@ -3309,6 +3337,10 @@ impl Rt {
                                 if let Some(s) = self.synths.guitars.get(chan) {
                                     s.key_down(key, vel, Dest::Insert(ins));
                                 }
+                            } else if ch.kind == VoiceKind::Flute {
+                                if let Some(s) = self.synths.flutes.get(chan) {
+                                    s.key_down(key, vel, Dest::Insert(ins));
+                                }
                             } else if ch.kind == VoiceKind::Plugin {
                                 if let Some(s) = self.plugs.get(chan) {
                                     s.key_down(key, vel, Dest::Insert(ins));
@@ -3465,6 +3497,26 @@ impl Rt {
                 Cmd::GuitarRemove(id) => {
                     if let Some(old) = self.synths.guitars.remove(id) {
                         self.trash(Garbage::Guitar(old));
+                    }
+                }
+                Cmd::FluteAdd(s) => {
+                    if let Some(old) = self.synths.flutes.add(s) {
+                        self.trash(Garbage::Flute(old));
+                    }
+                }
+                Cmd::FluteKnobs { chan, knobs } => {
+                    if let Some(s) = self.synths.flutes.get(chan) {
+                        s.set_knobs(&knobs);
+                    }
+                }
+                Cmd::FluteRoom { chan, ir } => {
+                    for old in self.synths.flutes.set_hall(chan, ir).into_iter().flatten() {
+                        self.trash(Garbage::Room(old));
+                    }
+                }
+                Cmd::FluteRemove(id) => {
+                    if let Some(old) = self.synths.flutes.remove(id) {
+                        self.trash(Garbage::Flute(old));
                     }
                 }
                 Cmd::ResFx(fx) => {
@@ -3691,6 +3743,8 @@ impl Rt {
                     }
                     if let Some(s) = self.synths.guitars.get(ch.id) {
                         s.choose(nt.string);
+                    } else if let Some(s) = self.synths.choirs.get(ch.id) {
+                        s.say(nt.sung);
                     }
                     play(
                         &mut self.voices,
@@ -3713,6 +3767,18 @@ impl Rt {
         }
         if !self.synths.guitars.is_empty() {
             foresee_pattern(&mut self.synths.guitars, tl, pat, la, span, b1, skip as usize + n, self.sr, bps);
+        }
+        if pat.sings && !self.synths.choirs.is_empty() {
+            // the consonants before a beat (this pass of the loop, or the next)
+            let ahead = f64::from(crate::choir::AHEAD * self.sr) * bps;
+            let pos = b1.rem_euclid(span);
+            for nt in pat.notes.iter().filter(|nt| nt.beat >= la && nt.beat < la + span && nt.origin >= la) {
+                let to = (nt.beat - la - pos).rem_euclid(span);
+                if to < ahead {
+                    let dest = tl.chans.get(nt.chan).map_or(0, |c| c.insert.unwrap_or(0));
+                    foretell(&mut self.synths, tl, nt, Dest::Insert(dest), 1.0, skip + n as u32 + (to / bps) as u32);
+                }
+            }
         }
         // MIDI clock in PAT mode too: the transport start (a pattern loop always begins at
         // its start), then pulses on the looped pattern phase
@@ -4134,6 +4200,9 @@ impl Rt {
                 if !self.synths.guitars.is_empty() {
                     self.foresee_song(b1.min(le), p + seg, le);
                 }
+                if !self.synths.choirs.is_empty() {
+                    self.foretell_song(b1.min(le), p + seg, le);
+                }
                 // MIDI clock (issue #477): the transport start once the downbeat is reached (a
                 // count-in runs first, silent to the slave), then `F8` at every 24th of a beat
                 // through the map — the slave hears the same tempo curve the audio does. The
@@ -4327,6 +4396,8 @@ impl Rt {
         self.synths.choirs.publish(&self.shared.choirs);
         self.synths.guitars.render(n, &mut g.track_bufs, &mut g.inserts, &mut g.track_dirty, &self.timeline.chans, self.pool.as_ref());
         self.synths.guitars.publish(&self.shared.guitars);
+        self.synths.flutes.render(n, &mut g.track_bufs, &mut g.inserts, &mut g.track_dirty, &self.timeline.chans, self.pool.as_ref());
+        self.synths.flutes.publish(&self.shared.flutes);
         if !self.plugs.is_empty() {
             let ctx = match pat_ctx {
                 Some(b) => ProcessCtx { sample_rate: sr, bpm: ctx_bpm, beat: b, playing: true },
@@ -4731,6 +4802,36 @@ impl Rt {
         });
     }
 
+    /// Tells the choirs the syllables of the song that begin soon after beat `b1` (`at` samples into
+    /// this block): their consonants come before the beat. `end`: where the song, or its loop, turns
+    /// back.
+    fn foretell_song(&mut self, b1: f64, at: usize, end: f64) {
+        let tl = &*self.timeline;
+        let tempo = &tl.tempo;
+        let last = (b1 + f64::from(crate::choir::AHEAD) * tempo.bpm_at(b1) / 60.0).min(end);
+        for c in tl.clips.iter().filter(|c| c.end > b1 && c.start < last) {
+            let ClipSrc::Pat(pi) = &c.src else { continue };
+            let Some(pat) = tl.pats.get(*pi).filter(|p| p.len > 0.0 && p.sings) else { continue };
+            let Some(gain) = self.graph.tracks.get(c.track).filter(|t| t.on).map(|t| t.gain) else { continue };
+            let base = c.start - c.offset;
+            let (lo, hi) = (b1.max(c.start), last.min(c.end));
+            for r in ((lo - base) / pat.len).floor() as i64..=((hi - base) / pat.len).floor() as i64 {
+                for nt in pat.notes.iter() {
+                    let nb = base + r as f64 * pat.len + nt.beat;
+                    let src = nb - (nt.beat - nt.origin);
+                    if nb >= lo && nb < hi && src >= c.start && src < c.end {
+                        let (dest, gain) = match tl.chans.get(nt.chan).and_then(|c| c.insert) {
+                            None => (Dest::Track(c.track), 1.0),
+                            Some(k) => (Dest::Insert(k), gain),
+                        };
+                        let delay = (tempo.seconds_between(b1, nb) * f64::from(self.sr)) as u32 + at as u32;
+                        foretell(&mut self.synths, tl, nt, dest, gain, delay);
+                    }
+                }
+            }
+        }
+    }
+
     fn schedule(&mut self, b0: f64, b1: f64, at: usize, n: usize, bps: f64, spb: f64) {
         let chase = std::mem::take(&mut self.chase_notes);
         // beat → frames goes through the map: with ramps the segment-start spb is only the
@@ -4887,6 +4988,8 @@ impl Rt {
                                     }
                                     if let Some(s) = self.synths.guitars.get(ch.id) {
                                         s.choose(nt.string);
+                                    } else if let Some(s) = self.synths.choirs.get(ch.id) {
+                                        s.say(nt.sung);
                                     }
                                     play(
                                         &mut self.voices,
@@ -5079,6 +5182,10 @@ pub(crate) fn play(
         if let Some(s) = synths.guitars.get(ch.id) {
             s.note(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel, dest, pan, gain, fine);
         }
+    } else if ch.kind == VoiceKind::Flute {
+        if let Some(s) = synths.flutes.get(ch.id) {
+            s.note(delay, (end.seconds().unwrap_or_default().max(0.0) * sr) as u32, key, vel, dest, pan, gain, fine);
+        }
     } else if ch.kind == VoiceKind::Plugin {
         // the level on top goes to the instance's output, not into the velocity (a plugin's
         // velocity changes its timbre)
@@ -5120,6 +5227,16 @@ fn foresee_pattern(
     });
 }
 
+/// Tells the choir `nt` belongs to that it comes in `delay` samples, if it opens with a consonant.
+fn foretell(synths: &mut SynthBank, tl: &Timeline, nt: &NoteRt, dest: Dest, gain: f32, delay: u32) {
+    let Some(sung) = nt.sung.filter(|s| s.lead() > 0.0) else { return };
+    let plays = |c: &&ChanRt| c.on && !c.frozen && c.midi_out.is_none() && crate::chanfunc::in_range(&c.func, nt.key);
+    let Some(ch) = tl.chans.get(nt.chan).filter(plays) else { return };
+    if let Some(s) = synths.choirs.get(ch.id) {
+        s.coming(delay, nt.key, nt.vel, dest, nt.pan, gain, nt.fine, sung);
+    }
+}
+
 /// Whether `nt` will pluck a string of guitar channel `chan`.
 fn foreseen(tl: &Timeline, nt: &NoteRt, chan: Id) -> bool {
     !nt.slide
@@ -5149,6 +5266,11 @@ fn slide(voices: &mut VoicePool, synths: &mut SynthBank, ch: &ChanRt, delay: u32
         }
         VoiceKind::Guitar => {
             if let Some(s) = synths.guitars.get(ch.id) {
+                s.slide(delay, key, len.max(0.0) as u32);
+            }
+        }
+        VoiceKind::Flute => {
+            if let Some(s) = synths.flutes.get(ch.id) {
                 s.slide(delay, key, len.max(0.0) as u32);
             }
         }
@@ -6228,6 +6350,11 @@ fn write_target(
         }
         TargetRt::Guitar { chan, idx } => {
             if let (Some(s), Some(k)) = (synths.guitars.get(chan), crate::guitar::params::KNOBS.get(idx)) {
+                s.set_knob(idx, k.denorm(v));
+            }
+        }
+        TargetRt::Flute { chan, idx } => {
+            if let (Some(s), Some(k)) = (synths.flutes.get(chan), crate::flute::params::KNOBS.get(idx)) {
                 s.set_knob(idx, k.denorm(v));
             }
         }

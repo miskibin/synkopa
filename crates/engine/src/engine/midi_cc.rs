@@ -294,6 +294,11 @@ fn project_value(p: &Project, target: &AutoTarget) -> Option<f32> {
                 let i = crate::guitar::params::index_of(param).filter(|i| crate::guitar::params::KNOBS[*i].live)?;
                 crate::guitar::params::KNOBS[i].norm(guitar.values()[i])
             }
+            AutoTarget::Flute { chan_id, param } => {
+                let ChannelSrc::Flute { flute } = &channel(*chan_id)?.src else { return None };
+                let i = crate::flute::params::index_of(param).filter(|i| crate::flute::params::KNOBS[*i].live)?;
+                crate::flute::params::KNOBS[i].norm(flute.values()[i])
+            }
             AutoTarget::Resonator { chan_id, param } => {
                 let ChannelSrc::Resonator { resonator: r } = &channel(*chan_id)?.src else { return None };
                 match param.as_str() {
@@ -504,6 +509,11 @@ pub(super) fn resend_unbound(c: &mut Core) -> bool {
                     send(c, Cmd::GuitarKnobs { chan: chan_id, knobs });
                 }
             }
+            AutoTarget::Flute { chan_id, .. } => {
+                if let Some((knobs, _)) = c.flutes.get(&chan_id).copied() {
+                    send(c, Cmd::FluteKnobs { chan: chan_id, knobs });
+                }
+            }
             // the rest live in the timeline, rebuilt from the project with the bindings; a
             // hosted plugin keeps its parameters itself (editor, slider and saved state agree)
             _ => {}
@@ -666,6 +676,17 @@ pub(super) fn set_project_value(p: &mut Project, target: &AutoTarget, v: f32) ->
             let res = put(guitar.get_mut(k.id)?, k.denorm(v), params_d);
             if res.is_some() {
                 guitar.preset = None;
+            }
+            res
+        }
+        AutoTarget::Flute { chan_id, param } => {
+            let ChannelSrc::Flute { flute } = &mut p.channels.iter_mut().find(|c| c.id == *chan_id)?.src else {
+                return None;
+            };
+            let k = crate::flute::params::KNOBS.iter().find(|k| k.id == param && k.live)?;
+            let res = put(flute.get_mut(k.id)?, k.denorm(v), params_d);
+            if res.is_some() {
+                flute.preset = None;
             }
             res
         }

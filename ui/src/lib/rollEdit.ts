@@ -4,6 +4,7 @@
 // `v` velocity 0..1.
 import { TOTAL_BEATS, type Channel, type Id, type Note } from '../api/types';
 import { fmtBbs } from './format';
+import { lyricLine } from './lyrics';
 import { keyOf, rollSnapName, velOf } from './pattern';
 import { NOTE_NAMES } from './pitch';
 import { clampLen, clampPos, type ZLimits, type ZRange } from './zoomBar';
@@ -169,8 +170,8 @@ export function readProps(notes: readonly Note[], idx: readonly number[], chan: 
     len: ls.size === 1 ? [...ls][0] : null,
     start: Math.min(...ns.map(n => n.step)),
     key: Math.min(...ns.map(n => keyOf(n, chan))),
-    // the first selected note's syllable (the bake sings one lyric per note)
-    lyric: ns.length ? ns[0].lyric ?? null : null,
+    // the syllables, as one line
+    lyric: lyricLine(notes, idx),
   };
 }
 

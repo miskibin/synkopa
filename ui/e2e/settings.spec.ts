@@ -187,3 +187,24 @@ test('Audio lists every ASIO driver and keeps the chosen one', async ({ app }) =
   await expect(output.locator('option')).toHaveCount(3);
   await expect(output).toHaveValue('Realtek ASIO');
 });
+
+test('Look: the interface font changes at once, and a font that is not there changes nothing', async ({ app }) => {
+  await app.getByRole('menuitem', { name: 'File', exact: true }).click();
+  await app.getByRole('menuitem', { name: 'Settings…', exact: true }).click();
+  const settings = app.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('tab', { name: 'Look' }).click();
+  const font = settings.getByRole('combobox', { name: 'Font', exact: true });
+  const family = () => app.locator('.app').first().evaluate(el => getComputedStyle(el).fontFamily);
+  const geist = await family();
+  await font.selectOption('system-ui');
+  await expect.poll(family).toMatch(/^system-ui/);
+  await font.selectOption({ label: 'Other…' });
+  const name = settings.getByRole('textbox', { name: 'Font name' });
+  await name.fill('No Such Font 123');
+  await name.press('Enter');
+  await expect(settings.getByRole('alert')).toContainText('No Such Font 123');
+  await expect.poll(family).toMatch(/^system-ui/);
+  await font.selectOption({ label: 'Geist' });
+  await expect(name).toHaveCount(0);
+  await expect.poll(family).toBe(geist);
+});

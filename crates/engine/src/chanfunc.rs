@@ -750,6 +750,11 @@ fn key_on(o: &mut Out, ch: &ChanRt, idx: usize, dest: Dest, key: u8, vel: f32) {
                 s.key_down(key, vel, dest);
             }
         }
+        VoiceKind::Flute => {
+            if let Some(s) = o.synths.flutes.get(ch.id) {
+                s.key_down(key, vel, dest);
+            }
+        }
         VoiceKind::Plugin => {
             if let Some(s) = o.plugs.get(ch.id) {
                 s.key_down(key, vel, dest);

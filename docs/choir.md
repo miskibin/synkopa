@@ -23,8 +23,20 @@ convolution). Up to 24 notes of 16 singers per channel.
   same for one note.
 - **One line** takes the voice over from the last note whatever its length: a soloist never sings two notes.
 - **A held note lives**: vibrato that comes in late and at each singer's own rate, slow drift of pitch and
-  strength, and small movements of the colour. In a section the singers differ in all of it.
+  strength, and small movements of the colour. In a section the singers differ in all of it. A soloist's vibrato
+  is as wide low in the voice as high, and holds its strength more evenly than a singer in a section.
+- **A section is not a stack of soloists.** With four or more singers on a note each sings with less edge, and a
+  wide bell (`SOFT`, -4.5 dB at 1.75 kHz) thins the range where the partials of many voices beat against each
+  other, which sounds rough. The vibrato stays: narrowing it lowers the roughness further but sounds like an organ.
 - **Text**: a soft *ma* or *la* on every new note, or a line of Italian words whose vowels lean towards the pad's.
+- **Lyrics** (`latin.rs`, `words.rs`): with `lyrics` on (a beta, off by default), notes with a `lyric` are sung as church Latin, whatever `text` says. The
+  letters of a syllable become sounds; each has a length, how the mouth shuts, where the tongue heads for, and
+  the air or the burst it makes (`Phone::form`, after measurements of spoken Italian). The vowel starts on the
+  beat: when the timeline is built, `join` hands the consonants that open a syllable to the note before it. After
+  a rest there is none, so the engine tells the choir of the note up to `AHEAD` seconds early
+  (`ChoirInst::coming`). Where nobody could know, as when playback starts on the note, they are sung on the beat.
+  Consonants take at most 45 % of a note. What makes them readable is mostly the way of the mouth to and from
+  them, not their noise.
 - **Breath**: singers who rested before a phrase draw breath for it.
 
 Two renders of one song are identical.
@@ -40,6 +52,7 @@ Two renders of one song are identical.
 | `singer` | 1..4 | 1 | voice: which of the four of the part leads |
 | `text` | 0..3 | 0 | Vowel, Ma, La, Words |
 | `solo` | 0..1 | 0 | One line |
+| `lyrics` | 0..1 | 0 | Latin lyrics (beta): sing the lyrics of the notes; a preset leaves it as it is |
 | `front` | 0..100 % | 50 | the vowel's tongue, back to front |
 | `open` | 0..100 % | 95 | the vowel's mouth, closed to open |
 | `hum` | 0..100 % | 0 | Hum |
@@ -71,6 +84,8 @@ Mouth, vowel plane and stage draw what the engine's singers do, from the telemet
 whether they draw breath. At rest they show how the choir stands ready.
 
 ## Listening checks
+
+An `on` line may end with a syllable (`0.5 on 69 80 1.0 ve-`), `_` to hold the last one.
 
 ```sh
 cargo run --release -p wave-engine --example choir_render -- events.txt out.wav [preset=Soprano] [knob=value ...]

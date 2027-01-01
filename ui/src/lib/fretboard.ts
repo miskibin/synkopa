@@ -1,5 +1,6 @@
 // The Synkopa Guitar's picture: a classical guitar from nut to bridge, its frets where they are on
 // a real one, the highest string on top as in a tablature. What moves comes from the engine.
+import { SANS } from '../ui/font';
 import { FRETS, STRINGS, stringAt } from './guitar';
 
 type G = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -186,7 +187,7 @@ function fingerboard(g: G, n: Neck) {
     bar(g, x - 1.5, mid - e, 2.8, 2 * e, shine, 1);
   }
   g.save(); shadow(g, 1, 2, '#000');
-  g.font = '500 10px system-ui, sans-serif'; g.textAlign = 'center';
+  g.font = '500 10px ' + SANS; g.textAlign = 'center';
   for (const f of [3, 5, 7, 9, 12, 15]) {
     const x = (xOf(n, f - 1) + xOf(n, f)) / 2;
     g.fillStyle = f === 15 ? '#ffdfab' : '#b6afa4'; g.fillText(String(f), x, mid + edge(x) + 20);

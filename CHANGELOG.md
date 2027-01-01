@@ -12,10 +12,16 @@ shown in the app after an update and is published as the release notes (see
 - **Work on many tracks, mixer inserts or channels at once.** Shift+click takes a range and Ctrl+click single Playlist tracks (in the mixer, Shift+click and Ctrl+Shift+click). Right-click the selection to delete, colour, mute, route or group all of them in one undo step. **Select unused** finds the ones nothing uses, so an old project is tidy in a few clicks.
 - **Audio straight to the Playlist.** **File → Import → Audio to the Playlist…** puts the files you pick at the song position, one free track each.
 - **Stem Fission on Apple silicon uses the Mac's GPU.** The first separation checks the GPU against the processor; if the GPU fails or gets it wrong, the processor does the work.
+- **Synkopa Flute** plays concert flute, alto, wooden traverso and piccolo without samples. Overlap notes for a slur or leave a gap for a fresh attack. Eight presets range from Close Whisper to Three Flutes.
+- **Synkopa Choir can sing words, in Latin (beta).** Turn on **Latin lyrics** in its window, double-click a note in the Piano roll, type `Ave verum corpus` into **Lyric**, and the line is split into syllables and laid on your notes. The choir sings each vowel on the beat and the consonants just before it, with the pronunciation of church Latin. The consonants still sound a little artificial, so it is off until you turn it on.
+- **Lyrics show on the notes in the Piano roll**, and a whole line can be typed at once: each syllable goes to the next note or chord.
+- **♯, ♭ and ♮ buttons in the Score view.** Select notes and click one, or click it first and write the next note. The note stays on its line, so a D becomes D♭ and not C♯, on the page and in a MusicXML export.
+- **Choose the interface font.** Settings → Look → **Font** has the system font, common fonts found on your computer, and any other installed one by name.
 
 ### Changed
 
 - **Split by channel leaves nothing unrouted.** Every channel without a mixer insert gets its own, still playing through the insert the track had. The track, the channel and the insert now share one name.
+- **Synkopa Choir sounds softer.** A choir or a section sings with less edge, so big chords no longer sound rough. The Soprano, Alto, Tenor and Baritone presets have a wider vibrato and hold their loudness more evenly. Songs that already use the choir will sound a little different.
 
 ### Fixed
 

@@ -20,6 +20,7 @@ import { transitionNames, variationNames, type TransitionArgs, type VariationArg
 import type { Backend, EventMap, OsDropEvent, PluginChan, PluginStrip } from './backend';
 import { MockChoirs } from './mockChoirs';
 import { MockGuitars } from './mockGuitars';
+import { MockFlutes } from './mockFlutes';
 import { MockPianos } from './mockPianos';
 import { encodeFrame, SCOPE_LEN, SPEC_BANDS, type EncFx } from './telemetry';
 import { BUILTIN, demoProject, emptyProject, mockCatalog, sketchProject } from './mockData';
@@ -515,6 +516,7 @@ export class MockBackend implements Backend {
   private pianos = new MockPianos();
   private choirs = new MockChoirs();
   private guitars = new MockGuitars();
+  private flutes = new MockFlutes();
   private srcMeta = new Map<Id, MockSource>();
   private takeN = 0;
   private kits = [
@@ -854,13 +856,13 @@ export class MockBackend implements Backend {
   async transportStop() {
     this.interruptChordAudition();
     this.finishRec();
-    this.keysDown = []; // Stop lets every key go
+    this.releaseKeys(); // Stop lets every key go
     this.tr = { ...this.tr, playing: false };
     this.overriddenAutos.clear(); // like the engine: a stopped transport re-arms every automation
     this.changedTransport();
   }
   /** Like the engine's Silence: the preview stops (the mock renders no tails to cut). */
-  async transportSilence() { this.replacePreview(null); this.keysDown = []; }
+  async transportSilence() { this.replacePreview(null); this.releaseKeys(); }
   async transportSet(patch: Partial<TransportDto>) {
     const wasRec = this.tr.rec;
     // like the engine: one capturer stays on (audio, notes or automation)
@@ -1023,7 +1025,7 @@ export class MockBackend implements Backend {
       const off = r.sent - p0; r.sent = r.peaks.length / 2;
       rec = { track: r.track, clipStart: pass ? r.lap![0] : r.clipStart, seconds: (r.peaks.length / 2 - p0) / 100, peakOffset: off, peaks: r.peaks.slice((off + p0) * 2) };
     }
-    for (const shown of [this.pianos, this.choirs, this.guitars]) {
+    for (const shown of [this.pianos, this.choirs, this.guitars, this.flutes]) {
       shown.step(this.p, playing ? beat : null, this.patPlay && patBeat >= 0 ? { id: this.patPlay.id, beat: patBeat } : null, this.keysDown);
     }
     let previewPos = -1;
@@ -1037,7 +1039,7 @@ export class MockBackend implements Backend {
     if (playing && this.assist) this.assistHeard += 1 / 60;
     this.teleCb(encodeFrame({ seq, beat, playing, recording: !!this.rec && this.rawBeat() >= (this.rec?.clipStart ?? 0), previewing: !!this.preview,
       inLevel, previewPos, cpu: playing ? 0.12 + 0.03 * Math.random() : 0.02, ins, fx, rec, patBeat, underruns: this.underrunTotal,
-      collisions: this.fakeCollisions(), patCount: this.patPlay ? this.patCount() : 0, patRec: this.patRecFrame(), pianos: this.pianos.frame(), choirs: this.choirs.frame(), guitars: this.guitars.frame(),
+      collisions: this.fakeCollisions(), patCount: this.patPlay ? this.patCount() : 0, patRec: this.patRecFrame(), pianos: this.pianos.frame(), choirs: this.choirs.frame(), guitars: this.guitars.frame(), flutes: this.flutes.frame(),
       chordAuditionId: this.chordAuditionId, chordAuditionPos: this.chordAudition ? previewPos : -1 }));
   }
   /** The pattern recording's notes for this frame (engine `pat_rec_frame`): finished ones once, held ones growing. */
@@ -3747,8 +3749,12 @@ export class MockBackend implements Backend {
     // over a pattern loop it goes where the loop goes (rt.rs `Cmd::Audition`)
     const ins = this.patPlay ? c.insert ?? 0 : c.insert ?? (a.pattern != null ? this.patHome(a.pattern) : null) ?? (heard ? this.patHome(heard.id) : null) ?? 0;
     this.flash.set(ins, performance.now());
-    const shown = c.kind === 'piano' ? this.pianos : c.kind === 'choir' ? this.choirs : c.kind === 'guitar' ? this.guitars : null;
+    const shown = c.kind === 'piano' ? this.pianos : c.kind === 'choir' ? this.choirs : c.kind === 'guitar' ? this.guitars : c.kind === 'flute' ? this.flutes : null;
     shown?.strike(c.id, a.key ?? c.root, a.vel ?? 0.8, this.keysDown.some(n => n.ch === a.ch && n.key === a.key) ? Infinity : 0.35);
+  }
+  private releaseKeys() {
+    this.keysDown = [];
+    this.flutes.syncKeys(this.keysDown);
   }
   async typingNote(a: { ch: Id; key: number; vel?: number; on: boolean; string?: number }) {
     if (a.on && a.string) this.guitars.choose(a.ch, a.string);
@@ -3757,6 +3763,7 @@ export class MockBackend implements Backend {
     const key = { ch: a.ch, key: a.key, vel: Math.round(Math.min(1, Math.max(0, a.vel ?? 0.8)) * 127) };
     this.keysDown = this.keysDown.filter(n => !same(n));
     if (a.on) this.keysDown.push({ ...key, start: -Infinity, end: -Infinity });
+    else this.flutes.syncKeys(this.keysDown);
     if (r && this.patPlay?.id === r.id) {
       const at = this.patRecBeat(), i = r.open.findIndex(same);
       if (i >= 0) { const n = endNote(r.open.splice(i, 1)[0], at, r); if (n) r.done.push(n); }
@@ -3774,7 +3781,7 @@ export class MockBackend implements Backend {
     // like the engine: a jump inside the loop that plays does not count in again
     const jump = id != null && this.patPlay?.id === id;
     this.finishPatRec();
-    if (jump || (id == null && this.patPlay)) this.keysDown = []; // both cut what the keys sound
+    if (jump || (id == null && this.patPlay)) this.releaseKeys(); // both cut what the keys sound
     this.patPlay = id == null ? null : { id, t0: performance.now(), from: Math.max(0, from), range: r ? { a: r.a, b: r.b } : null, count: 0, grow: false };
     if (this.patPlay && this.beginPatRec(jump ? 'jump' : 'start')) {
       const pt = this.p.patterns.find(x => x.id === id)!;
