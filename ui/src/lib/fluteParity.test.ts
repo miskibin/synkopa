@@ -1,8 +1,8 @@
-// The flute's knobs and presets live in Rust (`crates/engine/src/flute/params.rs`) and in
+// The flute's knobs and presets live in Rust (`crates/instruments/src/flute/params.rs`) and in
 // `lib/flute.ts`: this reads the Rust source, so the two cannot drift apart.
 import { describe, expect, it } from 'vitest';
 import { fluteBodies, FLUTE, FLUTE_KNOBS, FLUTE_PRESETS } from './flute';
-import source from '../../../crates/engine/src/flute/params.rs?raw';
+import source from '../../../crates/instruments/src/flute/params.rs?raw';
 
 describe('Synkopa Flute settings', () => {
   it('match the engine', () => {

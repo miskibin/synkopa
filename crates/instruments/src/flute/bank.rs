@@ -1,6 +1,6 @@
 //! Fingerings and air pressure, one atomic snapshot per instrument.
 use super::FluteInst;
-use crate::{instbank::InstBank, model::Id};
+use crate::{instbank::InstBank, Id};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 pub const MAX_FLUTES: usize = 32;

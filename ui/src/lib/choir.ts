@@ -1,4 +1,4 @@
-// The Synkopa Choir's knobs and factory presets, as `crates/engine/src/choir/params.rs` has them
+// The Synkopa Choir's knobs and factory presets, as `crates/instruments/src/choir/params.rs` has them
 // (compared by choirParity.test.ts), and what its panel reads from the telemetry.
 import type { ChoirParam, ChoirState } from '../api/types';
 import { knobTable, tableKnob as k, type KnobPreset, type TableKnob } from './knobTable';

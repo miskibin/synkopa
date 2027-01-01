@@ -1,7 +1,7 @@
 # Synkopa Choir
 
 Built-in soloists and choir, channel kind `choir`, computed singer by singer while they sing. There are no
-samples in it and nothing to install: `crates/engine/src/choir/`, with a 46 kB table of numbers.
+samples in it and nothing to install: `crates/instruments/src/choir/`, with a 46 kB table of numbers.
 
 ## Sound engine
 

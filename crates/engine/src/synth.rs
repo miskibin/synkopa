@@ -82,16 +82,7 @@ pub enum VoiceKind {
     },
 }
 
-/// Where a voice plays.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Dest {
-    /// A playlist track (then its fader and its insert).
-    Track(usize),
-    /// Straight into a mixer insert (by index).
-    Insert(usize),
-    /// The metronome bus.
-    Click,
-}
+pub use wave_instruments::{pan_gains, Dest};
 
 /// Every note-on of the block with where it plays and its frame offset, for effects that a
 /// note triggers (Pump's MIDI trigger: `Processor::note_ons`). Fixed size, filled by `rt::play`
@@ -591,12 +582,6 @@ fn res_fx_for(res_fx: &mut [crate::resonator::FxSlot], chan: Id, dest: Dest) -> 
         Err(_) => return None,
     };
     res_fx[i].effect.as_deref_mut()
-}
-
-/// Balance pan law shared with the mixer: the far side is attenuated linearly.
-#[inline]
-pub fn pan_gains(pan: f32) -> (f32, f32) {
-    (if pan > 0.0 { 1.0 - pan } else { 1.0 }, if pan < 0.0 { 1.0 + pan } else { 1.0 })
 }
 
 /// Ends a held voice: its release (the channel's release time) starts now. A sampler with its

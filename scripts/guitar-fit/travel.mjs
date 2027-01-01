@@ -55,4 +55,4 @@ const pieces = cuts.flatMap(([name, starts]) => {
     throw Error('Expected 48 kHz stereo 16-bit audio')
   return starts.map(t => scrape(wave, t))
 })
-writeFileSync('crates/engine/src/guitar/travel.bin', Buffer.concat(pieces))
+writeFileSync('crates/instruments/src/guitar/travel.bin', Buffer.concat(pieces))

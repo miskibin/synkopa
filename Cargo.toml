@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/engine",
+    "crates/instruments",
     "crates/audio-io",
     "crates/session",
     "crates/cli",
@@ -72,6 +73,7 @@ uuid = { version = "1", features = ["v4"] }
 dirs = "6"
 
 wave-engine = { path = "crates/engine" }
+wave-instruments = { path = "crates/instruments" }
 wave-audio-io = { path = "crates/audio-io" }
 wave-audio-file = { path = "crates/audio-file" }
 wave-plugin-scan = { path = "crates/plugin-scan" }

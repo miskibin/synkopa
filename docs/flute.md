@@ -48,14 +48,14 @@ is the room return. All twelve knobs accept automation and MIDI links. The body 
 
 ## Engine
 
-The channel kind is `flute`. [The knob table](../crates/engine/src/flute/params.rs)
+The channel kind is `flute`. [The knob table](../crates/instruments/src/flute/params.rs)
 defines its ranges and presets. Each player has up to sixteen partials with independent level variation.
 The upper partials fade out near the sample rate limit or 11.6 kHz.
 Three damped resonances shape turbulent air, modulated by the fundamental.
 During a slur the first three modes of the old fingering fade as the new
 modes enter. Spectrum and noise filters follow more slowly than pitch.
 Each player's pressure shapes the colour, pitch, breath and vibrato.
-[The measured levels](../crates/engine/src/flute/levels.rs) are interpolated in dB
+[The measured levels](../crates/instruments/src/flute/levels.rs) are interpolated in dB
 by pitch and pressure. Synthesis uses no audio files. Like the piano, the instrument
 uses the shared hall, instrument bank and binary telemetry.
 

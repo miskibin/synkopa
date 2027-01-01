@@ -1,6 +1,6 @@
-"""Cuts the hand's own sounds out of a guitar recording into crates/engine/src/guitar/touch.bin.
+"""Cuts the hand's own sounds out of a guitar recording into crates/instruments/src/guitar/touch.bin.
 
-    python touch.py lagrima.wav lagrima.csv ../../crates/engine/src/guitar/touch.bin [preview.wav]
+    python touch.py lagrima.wav lagrima.csv ../../crates/instruments/src/guitar/touch.bin [preview.wav]
 
 `lagrima.csv`: where its notes are. The strings' partials are
 taken out of the spectrogram; what is left between two notes (skin, nails, the hand on the wood) is

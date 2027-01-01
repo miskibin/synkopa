@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 
 use super::{GuitarInst, STRINGS};
 use crate::instbank::InstBank;
-use crate::model::Id;
+use crate::Id;
 
 /// Guitar channels the audio thread can hold.
 pub const MAX_GUITARS: usize = 32;

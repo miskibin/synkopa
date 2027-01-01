@@ -318,7 +318,7 @@ Music made with Synkopa Instruments contains these recordings: credit them as th
 ## Salamander Grand Piano (Synkopa Piano)
 
 Synkopa Piano contains no recordings. The table of string frequencies, decays and levels it computes its
-sound from (`crates/engine/src/piano/table.bin`) was derived from the same
+sound from (`crates/instruments/src/piano/table.bin`) was derived from the same
 [Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm,
 licensed [CC-BY-3.0](https://creativecommons.org/licenses/by/3.0/): measured, smoothed and revoiced (see
 `docs/piano.md`).
@@ -326,14 +326,14 @@ licensed [CC-BY-3.0](https://creativecommons.org/licenses/by/3.0/): measured, sm
 ## VocalSet (Synkopa Choir)
 
 Synkopa Choir contains no recordings. The table of levels it computes its voices from
-(`crates/engine/src/choir/table.bin`) was derived from
+(`crates/instruments/src/choir/table.bin`) was derived from
 [VocalSet: A Singing Voice Dataset](https://zenodo.org/records/1442513) by Julia Wilkins, Prem Seetharaman,
 Alison Wahl and Bryan Pardo, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): measured,
 smoothed and revoiced (see `docs/choir.md`).
 
 ## Synkopa Guitar
 
-* **Sounds of the hands** (`crates/engine/src/guitar/touch.bin`, `travel.bin`): 44 short excerpts, up to a
+* **Sounds of the hands** (`crates/instruments/src/guitar/touch.bin`, `travel.bin`): 44 short excerpts, up to a
   third of a second each, of "Lágrima" (Francisco Tárrega) and "Romance" played by **Mark Bodino** on
   [Classical Guitar Works](https://archive.org/details/jamendo-170782), licensed
   [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Changed: cut, the partials of the notes removed,

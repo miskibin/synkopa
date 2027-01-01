@@ -7060,6 +7060,7 @@ dependencies = [
  "thiserror 2.0.21",
  "wave-audio-file",
  "wave-community-dsp",
+ "wave-instruments",
  "wave-stretch",
  "wide",
  "zip",
@@ -7075,6 +7076,15 @@ dependencies = [
  "wave-engine",
  "wave-rmvpe",
  "zip",
+]
+
+[[package]]
+name = "wave-instruments"
+version = "0.4.0"
+dependencies = [
+ "realfft",
+ "serde",
+ "wide",
 ]
 
 [[package]]

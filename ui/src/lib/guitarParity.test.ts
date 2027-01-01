@@ -1,9 +1,9 @@
-// The guitar's knobs and presets live in Rust (`crates/engine/src/guitar/params.rs`) and in
+// The guitar's knobs and presets live in Rust (`crates/instruments/src/guitar/params.rs`) and in
 // `lib/guitar.ts`: this reads the Rust source, so the two cannot drift apart.
 import { describe, expect, it } from 'vitest';
 import { fretAt, neck, xOf, yOf } from './fretboard';
 import { GUITAR, GUITAR_KNOBS, GUITAR_PRESETS, stringAt } from './guitar';
-import source from '../../../crates/engine/src/guitar/params.rs?raw';
+import source from '../../../crates/instruments/src/guitar/params.rs?raw';
 
 describe('Synkopa Guitar settings', () => {
   it('match the engine', () => {

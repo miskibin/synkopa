@@ -1,7 +1,7 @@
 # Synkopa Guitar (beta)
 
 Built-in classical guitar, channel kind `guitar`, computed string by string while it plays, with nothing to
-install: `crates/engine/src/guitar/`. The strings, the box and the room are calculated. Only the hands use
+install: `crates/instruments/src/guitar/`. The strings, the box and the room are calculated. Only the hands use
 recordings (`touch.bin`, 293 kB, and `travel.bin`, 40 kB).
 
 It is a **beta**: it plays and is saved like any instrument, but its sound may still change between versions, and

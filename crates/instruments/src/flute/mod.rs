@@ -6,9 +6,8 @@ mod levels;
 pub mod params;
 mod voice;
 use crate::instbank::{Inst, Scratch};
-use crate::model::Id;
 use crate::piano::hall::{self, Hall};
-use crate::synth::{pan_gains, Dest};
+use crate::{pan_gains, Dest, Id};
 use std::sync::Arc;
 use voice::Voice;
 

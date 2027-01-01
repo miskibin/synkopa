@@ -27,8 +27,7 @@ pub mod table;
 pub mod voice;
 
 use crate::instbank::{Inst, Scratch};
-use crate::model::Id;
-use crate::synth::{pan_gains, Dest};
+use crate::{pan_gains, Dest, Id};
 use hall::Hall;
 use strings::Strings;
 use voice::Voice;
@@ -378,6 +377,8 @@ impl PianoInst {
         self.hall.reset();
         self.tone = Tone::default();
         self.thump = (0.0, 0.0, [0.0; 2]);
+        // the dampers are where the pedal is: a fall still under way would be heard
+        self.pedal = self.target.pedal;
         self.idle = true;
     }
 

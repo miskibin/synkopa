@@ -38,7 +38,9 @@ pub type Preset = (&'static str, &'static [(&'static str, f32)]);
 
 /// `knobs! { /// docs  State "what errors call it"; id: min, max, default, logarithmic, live; … }`:
 /// the state a project keeps, with [`Knob`]s to turn it.
-macro_rules! knobs {
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __knobs {
     ($(#[$top:meta])* $State:ident $name:literal; $($(#[$doc:meta])* $id:ident: $min:literal, $max:literal, $def:literal, $log:literal, $live:literal $(, $integer:literal)?;)*) => {
         $(#[$top])*
         #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -102,4 +104,4 @@ macro_rules! knobs {
         }
     };
 }
-pub(crate) use knobs;
+pub use __knobs as knobs;

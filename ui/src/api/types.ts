@@ -348,7 +348,7 @@ export const MB_BODY = { min: 0, max: 100, def: 30 } as const;
 export const MB_MECHANICAL = { min: 0, max: 100, def: 25 } as const;
 export const MB_SPREAD = { min: 0, max: 100, def: 35 } as const;
 export const MB_RELEASE = { min: 40, max: 3000, def: 400 } as const;
-/** Synkopa Piano's knobs (ranges and presets: lib/piano.ts, as `crates/engine/src/piano/params.rs`). */
+/** Synkopa Piano's knobs (ranges and presets: lib/piano.ts, as `crates/instruments/src/piano/params.rs`). */
 export type PianoParam =
   | 'hammer' | 'dynamics' | 'unison' | 'sustain' | 'resonance' | 'action'
   | 'lid' | 'distance' | 'width' | 'space' | 'room' | 'tune' | 'pedal' | 'soft';
@@ -356,12 +356,12 @@ export type PianoState = { preset?: string | null } & Record<PianoParam, number>
 export type FluteParam = 'breath' | 'brightness' | 'vibrato' | 'rate' | 'attack' | 'release' | 'legato' | 'dynamics' | 'space' | 'tune' | 'section' | 'flutter' | 'body';
 export type FluteState = { preset?: string | null } & Record<FluteParam, number>;
 
-/** Synkopa Choir's settings (ranges, units and presets: lib/choir.ts, as `crates/engine/src/choir/params.rs`). */
+/** Synkopa Choir's settings (ranges, units and presets: lib/choir.ts, as `crates/instruments/src/choir/params.rs`). */
 export type ChoirParam =
   | 'section' | 'voices' | 'singer' | 'text' | 'solo' | 'lyrics' | 'front' | 'open' | 'hum' | 'strength' | 'vibrato' | 'human' | 'life'
   | 'breath' | 'tone' | 'attack' | 'release' | 'glide' | 'inhale' | 'width' | 'space' | 'room' | 'tune';
 export type ChoirState = { preset?: string | null } & Record<ChoirParam, number>;
-/** Synkopa Guitar's knobs (ranges and presets: lib/guitar.ts, as `crates/engine/src/guitar/params.rs`). */
+/** Synkopa Guitar's knobs (ranges and presets: lib/guitar.ts, as `crates/instruments/src/guitar/params.rs`). */
 export type GuitarParam =
   | 'nail' | 'pluck' | 'dynamics' | 'strum' | 'mute' | 'vibrato' | 'hold' | 'fingers' | 'sustain' | 'resonance' | 'tune' | 'width' | 'space' | 'room';
 export type GuitarState = { preset?: string | null } & Record<GuitarParam, number>;

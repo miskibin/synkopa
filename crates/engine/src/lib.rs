@@ -14,9 +14,7 @@ pub mod comp;
 pub mod content;
 pub mod demo;
 pub mod factory;
-pub mod flute;
 pub mod fx_locate;
-pub mod guitar;
 pub mod harmonize;
 pub mod melody;
 pub mod midi;
@@ -29,7 +27,6 @@ pub mod notation;
 pub mod note_track;
 pub mod ops;
 pub mod patch;
-pub mod piano;
 pub mod pitch;
 pub mod plug;
 pub mod poly;
@@ -60,7 +57,6 @@ pub mod errors;
 pub mod instbank;
 pub mod keys;
 mod keys_fx;
-pub mod knobs;
 pub mod masking;
 pub mod mastering;
 pub mod midi_file;
@@ -88,3 +84,5 @@ pub use engine::{
 pub use rt::Rt;
 /// The audio file extensions this build decodes: one list for the library, dialogs and relink.
 pub use wave_audio_file::AUDIO_EXTENSIONS;
+/// The computed instruments.
+pub use wave_instruments::{flute, guitar, knobs, piano};
