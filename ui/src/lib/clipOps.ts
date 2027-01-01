@@ -403,6 +403,15 @@ export function fitClip(c: Clip, beats: number, dur: number): Clip | null {
   return { ...c, followTempo: true, stretch: r(Math.min(STRETCH_MAX, Math.max(STRETCH_MIN, ns))), offset: r(c.offset * k), len: beats, warp: c.warp?.map(w => ({ at: w.at, to: r(w.to * k) })) };
 }
 
+/** The length in beats someone typed: a plain number, whole or with a decimal point or comma. Null for
+ *  anything else, and for a length below the shortest clip or above `max`. */
+export function parseBeats(text: string, max = TOTAL_BEATS): number | null {
+  const s = text.trim().replace(',', '.');
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+  const n = Number(s);
+  return n >= MIN_CLIP_LEN && n <= max ? n : null;
+}
+
 /**
  * What every audio clip of one source shares, as FL's audio clips share their channel: volume,
  * pan, pitch, normalize, reverse, polarity, the stereo swap and the mixer insert. Editing one clip's sound edits them all; the region, the

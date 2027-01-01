@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TOTAL_BEATS, type Clip } from '../api/types';
-import { fitClip, nearestFit } from './clipOps';
+import { fitClip, nearestFit, parseBeats } from './clipOps';
 
 const clip = (p: Partial<Clip> = {}): Clip => ({ id: 1, track: 0, start: 4, len: 3, offset: 0, kind: 'audio', ref: 9, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false, ...p });
 
@@ -28,6 +28,26 @@ describe('fitClip', () => {
     expect(fitClip(clip({ len: 32 }), 4, 0)).toBeNull(); // ×⅛
     expect(fitClip(clip({ start: TOTAL_BEATS - 8, len: 4 }), 16, 0)).toBeNull(); // ×16 would reach past the cap
     expect(fitClip(clip({ kind: 'pat' }), 4, 0)).toBeNull();
+  });
+});
+
+describe('parseBeats (a typed length)', () => {
+  it('takes whole and decimal counts, with a point or a comma', () => {
+    expect(['3', ' 7 ', '2.5', '2,5', '.5', '7.', '128'].map(x => parseBeats(x))).toEqual([3, 7, 2.5, 2.5, 0.5, 7, 128]);
+  });
+  it('refuses what is not a positive length', () => {
+    for (const x of ['', ' ', '0', '0.0', '-3', '+3', 'NaN', 'Infinity', 'four', '3 beats', '1e3', '0x10', '1.2.3', '1,000,000', '0.001', '9'.repeat(400), String(TOTAL_BEATS + 1)])
+      expect(parseBeats(x), JSON.stringify(x)).toBeNull();
+    expect(parseBeats('129', 128)).toBeNull();
+  });
+  it('gives a clip exactly that length, and back', () => {
+    const c = clip({ len: 4, offset: 2 });
+    for (const beats of [3, 7, 2.5]) {
+      const f = fitClip(c, parseBeats(String(beats))!, 0)!;
+      expect(f).toMatchObject({ start: 4, len: beats });
+      expect(f.offset / f.stretch!).toBeCloseTo(2, 8);
+      expect(fitClip(f, 4, 0)).toMatchObject({ len: 4, offset: 2, stretch: 1 });
+    }
   });
 });
 

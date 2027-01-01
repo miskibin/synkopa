@@ -4,9 +4,9 @@ import type { JSX } from '@solidjs/web';
 import { createSignal, effect, onCleanup, onMount } from '../lib/reactive';
 import { be } from '../api/backend';
 import { CLIP_PITCH, SAMPLE_ROOT, SAMPLER, samplerDefault, type AutoTarget, type Channel, type Clip, type Id, type Op, type SamplerState, type Source } from '../api/types';
-import { fitClip, MIN_CLIP_LEN, muteOps, nearestFit, putSoundClips, TOTAL, warpActive } from '../lib/clipOps';
+import { fitClip, MIN_CLIP_LEN, muteOps, nearestFit, parseBeats, putSoundClips, TOTAL, warpActive } from '../lib/clipOps';
 import { baseName, clamp, dbg, dbText, panText } from '../lib/format';
-import { t, type TranslationKey } from '../lib/i18n';
+import { pluralForm, t, type TranslationKey } from '../lib/i18n';
 import { envelopeGraph, msText, STAGES, TENSION_KEY, type Bent, type Stage } from '../lib/sampler';
 import * as A from '../state/actions';
 import * as CA from '../state/comp';
@@ -20,7 +20,7 @@ import { audition, chanById, chanOp, chanSource, replaceWithFile, samplerFromCli
 import { getPeaks, peaksVersion, waveRange } from '../state/peaks';
 import { insName, plain, S } from '../state/store';
 import { tele } from '../state/telemetry';
-import { openMenu, say, setU, U, type SampleTarget } from '../state/ui';
+import { openMenu, openRename, say, setU, U, type MenuItem, type SampleTarget } from '../state/ui';
 import { showInsert } from '../state/mixView';
 import { track } from '../ui/drag';
 import { addFrameTask, fitCanvas, Layer, releaseCanvases } from '../ui/frameLoop';
@@ -515,9 +515,24 @@ function audibleSpan(id: Id): [number, number] | null {
   if (a >= bins) return null;
   return [Math.max(0, (a - 1) / bins), Math.min(1, (b + 2) / bins)];
 }
-const fitLabel = (b: number) => b < 4 ? t(b <= 1 ? 'd.smp.fit.beat' : 'd.smp.fit.beats', { n: b === 0.25 ? '1/4' : b === 0.5 ? '1/2' : b }) : t(b === 4 ? 'd.smp.fit.bar' : b < 20 ? 'd.smp.fit.bars' : 'd.smp.fit.barsMany', { n: b / 4 });
+/** A length as the menu says it: whole bars as bars, anything else in beats. */
+const fitLabel = (b: number) => b < 4 || b % 4 !== 0
+  ? t(b <= 1 ? 'd.smp.fit.beat' : pluralForm(b) === 'many' ? 'd.smp.fit.beatsMany' : 'd.smp.fit.beats', { n: b === 0.25 ? '1/4' : b === 0.5 ? '1/2' : b })
+  : t(b === 4 ? 'd.smp.fit.bar' : b < 20 ? 'd.smp.fit.bars' : 'd.smp.fit.barsMany', { n: b / 4 });
 /** The Length menu: beats, then whole bars (FL's TIME → Beat / Bar). */
 const LENGTHS = [1, 2, 4, 8, 12, 16, 32] as const;
+const isPreset = (b: number | undefined) => LENGTHS.some(x => x === b);
+/** The Length menu's last row: any other number of beats, typed. `now` is the length in beats to start from
+ *  (none while there is no fit); a number it cannot be changes nothing and says so. */
+const otherLength = (at: DOMRect, now: number | undefined, checked: boolean, max: number, fit: (beats: number) => void): MenuItem => {
+  const shown = now ? String(Math.round(now * 1e4) / 1e4) : '';
+  return { t: 'item', label: t('d.smp.fit.other'), title: t('d.smp.fit.otherTip'), kbd: checked && now ? fitLabel(now) : undefined, checked,
+    act: () => openRename(at.left, at.bottom + 2, shown, text => {
+      if (text === shown) return;
+      const beats = parseBeats(text, max);
+      if (beats == null) say(t('d.smp.fit.bad', { max })); else fit(beats);
+    }, t('d.smp.fit.otherTitle')) };
+};
 /** A fade knob's travel: 0 to the longest fade there is room for (`max`, any unit), finer at the short end. */
 const fadeToT = (value: number, max: number) => max > 0 ? Math.sqrt(clamp(value / max, 0, 1)) : 0;
 const fadeFromT = (position: number, max: number) => max * clamp(position, 0, 1) ** 2;
@@ -608,8 +623,8 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
     return nearestFit(musical, TOTAL - c().start);
   };
   const atNear = () => Math.abs(c().len - near()) < 1e-6;
-  /** The menu's length the clip plays now, if it is one of them. */
-  const fitted = () => [...LENGTHS, near()].find(b => Math.abs(c().len - b) < 1e-6);
+  /** The length in beats the clip plays now: one of the menu's, or any other it was stretched to. */
+  const fitted = () => [...LENGTHS, near(), ...(stretch() !== 1 ? [Math.round(c().len * 1e4) / 1e4] : [])].find(b => Math.abs(c().len - b) < 1e-6);
   const fit = (b: number) => {
     const n = fitClip(plain(c()), b, src()?.dur ?? 0); if (!n) { say(t('d.smp.fit.no', { len: fitLabel(b) })); return; }
     commit([{ op: 'putClips', clips: [n] }], t('d.smp.fit.op'));
@@ -706,7 +721,8 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
               const allowed = !!fitClip(plain(c()), b, src()?.dur ?? 0);
               return { t: 'item' as const, label: fitLabel(b), kbd: (b * spb()).toFixed(2) + ' s', checked: fitted() === b, disabled: !allowed,
                 title: t(allowed ? 'd.smp.fit.tip' : 'd.smp.fit.no', { len: fitLabel(b) }), act: () => fit(b) };
-            })]);
+            }),
+            otherLength(r, c().len, !!fitted() && !isPreset(fitted()), TOTAL, fit)]);
         },
       },
       keepPitch: { on: () => !c().resample, set: on => A.setStretchMethod(c(), !on), tip: () => (warpActive(c()) ? 'd.smp.resampleWarped' : 'd.smp.methodTip'), disabled: () => warpActive(c()) },
@@ -932,7 +948,8 @@ function ChannelSample(props: { channel: () => SampleChannel }) {
       { t: 'item', label: t('b.sm.asRecorded'), kbd: src() ? (duration() * (s().end - s().start)).toFixed(2) + ' s' : '', checked: !(s().length ?? 0),
         act: () => set({ length: 0 }, 'd.smp.len', t('b.sm.asRecorded')) },
       ...LENGTHS.map(b => ({ t: 'item' as const, label: fitLabel(b), kbd: (b * 60 / bpm()).toFixed(2) + ' s', checked: s().length === b,
-        act: () => set({ length: b }, 'd.smp.len', fitLabel(b)) }))]);
+        act: () => set({ length: b }, 'd.smp.len', fitLabel(b)) })),
+      otherLength(r, s().length || undefined, !!s().length && !isPreset(s().length), SAMPLER.lengthBeats, b => set({ length: b }, 'd.smp.len', fitLabel(b)))]);
   };
   /** A fade of the sample as a knob (the same value as its corner handle on the waveform). */
   const fadeKnob = (key: Fade) => {
