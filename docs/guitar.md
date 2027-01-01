@@ -16,13 +16,16 @@ let it slip) → six **strings** → the **box** → a small **room**.
   anywhere, a finger on a fret, a slide, a palm at the bridge) is a change of these modes worked out from the
   string's shape. The strings meet at the bridge, so the open ones answer the played one. Tuning, decay and
   stiffness follow the notes of a concert guitar. The upper partials fade faster than the fundamental in
-  both planes. The three wound strings have additional damping.
+  both planes. The three wound strings have additional damping. A treble pluck also sends a short
+  impulse into the four lowest modes of each free bass string. Resonance controls this response
+  and palm muting weakens it.
 - **Box** (`body.rs`): three tables of 192 modes that make the pull on the bridge into sound. `g0.bin` and
   `g16.bin` are fitted to two of the 65 guitars whose bridge impulses Robert Mores measured
   ([Zenodo 4604577](https://zenodo.org/records/4604577), CC BY 4.0). `body.bin` is fitted to the notes of a
   concert guitar recorded in an anechoic room by the
   [University of Iowa](https://theremin.music.uiowa.edu/MISguitar.html), its colour adjusted to a recording of
-  Mark Bodino.
+  Mark Bodino. At setup, the lower soundboard modes get more weight and a longer decay.
+  The high frets have a separate path for the fundamental so it carries past the nail attack.
 - **Left hand** (`hand.rs`): a chord is laid out as a whole, one note to a string; a single note goes where the
   hand already is. A string chosen in the tablature (`Note.string`) is kept when the note exists on it.
 - **Finger sounds** (`touch.rs`): skin, nails and the hand on the wood, cut from Mark Bodino's recording of
@@ -107,7 +110,7 @@ The fretboard draws the engine's strings and fingers from the telemetry frame's 
 
 - It is still recognised as a model next to a real recording. The sound between notes can still be too clean,
   and the hand can be heard too clearly on some quiet strokes.
-- Fast runs can still sound too regular. A long jump on a plain string can whistle before the landing.
+- Fast runs can still sound too regular and the high notes can become flute-like as they ring. A long jump on a plain string can whistle before the landing.
 - The sequencer previews pitches without string choices. It can miss a shift that only the tablature
   calls for. Live notes have no advance warning of a shift.
 

@@ -42,13 +42,13 @@ const MAX_EVENTS: usize = 1024;
 
 /// Scale on the measured string lifetimes.
 const RING: f32 = 2.25;
-const HEADROOM: f32 = 0.165;
+const HEADROOM: f32 = 0.124;
 /// Clearance in metres at the next fret, scaled with the sounding length.
 const CLEARANCE: f32 = 0.000239;
 
 // Centre of the hand, before finger-specific reach and wrist movement.
 fn pick_point(position: f32) -> f32 {
-    0.035 + 0.21 * position
+    0.035 + 0.21 * position + 0.038 * position * (1.0 - position)
 }
 
 /// Keys under the guitar's range choose how the notes above them are played while they are held.
@@ -1390,7 +1390,7 @@ impl GuitarInst {
             * (1.0 - overlap * (0.45 + 0.48 * (1.0 - v)))
             * joint
             * (0.24 + 0.76 * effort)
-            * [0.77, 0.93, 1.07, 1.03, 1.00, 0.965][s]
+            * [0.91, 0.90, 1.06, 1.04, 0.98, 0.96][s]
             * (1.0 + 0.112 * accent)
             * (1.0 - 0.25 * live - 0.21 * inner * (1.0 - v).max(0.0))
             * (1.0 + 0.08 * motion - 0.11 * warm + 0.12 * prepared + 0.18 * release - 0.02 * upright)
@@ -1409,8 +1409,8 @@ impl GuitarInst {
         } else {
             0.008 - 0.053 * (force - 0.9)
         };
-        let pos = sweep_offset + 0.009 * run - 0.035 * dig + pick_point(p.position) + [0.027, 0.011, -0.013, -0.027][finger];
-        let at = (pos * (0.36 + 0.64 * span / SCALE) * (1.0 - 0.24 * treble) + self.drift[0] + 0.003 * r2
+        let pos = sweep_offset + 0.016 * run - 0.025 * dig + pick_point(p.position) + [0.027, 0.011, -0.013, -0.027][finger];
+        let at = (pos * (0.36 + 0.64 * span / SCALE) * (1.0 - 0.13 * treble) + self.drift[0] + 0.003 * r2
             - 0.065 * edge * (1.0 - 0.60 * treble)
             + 0.026 * shift
             + 0.052 * weak
@@ -1434,14 +1434,21 @@ impl GuitarInst {
         } else {
             [-0.09, 0.055, 0.016, -0.018][finger]
         };
-        let hardness =
-            (p.attack + 0.14 * treble + 0.30 * flying + nail + 0.12 * speed + 0.17 * upright + 0.39 * edge + 0.085 * brush + 0.034 * r1
-                - 0.042 * live
-                - 0.46 * weak
-                - 0.075 * run
-                + 0.19 * dig
-                + 0.08 * self.drift[1])
-                .clamp(0.0, 1.0);
+        let hardness = (p.attack * (0.88 + 0.21 * p.attack)
+            + 0.071 * treble
+            + 0.28 * flying
+            + nail
+            + 0.12 * speed
+            + 0.17 * upright
+            + 0.31 * edge
+            + 0.07 * brush
+            + 0.034 * r1
+            - 0.042 * live
+            - 0.46 * weak
+            - 0.075 * run
+            + 0.19 * dig
+            + 0.08 * self.drift[1])
+            .clamp(0.0, 1.0);
         let hardness = if f.node > 0.0 { 0.38 + 0.52 * hardness } else { hardness };
         let semi = f.fret;
         let node = f.node;
@@ -1463,7 +1470,7 @@ impl GuitarInst {
         if step > 0.05 && (to > 0.0 || st.level > 0.0005) {
             let press = if to > 0.0 && node == 0.0 && h.stroke == 0 && !dead {
                 let fall = (step / 4.0).clamp(0.35, 1.0) * (0.42 + 0.58 * v) * (1.0 + 0.72 * r2);
-                self.stops[s].start(p.noise * 0.16 * fall, 0.0025 + 0.001 * r1, self.sr);
+                self.stops[s].start(p.noise * 0.11 * fall, 0.0025 + 0.001 * r1, self.sr);
                 fall * p.noise * 0.015
             } else {
                 0.0
@@ -1483,7 +1490,7 @@ impl GuitarInst {
             p.noise
                 * (0.70 + 1.72 * flying + 0.34 * treble + 1.21 * upright + 0.72 * edge - 1.11 * roll
                     + 0.07 * inner * prepared
-                    + 0.83 * brush
+                    + 0.55 * brush
                     - 0.18 * run
                     - 0.65 * live
                     - 0.75 * weak
@@ -1492,6 +1499,15 @@ impl GuitarInst {
         );
         if flying > 0.0 {
             st.approach(flying);
+        }
+        // The initial load on the saddle also reaches the unfretted basses.
+        if s >= 3 && !dead && p.resonance > 0.0 && p.mute < 1.0 && loud > 0.0 {
+            let drive = 0.0053 * loud * p.resonance * (1.0 - p.mute);
+            for (f, string) in self.fingers[..3].iter().zip(&mut self.strings[..3]) {
+                if !f.held && f.fret == 0.0 {
+                    string.bridge_pulse(drive);
+                }
+            }
         }
         if dead {
             self.fingers[s].node = 0.0;
@@ -1529,7 +1545,7 @@ impl GuitarInst {
                 1.0
             };
             let k = (1.0 - p.let_ring).clamp(0.0, 1.0) * free;
-            t.flesh = t.flesh.max(34.0 * k * k);
+            t.flesh = t.flesh.max(25.0 * k * k);
         }
         if let Some(path) = f.path.filter(|p| p.how != Move::Bend) {
             let x = path.progress();
@@ -1805,9 +1821,9 @@ impl GuitarInst {
                     moment += p[i] * w;
                 }
                 let normal = x[i];
-                x[i] = normal + side[i] * 0.27 - 0.33 * torque[i];
+                x[i] = normal + side[i] * 0.27 - 0.37 * torque[i];
                 side[i] = side[i] * 0.83 + moment + 0.24 * normal + 0.16 * torque[i];
-                torque[i] *= 0.38;
+                torque[i] *= 0.39;
             }
             let still = self.body.run(&x[..m], &mut l, &mut r);
             self.transverse.run(&side[..m], &mut r, &mut l);
@@ -1823,10 +1839,10 @@ impl GuitarInst {
                 let edge = (hi - self.direct[1]) * 0.88;
                 let [left, right] = self.rim.run(edge + local[i] * 0.89);
                 let air = self.top.run(x[i] + 0.3 * side[i], tension[i] * 0.78);
-                l[i] += 0.49 * edge + local[i] * 0.46 + 0.345 * left + 0.80 * air[0];
-                r[i] += 0.41 * edge + local[i] * 0.58 + 0.371 * right + 0.80 * air[1];
+                l[i] += 0.22 * edge + local[i] * 0.33 + 0.18 * left + 0.82 * air[0];
+                r[i] += 0.18 * edge + local[i] * 0.42 + 0.20 * right + 0.82 * air[1];
             }
-            self.hands.run(self.p.noise, &mut l[..m], &mut r[..m]);
+            self.hands.run(0.60 * self.p.noise, &mut l[..m], &mut r[..m]);
             self.stage(&mut l, &mut r, m);
 
             let (g0, g1) = self.gain;
@@ -1899,13 +1915,13 @@ impl GuitarInst {
             let a = (l[i] + r[i]) * 0.5 + 0.40 * (side - self.spread[0]);
             // The back reflection arrives on the far side of the pair.
             // Subtract the direct component of the near path to centre the image.
-            let b = -self.room.back(a) * 0.718 + side * 0.632 - self.spread[0] * 0.185 + self.spread[1] * 0.085 + 0.215 * self.room.near(a)
+            let b = -self.room.back(a) * 0.46 + side * 0.56 - self.spread[0] * 0.185 + self.spread[1] * 0.085 + 0.166 * self.room.near(a)
                 - 0.164 * a;
             let [el, er] = self.early.run(a + b, a - b);
             let [dl, dr] = self.room.scatter(a + b + el * 0.27, a - b + er * 0.27);
             self.wet += (self.p.space - self.wet) * 0.002;
-            let left = a + b + self.wet * (0.66 * el + 0.80 * dl);
-            let right = a - b + self.wet * (0.66 * er + 0.80 * dr);
+            let left = a + b + self.wet * (0.41 * el + 1.08 * dl);
+            let right = a - b + self.wet * (0.41 * er + 1.08 * dr);
             let mean = (left + right) * 0.5;
             let b = (left - right) * 0.5;
             // The broad lower-middle modes radiate to both capsules.

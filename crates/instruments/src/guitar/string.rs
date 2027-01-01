@@ -212,15 +212,16 @@ impl Str {
             // the player tunes the note, so the wood pulls only what lies above it
             let (pull, uneven) = if n < 1.5 { (0.0, uneven - 0.5) } else { (pull, uneven) };
             let hz =
-                if along { hz + 0.35 * uneven * (1.0 + 0.5 * k).min(6.0) } else { hz + (pull * self.make.grip / TAU).clamp(-1.2, 1.2) };
+                if along { hz + 0.62 * uneven * (1.0 + 0.5 * k).min(6.0) } else { hz + (pull * self.make.grip / TAU).clamp(-1.2, 1.2) };
             let k = hz * 1e-3;
             let own = (l0 + 0.7 / (n * n) + (l1 * k + l2 * k * k) * 0.75) * stop;
             let body = eat * self.make.grip * if along { 0.037 } else { 1.19 };
             // Internal friction between the winding and the core.
             let wrap = if self.make.winding > 0.0 { 1.8 * k / (0.32 + k) } else { 0.0 };
-            let mut loss = (own + body + wrap) / ring;
+            let wood = 1.0 / (1.0 + ((hz - 236.0) / 136.0).powi(2));
+            let mut loss = (own + body + wrap) * (1.0 - 0.20 * wood) / ring;
             let short = ((f0 - 315.) / 265.).clamp(0., 1.);
-            loss += short * (if along { 1.38 } else { 3.8 }) / (1.0 + 0.38 * (n - 1.0).powi(2));
+            loss += short * (if along { 1.14 } else { 3.04 }) / (1.0 + 0.38 * (n - 1.0).powi(2));
             if along {
                 // In-plane bending radiates weakly at low frequencies.
                 let band = (n - 1.0).clamp(0.0, 1.0) / (1.0 + (k / 2.5).powi(4));
@@ -230,7 +231,7 @@ impl Str {
             // Keep the fundamental clear of this extra damping on the high frets.
             if n > 1.0 {
                 let k2 = k * k;
-                loss += 13.0 * k2 / (k2 + 3.6) / ring;
+                loss += 15.5 * k2 / (k2 + 4.2) / ring;
             }
             let t = &touch;
             if t.flesh > 0.0 {
@@ -250,7 +251,7 @@ impl Str {
             lane[1][i & 3] = if dead { 0.0 } else { (-loss / self.sr).exp() };
             if i < ALONG {
                 let mut c = self.couple[i / 4].to_array();
-                c[i % 4] = if dead { 0.0 } else { (1.1 + 1.2 * eat.min(4.0)) * (0.78 + 0.22 * uneven) };
+                c[i % 4] = if dead { 0.0 } else { (1.8 + 1.9 * eat.min(4.0)) * (0.78 + 0.22 * uneven) };
                 self.couple[i / 4] = c.into();
             }
             if i & 3 == 3 {
@@ -486,6 +487,14 @@ impl Str {
         self.rest_side -= sum[1];
     }
 
+    // The saddle's initial displacement drives the lowest four modes
+    // around the plate resonance, even before a shared harmonic builds up.
+    pub(super) fn bridge_pulse(&mut self, amount: f32) {
+        self.awake = true;
+        let f = self.w[0] * (self.sr / (TAU * 250.0));
+        self.im[0] += f * amount / (f32x4::ONE + f * f * f * f);
+    }
+
     /// A knock on the box, felt at the bridge by every string.
     pub fn shake(&mut self, g: f32) {
         self.awake = true;
@@ -588,7 +597,7 @@ impl Str {
         for q in 0..ALONG / 4 {
             let j = q + ACROSS / 4;
             let n = f32x4::from_array([1., 2., 3., 4.]) + f32x4::splat(q as f32 * 4.0);
-            let rate = (n - f32x4::ONE) * (0.055 + 2.48 * self.transient);
+            let rate = (n - f32x4::ONE) * (0.055 + 2.12 * self.transient);
             let k = rate * dt / (f32x4::ONE + rate * (dt * (1.0 + tilt * tilt)));
             let a = (self.re[q] + self.re[j] * tilt) * k;
             let b = (self.im[q] + self.im[j] * tilt) * k;
@@ -611,9 +620,10 @@ impl Str {
         // Broad soundboard motion driven by the longest wave of
         // a short string. Keep its pressure separate from the nail.
         let plate = ((self.hz() - 400.0) / 180.0).clamp(0., 1.);
+        let fundamental = |re: f32x4, im: f32x4| plate * (re.to_array()[0] * 0.44 + im.to_array()[0] * 2.45);
         if self.pad.active() {
             for i in 0..m {
-                local[i] += plate * (self.re[0].to_array()[0] * 0.26 + self.im[0].to_array()[0] * 0.89);
+                local[i] += fundamental(self.re[0], self.im[0]);
                 let rub = self.pad.interact(&self.re, &mut self.im);
                 let mut sum = [ZERO; 2];
                 for q in 0..Q {
@@ -651,7 +661,7 @@ impl Str {
                     tension[i] += (re * re).reduce_add();
                 }
                 if q == 0 {
-                    local[i] += plate * (re.to_array()[0] * 0.26 + im.to_array()[0] * 0.89);
+                    local[i] += fundamental(re, im);
                 }
                 *o += re;
                 (re, im) = (re * cr - im * ci, re * ci + im * cr);

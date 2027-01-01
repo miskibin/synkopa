@@ -37,20 +37,31 @@ impl Body {
         let mut b =
             Self { re: [f32x4::ZERO; Q], im: [f32x4::ZERO; Q], cr: [f32x4::ZERO; Q], ci: [f32x4::ZERO; Q], c: [[f32x4::ZERO; Q]; 4] };
         for q in 0..Q {
-            let lane = |f: &dyn Fn(usize) -> f32| f32x4::from_array(std::array::from_fn(|j| f(q * 4 + j)));
-            let pole = |i: usize| {
+            // Voice each measured resonance once, before rendering. Keep the
+            // low plate modes ringing, without exaggerating the air peak.
+            let modes: [[f32; 6]; 4] = std::array::from_fn(|j| {
+                let i = q * 4 + j;
                 let (hz, qf) = (at(table, i, 0), at(table, i, 1));
                 if hz <= 0.0 || hz > sr * 0.45 {
-                    (0.0, 0.0, false)
-                } else {
-                    ((-PI * hz / qf / sr).exp(), TAU * hz / sr, true)
+                    return [0.0; 6];
                 }
-            };
-            b.cr[q] = lane(&|i| pole(i).0 * pole(i).1.cos());
-            b.ci[q] = lane(&|i| pole(i).0 * pole(i).1.sin());
+                let plate = 1.0 / (1.0 + ((hz - 236.0) / 92.0).powi(2));
+                let middle = 1.0 / (1.0 + ((hz - 1050.0) / 330.0).powi(2));
+                let air = 1.0 / (1.0 + (hz / 147.0).powi(6));
+                let rolloff = 1.0 / (1.0 + (hz / 1900.0).powi(4));
+                let gain = 0.64 + 0.25 * rolloff + 0.37 * plate + 0.42 * middle - 0.23 * air;
+                let qf = qf * (1.0 + 0.39 * plate + 0.11 * middle);
+                let r = (-PI * hz / qf / sr).exp();
+                let phase = TAU * hz / sr;
+                // The fitted microphone gains are tabulated at 48 kHz.
+                let mic = |k| at(table, i, k) * gain * 48_000.0 / sr;
+                [r * phase.cos(), r * phase.sin(), mic(2), mic(3), mic(4), mic(5)]
+            });
+            let lane = |k: usize| f32x4::from_array(modes.map(|m| m[k]));
+            b.cr[q] = lane(0);
+            b.ci[q] = lane(1);
             for (k, c) in b.c.iter_mut().enumerate() {
-                // the table is made at 48 kHz: a mode's level goes with the time step
-                c[q] = lane(&|i| if pole(i).2 { at(table, i, k + 2) * 48_000.0 / sr } else { 0.0 });
+                c[q] = lane(k + 2);
             }
         }
         b

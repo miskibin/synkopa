@@ -106,6 +106,35 @@ fn the_bright_part_of_a_pluck_fades_before_the_note() {
 }
 
 #[test]
+fn a_short_treble_string_keeps_its_fundamental() {
+    let mut g = dry(|s| s.vibrato = 0.0);
+    g.choose(Some(1));
+    note(&mut g, 0.0, 0.5, 76, 0.72);
+    let x = run(&mut g, 0.25);
+    let tone = secs(&x, 0.045, 0.185);
+    let balance = db(at(tone, 659.26), at(tone, 1318.51));
+    assert!(balance > 3.0, "fundamental relative to octave {balance:.1} dB");
+}
+
+#[test]
+fn the_bridge_gives_a_quiet_pulse_to_free_basses() {
+    let tail = |resonance| {
+        let mut g = dry(|s| {
+            s.resonance = resonance;
+            s.fingers = 0.0;
+            s.vibrato = 0.0;
+        });
+        g.choose(Some(1));
+        note(&mut g, 0.0, 0.65, 72, 0.74);
+        let x = run(&mut g, 0.42);
+        let y = secs(&x, 0.18, 0.41);
+        db(at(y, 220.0), at(y, 523.25))
+    };
+    let (on, off) = (tail(100.0), tail(0.0));
+    assert!((-65.0..-24.0).contains(&on) && on > off + 10.0, "with resonance {on:.1}, without {off:.1}");
+}
+
+#[test]
 fn a_chord_takes_one_string_a_note_and_a_chosen_string_is_kept() {
     let mut g = dry(|_| {});
     for k in [40, 47, 52, 56, 59, 64] {
