@@ -128,27 +128,21 @@ describe('the locate openers\u2019 panel state', () => {
   });
 
   it('points the synth panel at the tab that holds the parameter; strip params stay put', async () => {
-    const { showSynthParam, synthTab } = await import('../views/SynthPanel');
-    showSynthParam('flt_cutoff');
-    expect(synthTab()).toBe('osc');
-    showSynthParam('m3_amt');
-    expect(synthTab()).toBe('mod');
-    showSynthParam('fx_reverb');
-    expect(synthTab()).toBe('fx');
-    showSynthParam('l2_rate');
-    expect(synthTab()).toBe('mod');
-    showSynthParam('o2_fine');
-    expect(synthTab()).toBe('osc');
-    showSynthParam('v_glide'); // the always-visible strip: the tab stays as it is
-    expect(synthTab()).toBe('osc');
-    showSynthParam('smp_level'); // a hybrid's layer lives on the strip, not in a tab
-    expect(synthTab()).toBe('osc');
-  });
-
-  it('the keys opener lands on the face, never the library', async () => {
-    const { showKeysFace, keysView } = await import('../views/KeysPanel');
-    showKeysFace();
-    expect(keysView()).toBe('face');
+    const P = await import('./pattern');
+    store.setS('catalog', await mock.fxCatalog());
+    P.addSynth(null);
+    const ch = P.channels().find(c => c.kind === 'synth')!;
+    const { SynthPanel } = await import('../views/SynthPanel');
+    render(() => <SynthPanel c={ch} />);
+    for (const [param, tab] of [
+      ['flt_cutoff', 'OSC'], ['m3_amt', 'MOD'], ['fx_reverb', 'FX'], ['l2_rate', 'MOD'],
+      ['o2_fine', 'OSC'], ['v_glide', 'OSC'], ['smp_level', 'OSC'],
+    ]) {
+      pulseLocate({ kind: 'synth', chanId: ch.id, param });
+      settle();
+      expect(document.querySelector('.syn-tabs .on')?.textContent).toBe(tab);
+    }
+    clearLocate();
   });
 
   it('a keys locate with the library open returns to the face and rings the knob', async () => {
@@ -199,8 +193,7 @@ describe('the locate openers\u2019 panel state', () => {
     openLocateSurface({ ...amt });
     pulseLocate({ ...amt });
     settle();
-    const { synthTab } = await import('../views/SynthPanel');
-    expect(synthTab()).toBe('mod');
+    expect(document.querySelector('.syn-tabs .on')?.textContent).toBe('MOD');
     expect(document.querySelector('.syn-amt.loc-pulse')).not.toBeNull();
     clearLocate();
     // a double click on the bar puts it back to 0 (pointerdown carries no click count: `detail` is 0)

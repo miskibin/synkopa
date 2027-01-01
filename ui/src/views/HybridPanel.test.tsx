@@ -29,7 +29,7 @@ beforeEach(async () => {
   P = await import('../state/pattern');
   A = await import('../state/actions');
   HP = await import('./HybridPanel');
-  HP.setHybridPanelView('play');
+  (await import('../state/locate')).clearLocate();
   await syncEngine(mock, store, edit);
   if (!store.S.catalog) store.setS('catalog', await mock.fxCatalog());
   if (!P.channels().some(c => c.kind === 'hybrid')) P.addHybrid(HYBRID_CATALOG.presets[0].name);
@@ -60,14 +60,16 @@ describe('Hybrid window', () => {
     settle();
     expect(root.dataset.hybridView).toBe('play');
     // the Play view has the macros and the sculpt knobs: those stay on Play, the rest go to Edit
-    HP.showHybridParam('hy_tone'); settle();
+    const { pulseLocate } = await import('../state/locate');
+    const locate = (param: string) => pulseLocate({ kind: 'synth', chanId: hyb().id, param });
+    locate('hy_tone'); settle();
     expect(root.dataset.hybridView).toBe('play');
-    HP.showHybridParam('gr_size'); settle();
+    locate('gr_size'); settle();
     expect(root.dataset.hybridView).toBe('edit');
     // the top bar is in both views: Edit stays; a macro (Play only) brings Play back
-    HP.showHybridParam('fx_out'); settle();
+    locate('fx_out'); settle();
     expect(root.dataset.hybridView).toBe('edit');
-    HP.showHybridParam('macro2'); settle();
+    locate('macro2'); settle();
     expect(root.dataset.hybridView).toBe('play');
   }, 30_000); // the first render builds both views' modules under a loaded worker
 
@@ -191,8 +193,8 @@ describe('Hybrid window', () => {
   });
 
   it('the layer filter and envelope need the own path, the granular section needs Granular: disabled, with the reason', async () => {
-    HP.setHybridPanelView('edit');
     await open();
+    fireEvent.click($('.hyb-views button:last-child')); settle();
     const gates = () => [...document.querySelectorAll<HTMLElement>('.hyb-gate')];
     const route = hyb().hybrid.params.smp_route ?? 0, play = hyb().hybrid.params.smp_play ?? 0;
     expect(route).toBe(0);

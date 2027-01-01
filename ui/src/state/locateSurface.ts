@@ -6,13 +6,10 @@ import type { AutoTarget } from '../api/types';
 import { openEditor, plugFront, plugSettings, showPlugs } from './actions';
 import { showInsert } from './mixView';
 import { flipToSettings } from './pluginHeader';
-import { chanById, openRack } from './pattern';
+import { openRack } from './pattern';
 import { revealInPlaylist } from './ui';
 import { showChannelWindow, toggleChannelWindow } from '../views/ChannelWindow';
 import { expandFxSections } from '../views/FxWindow';
-import { showKeysFace } from '../views/KeysPanel';
-import { showSynthParam } from '../views/SynthPanel';
-import { showHybridParam } from '../views/HybridPanel';
 import { S } from './store';
 
 /** Bring the surface owning `target` onto the screen (idempotent: an open window stays, a
@@ -51,11 +48,6 @@ export function openLocateSurface(target: AutoTarget): void {
       break;
     case 'synth': case 'keys': case 'musicBox': case 'resonator': case 'piano': case 'choir': case 'guitar': case 'flute':
       showChannelWindow(target.chanId);
-      // the knob must be mounted for the pulse to reach it: a synth param sits on one of the
-      // panel's tabs (the preset browser covers them all), a Keys param on the face, not the
-      // library — both openers put the panel where the knob is
-      if (target.kind === 'synth') { if (chanById(target.chanId)?.kind === 'hybrid') showHybridParam(target.param); else showSynthParam(target.param); }
-      if (target.kind === 'keys') showKeysFace();
       break;
     case 'chanVol': case 'chanPan':
       openRack();

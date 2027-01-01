@@ -4,7 +4,7 @@
 // because a surface mounted while the pulse is live still sees it. The pulse dies with its
 // timer, on the dialog closing, or as soon as another project replaced this one
 // (`replacedAt` moved: those ids may mean a different clip or insert now).
-import { createSignal } from '../lib/reactive';
+import { createSignal, watch } from '../lib/reactive';
 import type { AutoTarget, Id } from '../api/types';
 import { replacedAtOf } from './edit';
 
@@ -48,6 +48,14 @@ function targetKey(t: AutoTarget): string {
 export function locateMatches(mine: AutoTarget): boolean {
   const r = locate();
   return !!r && r.replacedAt === (replacedAtOf() ?? -1) && sameTarget(r.target, mine);
+}
+
+/** Only the addressed panel reveals its parameter, including when it mounts during a pulse. */
+export function onInstrumentLocate(kind: 'synth' | 'keys', channel: () => Id, reveal: (param: string) => void) {
+  watch(locateReq, req => {
+    const t = req?.target;
+    if (t?.kind === kind && t.chanId === channel() && locateMatches(t)) reveal(t.param);
+  });
 }
 
 export function pulseLocate(target: AutoTarget): void {

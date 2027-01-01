@@ -11,7 +11,8 @@ import { t, tName } from '../lib/i18n';
 import { pFmt, pNorm, pVal } from '../lib/presets';
 import { catalogFor, clampSynth, filterDb, matrixDests, synthDefaults, synthOf, synthParam, synthValue, withSynthParam, withSynthPreset } from '../lib/synth';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
-import { locateMatches } from '../state/locate';
+import { targetKey } from '../lib/automation';
+import { locateMatches, onInstrumentLocate } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import { chanById, chanOp } from '../state/pattern';
 import { prefs } from '../state/prefs';
@@ -52,10 +53,6 @@ const WT_FIRST = 8, SAW = 2, SQUARE = 3;
 const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
 export const C_OSC = '#a78bfa', C_FLT = '#f59e0b', C_ENV = '#34d399', C_LFO = '#60a5fa', C_FX = '#f472b6';
 type Tab = 'osc' | 'mod' | 'fx';
-const [lastTab, setLastTab] = createSignal<Tab>('osc');
-const [browsing, setBrowsing] = createSignal(false);
-const [envPane, setEnvPane] = createSignal<'amp' | 'mod'>('amp');
-const [lfoPane, setLfoPane] = createSignal<1 | 2>(1);
 /** Modulation source index currently being dragged (null when idle). */
 const [dragSrc, setDragSrc] = createSignal<number | null>(null);
 
@@ -93,16 +90,6 @@ function tabFor(param: string): Tab | null {
   return null;
 }
 
-/** Locate (#416): the tabs mount only their own controls and the preset browser covers the
- *  tabs — point the panel at the tab that holds `param` and close the browser. */
-export function showSynthParam(param: string): void {
-  setBrowsing(false);
-  if (/^amp_/.test(param)) setEnvPane('amp');
-  const tab = tabFor(param);
-  if (tab) setLastTab(tab);
-}
-/** The shown tab (test/locate: the opener must land on the tab that holds the parameter). */
-export const synthTab = lastTab;
 export { dragSrc, setDragSrc };
 
 /** `side`: the channel's own knobs (level, pan, root), drawn in the synth's knob strip. */
@@ -220,6 +207,16 @@ export function synthPresets(cat: SynthCatalog, ch: () => SynthCh) {
 function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
   const ctx = synthCtx(props);
   const ch = ctx.ch;
+  const [lastTab, setLastTab] = createSignal<Tab>('osc');
+  const [browsing, setBrowsing] = createSignal(false);
+  // Keep the quick panes when switching tabs or browsing presets in this window.
+  const panes = oscPanes();
+  onInstrumentLocate('synth', () => ch().id, param => {
+    setBrowsing(false);
+    if (param.startsWith('amp_')) panes.setEnvPane('amp');
+    const tab = tabFor(param);
+    if (tab) setLastTab(tab);
+  });
   const { presetName, list, initPatch, step, browseLoad } = synthPresets(props.cat, ch);
   return (
     <div class={['syn face face-synth', { 'syn-dragging': dragSrc() != null }]}>
@@ -258,7 +255,7 @@ function Panel(props: { cat: SynthCatalog; c: Channel; side?: JSX.Element }) {
         </div>
       </div>
       <Show when={!browsing()} fallback={<SynthBrowser cat={props.cat} current={presetName()} load={browseLoad} close={() => setBrowsing(false)} />}>
-        <Show when={lastTab() === 'osc'}><OscTab ctx={ctx} /></Show>
+        <Show when={lastTab() === 'osc'}><OscTab ctx={ctx} panes={panes} /></Show>
         <Show when={lastTab() === 'mod'}><ModTab ctx={ctx} /></Show>
         <Show when={lastTab() === 'fx'}><FxTab ctx={ctx} /></Show>
       </Show>
@@ -286,10 +283,15 @@ export function ModChip(props: { src: number; label: string; color: string }) {
 
 // ------------------------------------------------------------------ tabs
 
-function OscTab(props: { ctx: Ctx }) {
+function oscPanes() {
+  const [eKey, setEnvPane] = createSignal<'amp' | 'mod'>('amp');
+  const [lNum, setLfoPane] = createSignal<1 | 2>(1);
+  return { eKey, setEnvPane, lNum, setLfoPane };
+}
+
+function OscTab(props: { ctx: Ctx; panes: ReturnType<typeof oscPanes> }) {
   const c = props.ctx;
-  const eKey = () => envPane();
-  const lNum = () => lfoPane();
+  const { eKey, setEnvPane, lNum, setLfoPane } = props.panes;
   return (
     <div class="syn-grid osc">
       <Osc ctx={c} n={1} />
@@ -606,6 +608,7 @@ export function K(props: { ctx: Ctx; id: string; label: string; color?: string; 
   const fmt = (p: ParamDef, v: number) => (props.offAt != null && v <= props.offAt ? t('b.sp.off') : pFmt(p, v));
   let g: Tweak | null = null;
   const staticOps = (p: ParamDef, t: number) => [chanOp(withSynthParam(props.ctx.cat, props.ctx.ch(), props.id, pVal(p, t)))];
+  const knobKey = () => targetKey(props.ctx.target(props.id));
   const modulatable = () => props.ctx.dstOf(props.id) != null;
   const [over, setOver] = createSignal(false);
   const mods = () => (modulatable() ? props.ctx.modsFor(props.id) : []);
@@ -627,7 +630,7 @@ export function K(props: { ctx: Ctx; id: string; label: string; color?: string; 
           setDragSrc(null);
         } : undefined}
       >
-        <Knob key={'syn' + props.id} label={props.label} size={props.size ?? 'sm'} color={props.color} ends={props.ends}
+        <Knob key={knobKey()} label={props.label} size={props.size ?? 'sm'} color={props.color} ends={props.ends}
           t={() => pNorm(p(), props.ctx.v(props.id))} text={() => fmt(p(), props.ctx.v(props.id))}
           zero={() => (p().min < 0 && p().max > 0 && !p().log ? pNorm(p(), 0) : 0)}
           title={(props.hint ? props.hint + '\n' : '') + t('b.sp.knobTitle', { label: tName(p().label) }) + modLine()}
@@ -639,7 +642,7 @@ export function K(props: { ctx: Ctx; id: string; label: string; color?: string; 
           overridden={() => isOverridden(props.ctx.target(props.id))}
           locate={() => locateMatches(props.ctx.target(props.id))}
           onMenu={(x, y) => props.ctx.menu(props.id, x, y)}
-          onWheel={t => autoWheel(props.ctx.target(props.id), 'syn' + props.id, props.label, t, t2 => staticOps(p(), t2), { color: props.color })} />
+          onWheel={t => autoWheel(props.ctx.target(props.id), knobKey(), props.label, t, t2 => staticOps(p(), t2), { color: props.color })} />
         <Show when={mods().length > 0}><span class="syn-moddot" aria-hidden="true" /></Show>
       </div>
     )}</Show>
