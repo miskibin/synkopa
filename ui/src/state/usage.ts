@@ -1,7 +1,7 @@
 const consent = 'synkopa.usage.v2';
 const lastDay = consent + '.lastDay';
-// An offer is not an answer. Remember seeing it separately from the actual consent.
-const offered = consent + '.offered';
+// A question left open is not an answer. Each place asks once, remembered apart from the consent.
+const asked = consent + '.asked.';
 const hotfixOffered = consent + '.offered.0.9.72';
 const endpoint = 'https://synkopa.vps3.simafri.cloud/usage';
 // The preview and POST share the same allowlist. Never send a raw platform or a custom build tag.
@@ -18,24 +18,22 @@ export function usageChoice() {
   try { return localStorage.getItem(consent); } catch { return 'off'; }
 }
 
-/** Only this hotfix re-offers the choice to profiles whose 0.9.71 dialog may have silently saved Off. */
-export function shouldOfferUsageInUpdate(current: string, from: string | null) {
-  return current === '0.9.72' && from !== null;
-}
-
-export function shouldOfferUsage(hotfix = false) {
+/**
+ * Where the question is asked: the start screen of a fresh install, then once more in the first
+ * automatic What's new if it is still unanswered (`from`: the version updated from). Any answer
+ * ends it. 0.9.71 could save Off without being told to, so an Off that comes straight from it,
+ * past 0.9.72 which asked again, does not count as an answer.
+ */
+export function shouldAskUsage(from?: string) {
   try {
+    if (localStorage.getItem(asked + (from ? 'news' : 'start')) !== null) return false;
     const choice = usageChoice();
-    if (hotfix) return choice !== 'on' && localStorage.getItem(hotfixOffered) === null;
-    return choice === null && localStorage.getItem(offered) === null;
+    return choice === null || (choice === 'off' && from === '0.9.71' && localStorage.getItem(hotfixOffered) === null);
   } catch { return false; }
 }
 
-export function markUsageOffered(hotfix = false) {
-  try {
-    if (hotfix) localStorage.setItem(hotfixOffered, '1');
-    localStorage.setItem(offered, '1');
-  } catch { /* Missing storage must not enable anything. */ }
+export function markUsageAsked(from?: string) {
+  try { localStorage.setItem(asked + (from ? 'news' : 'start'), '1'); } catch { /* Missing storage must not enable anything. */ }
 }
 
 export function setUsage(on: boolean, release: string) {

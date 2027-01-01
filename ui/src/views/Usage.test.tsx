@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render } from '@solidjs/testing-library';
+import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { settle } from '../test/settle';
-import { launchBody, setUsage, shouldOfferUsageInUpdate, startUsage, usageChoice } from '../state/usage';
-import { Usage } from './Usage';
+import { launchBody, setUsage, shouldAskUsage, startUsage, usageChoice } from '../state/usage';
+import { UsageQuestion, UsageSettings } from './Usage';
 
 vi.mock('../state/updates', () => ({ upd: () => ({ current: '0.9.72' }) }));
 const send = vi.fn(async (_url: string, _opts: RequestInit) => {});
@@ -14,35 +14,41 @@ beforeEach(() => {
   send.mockClear();
   startUsage('0.9.72');
 });
+const btn = (name: string) => screen.getByRole('button', { name });
+const YES = 'Yes, count me in', NO = 'No, thanks';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-it('fresh install shows its true off state; dismissing is silent and suppresses future prompts', () => {
-  render(() => <Usage />);
-  settle();
-  expect(document.querySelector('input')?.checked).toBe(false);
-  expect(usageChoice()).toBeNull();
-  cleanup();
-  render(() => <Usage />);
-  expect(document.querySelector('.usage')).toBeNull();
+it('leaving the question open sends nothing; it is asked once more after an update, then never', () => {
+  const ask = (from?: string) => { cleanup(); render(() => <UsageQuestion from={from} />); settle(); return !!document.querySelector('.usage'); };
+  expect(ask()).toBe(true);
+  // neither answer is chosen for the user
+  for (const name of [YES, NO]) expect(btn(name).getAttribute('aria-pressed')).toBe('false');
+  expect(ask()).toBe(false);
+  expect(ask('0.9.72')).toBe(true);
+  expect(ask('0.9.73')).toBe(false);
   startUsage('0.9.72');
+  expect(usageChoice()).toBeNull();
   expect(sent()).toEqual([]);
 });
 
-it('checking the optional consent saves it immediately and counts once without another button', () => {
-  render(() => <Usage />);
+it('Yes saves the consent and sends exactly the message shown, once', () => {
+  render(() => <UsageQuestion />);
   settle();
   fireEvent.click(document.querySelector('summary')!);
   expect(sent()).toEqual([]);
-  fireEvent.click(document.querySelector('input')!);
+  fireEvent.click(btn(YES));
   settle();
   expect(usageChoice()).toBe('on');
-  expect(document.querySelector('input')?.checked).toBe(true);
+  expect(btn(YES).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('status').textContent).toContain('Thank you');
   startUsage('0.9.72');
   expect(sent()).toEqual([document.querySelector('.usage code')!.textContent]);
   expect(JSON.parse(String(sent()[0]))).toEqual({ opened: true, os: 'Other', version: '0.9.72' });
   for (const [, opts] of send.mock.calls) expect(opts).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' });
   cleanup();
-  render(() => <Usage settings />);
+  render(() => <UsageSettings />);
+  settle();
+  expect(document.querySelector('input')?.checked).toBe(true);
   fireEvent.click(document.querySelector('input')!);
   settle();
   expect(usageChoice()).toBe('off');
@@ -51,79 +57,51 @@ it('checking the optional consent saves it immediately and counts once without a
   expect(send).toHaveBeenCalledTimes(1);
 });
 
-it('hotfix re-offers the choice once to a legacy Off profile, without turning it on', () => {
-  setUsage(false, '0.9.71');
-  render(() => <Usage hotfix />);
+it('No is final: nothing is sent and no later update asks again', () => {
+  render(() => <UsageQuestion />);
   settle();
-  expect(document.querySelector('input')?.checked).toBe(false);
+  fireEvent.click(btn(NO));
+  settle();
   expect(usageChoice()).toBe('off');
+  expect(screen.getByRole('status').textContent).toContain("won't ask again");
+  startUsage('0.9.72');
   expect(sent()).toEqual([]);
-  cleanup();
-  render(() => <Usage hotfix />);
-  expect(document.querySelector('.usage')).toBeNull();
-  cleanup();
-  render(() => <Usage />);
-  expect(document.querySelector('.usage')).toBeNull();
-  startUsage('0.9.72');
-  expect(usageChoice()).toBe('off');
-  expect(sent()).toEqual([]);
+  expect(shouldAskUsage()).toBe(false);
+  expect(shouldAskUsage('0.9.72')).toBe(false);
 });
 
-it('legacy Off can explicitly opt in from the hotfix and is not asked again', () => {
-  setUsage(false, '0.9.71');
-  render(() => <Usage hotfix />);
+it('the answer can be changed while the question is open, withdrawing the report', () => {
+  render(() => <UsageQuestion />);
   settle();
-  fireEvent.click(document.querySelector('input')!);
-  settle();
-  expect(usageChoice()).toBe('on');
-  startUsage('0.9.72');
-  expect(sent()).toEqual([launchBody('0.9.72')]);
-  cleanup();
-  render(() => <Usage hotfix />);
-  expect(document.querySelector('.usage')).toBeNull();
-});
-
-it('hotfix preserves active consent and the daily reservation made by the old version', () => {
-  setUsage(true, '0.9.71');
-  render(() => <Usage hotfix />);
-  expect(document.querySelector('.usage')).toBeNull();
-  startUsage('0.9.72');
-  expect(usageChoice()).toBe('on');
-  expect(sent()).toEqual([launchBody('0.9.71')]);
-});
-
-it('unchecking after opt-in withdraws it and the hotfix does not ask again', () => {
-  setUsage(false, '0.9.71');
-  render(() => <Usage hotfix />);
-  settle();
-  fireEvent.click(document.querySelector('input')!);
-  settle();
-  fireEvent.click(document.querySelector('input')!);
+  fireEvent.click(btn(YES));
+  fireEvent.click(btn(NO));
   settle();
   expect(usageChoice()).toBe('off');
-  cleanup();
-  render(() => <Usage hotfix />);
-  expect(document.querySelector('.usage')).toBeNull();
-  startUsage('0.9.72');
-  expect(send).toHaveBeenCalledTimes(1);
+  expect(btn(YES).getAttribute('aria-pressed')).toBe('false');
+  expect(send.mock.calls[0][1].signal?.aborted).toBe(true);
 });
 
-it("only the 0.9.72 automatic What's new can re-offer; manual reopen and later releases cannot", () => {
-  expect(shouldOfferUsageInUpdate('0.9.72', '0.9.71')).toBe(true);
-  expect(shouldOfferUsageInUpdate('0.9.72', '0.9.70')).toBe(true);
-  expect(shouldOfferUsageInUpdate('0.9.72', null)).toBe(false);
-  expect(shouldOfferUsageInUpdate('0.9.73', '0.9.72')).toBe(false);
-  expect(shouldOfferUsageInUpdate('0.9.73', '0.9.71')).toBe(false);
+it('profiles from older versions: an ignored offer is asked again, an answer is kept', () => {
+  localStorage.setItem('synkopa.usage.v2.offered', '1');
+  expect(shouldAskUsage('0.9.72')).toBe(true);
+  setUsage(true, '0.9.72');
+  expect(shouldAskUsage('0.9.72')).toBe(false);
+  setUsage(false, '0.9.72');
+  expect(shouldAskUsage('0.9.72')).toBe(false);
+  // 0.9.71 could save Off on its own; 0.9.72 already asked those profiles again
+  expect(shouldAskUsage('0.9.71')).toBe(true);
+  localStorage.setItem('synkopa.usage.v2.offered.0.9.72', '1');
+  expect(shouldAskUsage('0.9.71')).toBe(false);
 });
 
-it('a failed storage write does not send anything or show a false checked state', () => {
-  render(() => <Usage />);
+it('a failed storage write does not send anything or show a false answer', () => {
+  render(() => <UsageQuestion />);
   settle();
   const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('not available'); });
   try {
-    fireEvent.click(document.querySelector('input')!);
+    fireEvent.click(btn(YES));
     settle();
-    expect(document.querySelector('input')?.checked).toBe(false);
+    expect(btn(YES).getAttribute('aria-pressed')).toBe('false');
     expect(document.querySelector('[role="status"]')?.textContent).toBe('Could not save your choice');
     expect(usageChoice()).toBeNull();
     expect(sent()).toEqual([]);
@@ -151,9 +129,9 @@ it('does not retry a failed request on restart that day', () => {
   expect(send).toHaveBeenCalledTimes(1);
 });
 
-it('hides the offer on web', () => {
+it('hides the question on web', () => {
   vi.unstubAllGlobals();
-  render(() => <Usage />);
+  render(() => <UsageQuestion />);
   expect(document.querySelector('.usage')).toBeNull();
 });
 
