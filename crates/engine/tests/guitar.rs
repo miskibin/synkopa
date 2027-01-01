@@ -128,6 +128,43 @@ fn a_chord_takes_one_string_a_note_and_a_chosen_string_is_kept() {
 }
 
 #[test]
+fn the_first_automatic_sweep_starts_on_the_bass_even_after_a_single_note() {
+    for lead in [false, true] {
+        let mut g = dry(|s| s.strum = 100.0);
+        if lead {
+            note(&mut g, 0.0, 0.08, 55, 0.7);
+            run(&mut g, 0.18);
+        }
+        for k in [43, 47, 50, 55, 59, 67] {
+            note(&mut g, 0.0, 0.5, k, 0.8);
+        }
+        run(&mut g, 0.045);
+        assert_eq!((seen(&g, 0).1, seen(&g, 5).1), (3.0, 0.0));
+        run(&mut g, 0.09);
+        assert_eq!(seen(&g, 5).1, 3.0);
+    }
+}
+
+#[test]
+fn a_preview_keeps_the_treble_ringing_up_to_a_quick_shift() {
+    let tail = |duration, preview| {
+        let mut g = dry(|s| s.fingers = 0.0);
+        g.choose(Some(1));
+        note(&mut g, 0.0, duration, 69, 0.8);
+        run(&mut g, 0.15);
+        if preview {
+            let mut next = Coming::default();
+            next.add(2160, 76);
+            g.coming(&next);
+        }
+        let x = run(&mut g, 0.045);
+        rms(secs(&x, 0.035, 0.045))
+    };
+    assert_eq!(tail(0.195, true), tail(0.195, false));
+    assert_eq!(tail(0.6, true), tail(0.6, false));
+}
+
+#[test]
 fn a_slide_note_carries_the_sounding_string() {
     let mut g = dry(|s| s.vibrato = 0.0);
     note(&mut g, 0.0, 1.8, 60, 0.8);
@@ -182,6 +219,19 @@ fn a_stationary_slide_is_silent_and_a_wound_slide_keeps_its_low_note() {
     assert!(cents(ring, 52.0, 60).abs() <= 20);
     assert!(at(ring, 164.81) > 0.0001);
     assert_eq!(slide, play(Some(52)));
+}
+
+#[test]
+fn the_destination_of_a_descending_slide_rings_after_the_finger_stops() {
+    let mut g = dry(|s| s.vibrato = 0.0);
+    g.choose(Some(1));
+    note(&mut g, 0.0, 1.5, 76, 0.7);
+    g.slide(24_960, 69, 8640);
+    let x = run(&mut g, 1.1);
+    let ring = secs(&x, 0.78, 1.04);
+    assert!(cents(ring, 69.0, 60).abs() <= 20);
+    let ratio = db(at(ring, 440.0), at(secs(&x, 0.06, 0.24), 659.26));
+    assert!((-25.0..0.0).contains(&ratio), "arrival relative to attack {ratio} dB");
 }
 
 #[test]

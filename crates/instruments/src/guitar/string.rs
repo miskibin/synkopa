@@ -449,12 +449,16 @@ impl Str {
     /// A finger passing a fret while it slides: the short waves lose some of their energy and the
     /// new contact gives the string a small kick.
     pub fn cross(&mut self, kick: f32) {
+        self.cross_fret(kick, false);
+    }
+
+    pub(super) fn cross_fret(&mut self, kick: f32, seat: bool) {
         let mut sum = [0.0; 2];
         let wound = self.make.winding > 0.0;
         let top = if wound { 1490.0 } else { 2550.0 };
         self.each(|i, hz, re, im| {
             let n = Self::number(i);
-            let k = 1.0 / (1.0 + (hz / 4100.0).powi(2) + 0.008 * (n - 1.0).min(4.0));
+            let k = 0.962 / (1.0 + (hz / 4100.0).powi(2) + 0.008 * (n - 1.0).min(4.0));
             let old = *re;
             (*re, *im) = (*re * k, *im * k);
             // The broad contact excites both planes. The moving stop
@@ -463,7 +467,14 @@ impl Str {
             let strength = if wound { 1.24 } else { 1.0 };
             let a = kick * strength / (1.0 + (hz / top).powi(2));
             if n == 1.0 {
-                let weight = if wound { 3.9 } else { 2.5 };
+                // Pressure comes back as the fingertip seats on the target.
+                let weight = if seat {
+                    5.2
+                } else if wound {
+                    1.4
+                } else {
+                    0.78
+                };
                 let impulse = a * weight * if i < ACROSS { 1.0 } else { 0.45 };
                 *im += impulse.copysign(*im) * impulse / (im.abs() + impulse.abs() + 1e-10);
             } else {
