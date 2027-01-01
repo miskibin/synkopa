@@ -1959,6 +1959,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
         ...(c.kind === 'audio' ? [
           ...(c.ref in S.missing ? [{ t: 'item', label: tl('d.miss.menu'), title: S.missing[c.ref], act: () => setU('missingOpen', true) } as MenuItem] : []),
           { t: 'item', label: tl('a.pl.makeUnique'), title: tl('a.pl.makeUniqueAudioTip'), act: () => A.makeUnique(c) } as MenuItem,
+          { t: 'item', label: tl('a.pl.makeUniqueSample'), title: c.ref in S.missing ? S.missing[c.ref] : tl('a.pl.makeUniqueSampleTip'), disabled: c.ref in S.missing, act: () => void A.makeUniqueSample(c.id) } as MenuItem,
           { t: 'item', label: tl('a.pl.editPitch'), kbd: c.tune?.notes.length ? tl('a.pl.edited') : '', act: () => A.openPitchEditor(c.id) } as MenuItem,
           ...(S.stretching[c.id] ? [{ t: 'item', label: tl('a.pl.stretchFailed'), title: S.stretching[c.id], disabled: true, act: () => {} } as MenuItem] : []),
           { t: 'item', label: tl('a.pl.detectTempoKey'), act: () => A.openMusicAnalysis({ clipId: c.id }) } as MenuItem,

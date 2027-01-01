@@ -682,6 +682,7 @@ fn dispatch(ss: &Session, cmd: &str, a: &Value) -> R<Reply> {
             let ids: Vec<u64> = serde_json::from_value(a.get("clipIds").cloned().unwrap_or(json!([]))).map_err(es)?;
             actions::make_unique(host, &ids)?
         }
+        "make_unique_sample" => actions::make_unique_sample(host, u(a, "clipId")?)?,
         "flatten_comp" => actions::flatten_comp(host, u(a, "clipId")?)?,
         "project_key" => return to_json(e.project_key()),
         "harmonize_plan" | "harmonize_preview" | "harmonize_song" | "harmonize_song_preview" | "harmonize_slot_alternatives" => {

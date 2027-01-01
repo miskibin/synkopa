@@ -6,7 +6,7 @@ import type { HarmonizePlanArgs, HarmonizePreviewArgs, HarmonizeSongArgs, Harmon
 import { filterEnvStep, gateStep } from './mockGateFilter';
 import { MOCK_STORE, mockStoreCatalog } from './mockStore';
 import { askUrl, DISCORD_URL, DOCS_URL, MAX_ASK_URL, REPO_URL, type AskService } from '../lib/askLink';
-import { newClip } from '../lib/clipOps';
+import { newClip, warpedFrom, warpedTo } from '../lib/clipOps';
 import type { HostKey } from '../lib/keymap';
 import { foldTempo } from '../lib/loopFit';
 import { modeOf, projectKeyFromNotes } from '../lib/projectKey';
@@ -3255,6 +3255,36 @@ export class MockBackend implements Backend {
     }
     this.pushUndo(prev); this.changed();
     return { sourceId: id, track: at, insertId };
+  }
+  /** engine `unique_sample.rs`, at a constant tempo and without the reader's guard frames around the cut. */
+  async makeUniqueSample(clipId: Id) {
+    const c = this.p.clips.find(x => x.id === clipId);
+    if (!c) throw new Error('no such clip');
+    if (c.kind !== 'audio') throw new Error('only an audio clip can be made unique as a sample');
+    const old = this.p.sources.find(s => s.id === c.ref);
+    if (!old) throw new Error("the clip's source is missing");
+    if (this.moved.has(old.path)) throw new Error("the clip's audio file is missing");
+    const spb = this.spb(), at = (beats: number) => Math.min(old.dur, Math.max(0, warpedFrom(c, beats * spb, old.dur)));
+    const s0 = at(c.offset), s1 = at(c.offset + c.len), t0 = warpedTo(c, s0, old.dur), t1 = warpedTo(c, s1, old.dur);
+    if (s1 - s0 < 16 / old.sr) throw new Error('the clip plays no part of its file');
+    const base = old.name.replace(/(.) #\d+$/, '$1');
+    let k = 2; while (this.p.sources.some(s => s.name === base + ' #' + k)) k++;
+    const prev = structuredClone(this.p), id = this.p.nextId++, dur = s1 - s0;
+    const meta: MockSource = { ...(this.srcMeta.get(old.id) ?? { ...old, seed: hash(old.name) }), ...old, id, name: base + ' #' + k, dur,
+      path: old.path.replace(/[^\\/]*$/, `${base} ${k}.wav`), trimFrom: { id: old.id, offSec: c.rev ? old.dur - s1 : s0 } };
+    this.srcMeta.set(id, meta); this.p.sources.push(strip(meta));
+    const cut = (a: number, b: number) => (a < s1 && b > s0 ? { start: Math.max(0, a - s0), end: Math.min(dur, b - s0) } : null);
+    const declick = (fade: number, inside: boolean) => (inside ? Math.max(fade, 0.004) : fade);
+    c.fadeIn = declick(c.fadeIn, s0 > 0.001); c.fadeOut = declick(c.fadeOut, s1 < old.dur - 0.001);
+    c.ref = id; c.offset -= t0 / spb;
+    if (c.warp?.length) {
+      c.warp = c.warp.filter(w => w.at - s0 >= 0.005 && s1 - w.at >= 0.005).map(w => ({ at: w.at - s0, to: w.to - t0 }));
+      c.stretch = (t1 - t0) / dur;
+    }
+    if (c.tune) c.tune = { ...c.tune, notes: c.tune.notes.flatMap(n => { const x = cut(n.start, n.end); return x ? [{ ...n, ...x }] : []; }),
+      ...(c.tune.pencil ? { pencil: c.tune.pencil.filter(p => p[0] >= s0 && p[0] <= s1).map(p => [p[0] - s0, p[1]] as [number, number]) } : {}) };
+    this.pushUndo(prev); this.changed();
+    return { sourceId: id };
   }
   /** engine `clip_sampler.rs`: what a sampler channel made from the clip plays (see `Backend.clipSample`). The mock has no
    *  stretch renderer: a clip the engine would render gets a new source entry of the clip's length, folded into the next edit. */

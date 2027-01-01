@@ -105,7 +105,9 @@ EDIT  (all edits are one undo step each; --if-revision N refuses to act if the p
                                            unambiguous match of the remembered length, lists the rest
   relink --source ID --path FILE           point a source at another file (one undo step)
   make-unique --clip ID[,ID...]            give audio clips (one sample, one track) their own copy of the
-                                           sample on a new track below, routed to a free mixer insert
+                                           sample on a new track below, playing where the old track does
+  make-unique --clip ID --as-sample        write only the part this clip plays to a new audio file (no stretch,
+                                           fades or mixer effects in it) and play that, on the same track
   sampler-from-clip --clip ID [--index N] a sampler channel playing exactly what the audio clip plays (its part,
                                            pitch and stretch; a stretched clip's part is rendered to a new file)
   variation --clip ID --kind answer|shadow|arpeggio [--source-channel ID] [--target ID]
@@ -1234,6 +1236,10 @@ fn run(cx: &Cx, cmd: &str, a: &Args) -> Result<Value, Fail> {
                 .split(',')
                 .map(|x| x.trim().parse::<u64>().map_err(|_| u(format!("--clip takes clip ids separated by commas, got {x}"))))
                 .collect::<Result<Vec<_>, _>>()?;
+            if a.has("as-sample") {
+                let [clip] = ids[..] else { return Err(u("--as-sample takes one clip".into())) };
+                return send(cx, a, "make_unique_sample", json!({ "clipId": clip }));
+            }
             send(cx, a, "make_unique", json!({ "clipIds": ids }))
         }
         "variation" => {

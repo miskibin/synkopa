@@ -187,6 +187,7 @@ pub const ALL_COMMANDS: &[&str] = &[
     "relink",
     "set_project",
     "make_unique",
+    "make_unique_sample",
     "sampler_from_clip",
     "export_in_place",
     "smart_transition",
@@ -1133,6 +1134,13 @@ pub fn unfreeze_track(app: &dyn Host, track: u32) -> R<Value> {
 pub fn make_unique(app: &dyn Host, ids: &[u64]) -> R<Value> {
     let r = app.engine().make_unique_audio(ids).map_err(|x| x.to_string())?;
     Ok(json!({ "sourceId": r.source_id, "track": r.track, "insertId": r.insert_id, "revision": app.engine().revision() }))
+}
+
+/// *Make unique as sample*: the clip plays a new file with only its own part of the recording
+/// (one undo step; no new track, and other clips and the recording are untouched).
+pub fn make_unique_sample(app: &dyn Host, clip: u64) -> R<Value> {
+    let id = app.engine().make_unique_sample(clip).map_err(|x| x.to_string())?;
+    Ok(json!({ "sourceId": id, "revision": app.engine().revision() }))
 }
 
 /// A sampler channel at `index` of the Channel Rack (default: the end) playing exactly what audio
@@ -4306,6 +4314,10 @@ pub fn control(app: &dyn Host, cmd: &str, a: &Value, if_revision: Option<u64>, l
                 .filter_map(as_index)
                 .collect();
             make_unique(app, &ids)
+        }
+        "make_unique_sample" => {
+            let clip = arg(a, "clipId").and_then(as_index).ok_or("`clipId` (an audio clip id) is required")?;
+            make_unique_sample(app, clip)
         }
         "smart_variation" => {
             let mut args = Value::Object(a.as_object().ok_or("expected variation arguments")?.clone());

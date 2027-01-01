@@ -237,8 +237,16 @@
               </ol>
             </figcaption>
           </figure>
-          <div class="note"><p>The Sample editor's settings belong to the sound, so every clip of the same file changes with them. To change one clip only, choose <strong>Make unique</strong> in its menu first.</p></div>
+          <div class="note"><p>The Sample editor's settings belong to the sound, so every clip of the same file changes with them. To change one clip only, choose <strong>Make unique</strong> or <strong>Make unique as sample</strong> in its menu first.</p></div>
           <p>A <strong>Keep pitch</strong> stretch is rendered in the background; until it is ready, the clip plays resampled. If rendering fails, the clip menu shows <strong>Stretch failed — plays resampled</strong>. Check for it before you export.</p>
+          <h3 id="make-unique-sample">Turn one clip into a sample of its own</h3>
+          <p>To keep only the part a clip plays, right-click its name bar and choose <strong>Make unique as sample</strong>. Synkopa writes that part to a new audio file in the project and the clip plays it from then on, on the same track.</p>
+          <ul>
+            <li>The new file keeps the sample rate and the channels of the original and loses no quality. Mixer effects are not recorded into it.</li>
+            <li>The stretch, pitch, volume, reverse and fades stay settings of the clip, so it sounds as before and you can still change them.</li>
+            <li>The original file and its other clips do not change. <kbd>Ctrl</kbd> + <kbd>Z</kbd> puts the clip back on the original.</li>
+          </ul>
+          <p><strong>Make unique</strong> is different: it moves the clip to a new track, and the clip still plays the whole original file.</p>
           <h3 id="warp-markers">Line up single hits with warp markers</h3>
           <p>A live drum take or a vocal that rushes in one place and drags in another will not sit on the grid with one stretch. A <dfn>warp marker</dfn> pins a moment of the audio, such as a snare hit, so you can drag that moment onto the beat; the audio between markers speeds up or slows down to fit, without changing pitch.</p>
           <ol>

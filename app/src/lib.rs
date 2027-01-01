@@ -867,6 +867,12 @@ async fn make_unique(app: St<'_>, clip_ids: Vec<u64>) -> R<Value> {
 }
 
 #[tauri::command]
+async fn make_unique_sample(app: St<'_>, clip_id: u64) -> R<Value> {
+    let a = app.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || actions::make_unique_sample(&*a, clip_id)).await.map_err(es)?
+}
+
+#[tauri::command]
 async fn flatten_comp(app: St<'_>, clip_id: u64) -> R<Value> {
     let a = app.inner().clone();
     tauri::async_runtime::spawn_blocking(move || actions::flatten_comp(&*a, clip_id)).await.map_err(es)?
@@ -3110,6 +3116,7 @@ pub fn run(project_arg: Option<&str>) {
             voice_g2p_install,
             trim_clip,
             make_unique,
+            make_unique_sample,
             clip_sample,
             missing_sources,
             relink_sources,

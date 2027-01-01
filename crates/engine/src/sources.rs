@@ -22,6 +22,16 @@ pub struct Audio {
 
 pub const PEAK_RATE: f64 = 100.0;
 
+/// What normalizing a recording whose loudest sample is `peak` multiplies it by (to −0.3 dBFS;
+/// silence stays as it is).
+pub(crate) fn norm_gain(peak: f32) -> f32 {
+    if peak > 1e-6 {
+        10f32.powf(-0.3 / 20.0) / peak
+    } else {
+        1.0
+    }
+}
+
 impl crate::resample::Frames for Audio {
     #[inline]
     fn frames(&self) -> usize {
@@ -132,9 +142,8 @@ impl Audio {
             c = frames.into_iter().flatten().collect();
         }
         if norm {
-            let pk = self.peak();
-            if pk > 1e-6 {
-                let g = 10f32.powf(-0.3 / 20.0) / pk;
+            let g = norm_gain(self.peak());
+            if g != 1.0 {
                 c.iter_mut().for_each(|x| *x *= g);
             }
         }
@@ -1119,12 +1128,18 @@ pub fn note_spans(c: &crate::model::Clip, take: &PitchAnalysis) -> Vec<(f64, f64
 
 /// Writes interleaved stereo float to a 32-bit float WAV.
 pub fn write_wav(path: &Path, interleaved: &[f32], sr: u32) -> Result<(), String> {
+    write_wav_as(path, interleaved, sr, 2)
+}
+
+/// [`write_wav`] with `channels` in the file: 1 keeps only the left of a mono recording, whose
+/// two sides are the same here.
+pub(crate) fn write_wav_as(path: &Path, interleaved: &[f32], sr: u32, channels: u16) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let spec = hound::WavSpec { channels: 2, sample_rate: sr, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let spec = hound::WavSpec { channels, sample_rate: sr, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
     let mut w = hound::WavWriter::create(path, spec).map_err(|e| e.to_string())?;
-    for &x in interleaved {
+    for &x in interleaved.iter().step_by(if channels == 1 { 2 } else { 1 }) {
         w.write_sample(x).map_err(|e| e.to_string())?;
     }
     w.finalize().map_err(|e| e.to_string())

@@ -105,6 +105,40 @@ test('Audio clip menu keeps pitch and analysis handy, with export and vocal acti
   await pollEngine(app, s => s.project.clips.filter(c => c.kind === 'audio' && c.ref === source)).toHaveLength(2);
 });
 
+test('Make unique as sample gives one clip a file of only its part (#930)', async ({ app }) => {
+  const track = 3, start = 18;
+  const { clipIds, sourceIds } = await app.evaluate(({ track, start }) =>
+    (window as unknown as MockWindow).__waveMock.importAudio({ paths: ['Guitar Loop.wav'], track, beat: start }), { track, start });
+  // a part from the middle of the recording, and two more clips of it
+  const whole = (await engine(app)).project.clips.find(c => c.id === clipIds[0])!;
+  const others = [{ ...whole, id: 70001, track: 4 }, { ...whole, id: 70002, track: 5, offset: 3, len: 5 }];
+  await app.evaluate(clips => (window as unknown as { __waveMock: { applyOps(ops: unknown[]): Promise<unknown> } }).__waveMock
+    .applyOps([{ op: 'putClips', clips }]), [{ ...whole, offset: 4, len: 6 }, ...others]);
+  await pollEngine(app, s => s.project.clips.find(c => c.id === whole.id)?.len).toBe(6);
+  const before = (await engine(app)).project;
+
+  const grid = (await app.locator('.gridArea').boundingBox())!;
+  const bw = await app.evaluate(() => JSON.parse(localStorage.getItem('wave.layout') ?? '{}').bw ?? 22);
+  const top = before.tracks.slice(0, track).reduce((y, t) => y + t.h, 0);
+  await app.mouse.click(grid.x + (start + 2) * bw, grid.y + top + 8, { button: 'right' });
+  const menu = app.locator(contextMenu);
+  await expect(menu.getByRole('menuitem', { name: 'Make unique', exact: true })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Make unique as sample' }).click();
+
+  await pollEngine(app, s => s.project.sources.length).toBe(before.sources.length + 1);
+  const p = (await engine(app)).project, clip = p.clips.find(c => c.id === whole.id)!;
+  const made = p.sources.find(s => s.id === clip.ref)!, old = p.sources.find(s => s.id === sourceIds[0])!;
+  expect(made.dur).toBeCloseTo(6 * 60 / p.bpm, 6);
+  expect(made.path).not.toBe(old.path);
+  expect(clip).toMatchObject({ track, start, len: 6 });
+  expect(clip.offset).toBeCloseTo(0, 6);
+  expect(p.tracks).toEqual(before.tracks);
+  expect(p.clips.filter(c => c.ref === sourceIds[0])).toEqual(others);
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, s => s.project.clips).toEqual(before.clips);
+  await pollEngine(app, s => s.project.sources).toEqual(before.sources);
+});
+
 test('Audio clip menu: rename the source and split at either position', async ({ app }) => {
   const track = 3, start = 18;
   const { clipIds, sourceIds } = await app.evaluate(({ track, start }) =>

@@ -903,6 +903,19 @@ async function makeUniqueAudio(clip: Clip) {
     void resync();
   }
 }
+/** *Make unique as sample*: this clip alone plays a new file with only its part of the recording (one undo step). */
+export async function makeUniqueSample(id: Id) {
+  endWheelGestures();
+  try {
+    const r = await enqueue(() => be().makeUniqueSample(id));
+    await resync();
+    setU({ sel: [id], cur: { kind: 'audio', ref: r.sourceId, clipId: null } });
+    say(t('d.act.madeUniqueSample', { name: S.project.sources.find(s => s.id === r.sourceId)?.name ?? '' }));
+  } catch (e) {
+    say(t('d.act.uniqueSampleFail', { err: String((e as Error)?.message ?? e) }));
+    void resync();
+  }
+}
 /**
  * FL's *Export in place*: the selected clips (or `clip` alone when it is not selected) rendered
  * into one audio clip on a new track right below them; the originals are muted. One undo step.
