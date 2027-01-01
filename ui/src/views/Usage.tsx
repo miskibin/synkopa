@@ -1,8 +1,12 @@
+import { Show } from 'solid-js';
 import { upd } from '../state/updates';
 import { isTauri } from '../api/backend';
 import { t } from '../lib/i18n';
-import { createSignal, onMount } from '../lib/reactive';
-import { launchBody, markUsageAsked, setUsage, shouldAskUsage, usageChoice } from '../state/usage';
+import { createSignal } from '../lib/reactive';
+import { closeUsageQuestion, launchBody, setUsage, usageAsking, usageChoice } from '../state/usage';
+import { notify } from '../state/notice';
+import { DialogBoundary } from '../ui/PanelBoundary';
+import { modal } from '../ui/modal';
 
 function Details() {
   return <details><summary>{t('d.usage.details')}</summary>
@@ -11,32 +15,30 @@ function Details() {
   </details>;
 }
 
-/** The question: two equal answers, neither chosen for the user. `from`: asked in What's new after
- *  an update from that version, otherwise on the start screen. */
-export function UsageQuestion(props: { from?: string }) {
-  if (!isTauri() || !shouldAskUsage(props.from)) return null;
-  const [answer, setAnswer] = createSignal<boolean | null>(null);
-  const [error, fail] = createSignal(false);
-  onMount(() => markUsageAsked(props.from));
+/** The question, once in a profile's life: the app waits for a Yes or a No, so there is no × and Esc
+ *  or a press outside do nothing. The two answers look the same and neither has the focus. */
+export function UsageQuestion() {
   const choose = (on: boolean) => {
-    const ok = setUsage(on, upd().current);
-    fail(!ok);
-    if (ok) setAnswer(on);
+    // a choice that cannot be saved never keeps the user out of the app (and sends nothing)
+    if (!setUsage(on, upd().current)) notify(t('d.usage.error'));
+    closeUsageQuestion();
   };
-  const btn = (on: boolean) => <button class={['smallbtn', { on: answer() === on }]} aria-pressed={answer() === on ? 'true' : 'false'} onClick={() => choose(on)}>{t(on ? 'd.usage.yes' : 'd.usage.no')}</button>;
-  return <section class="usage ask" aria-label={t('d.usage.title')}>
-    <div class="usageAsk">
-      <div>
-        <b>{t('d.usage.title')}</b>
-        <div>{t('d.usage.why')}</div>
+  return <Show when={usageAsking()}>
+    <DialogBoundary name={t('d.usage.title')} close={closeUsageQuestion} z={350}>
+      <div class="overlay" style={{ 'z-index': 350 }}>
+        <div class="dialog upddlg usagedlg" aria-label={t('d.usage.title')} ref={el => modal(el)}>
+          <div class="hd"><span>{t('d.usage.title')}</span></div>
+          <p class="dlgtext">{t('d.usage.why')}</p>
+          <div class="usage"><Details /></div>
+          <div class="usageBtns">
+            <button class="smallbtn" onClick={() => choose(true)}>{t('d.usage.yes')}</button>
+            <button class="smallbtn" onClick={() => choose(false)}>{t('d.usage.no')}</button>
+          </div>
+          <p class="dlgtext muted">{t('d.usage.later')}</p>
+        </div>
       </div>
-      <div class="usageBtns">{btn(true)}{btn(false)}</div>
-    </div>
-    <div class="usageEnd">
-      <Details />
-      <span role="status">{error() ? t('d.usage.error') : answer() === null ? '' : t(answer() ? 'd.usage.thanks' : 'd.usage.declined')}</span>
-    </div>
-  </section>;
+    </DialogBoundary>
+  </Show>;
 }
 
 /** Settings → Updates: the switch itself. */

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { settle } from '../test/settle';
-import { launchBody, setUsage, shouldAskUsage, startUsage, usageChoice } from '../state/usage';
+import { askUsage, closeUsageQuestion, launchBody, setUsage, shouldAskUsage, startUsage, usageChoice } from '../state/usage';
 import { UsageQuestion, UsageSettings } from './Usage';
 
 vi.mock('../state/updates', () => ({ upd: () => ({ current: '0.9.72' }) }));
@@ -9,6 +9,7 @@ const send = vi.fn(async (_url: string, _opts: RequestInit) => {});
 const sent = () => send.mock.calls.map(([, opts]) => opts.body);
 beforeEach(() => {
   localStorage.clear();
+  closeUsageQuestion();
   vi.stubGlobal('__TAURI_INTERNALS__', {});
   vi.stubGlobal('fetch', send);
   send.mockClear();
@@ -18,31 +19,36 @@ const btn = (name: string) => screen.getByRole('button', { name });
 const YES = 'Yes, count me in', NO = 'No, thanks';
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-it('leaving the question open sends nothing; it is asked once more after an update, then never', () => {
-  const ask = (from?: string) => { cleanup(); render(() => <UsageQuestion from={from} />); settle(); return !!document.querySelector('.usage'); };
-  expect(ask()).toBe(true);
-  // neither answer is chosen for the user
-  for (const name of [YES, NO]) expect(btn(name).getAttribute('aria-pressed')).toBe('false');
-  expect(ask()).toBe(false);
-  expect(ask('0.9.72')).toBe(true);
-  expect(ask('0.9.73')).toBe(false);
+const open = () => { render(() => <UsageQuestion />); askUsage(); settle(); };
+const dialog = () => document.querySelector('.usagedlg');
+
+it('the question has to be answered: no close button, Esc and a press outside keep it, nothing is sent', () => {
+  open();
+  expect([...dialog()!.querySelectorAll('button')].map(b => b.textContent)).toEqual([YES, NO]);
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  fireEvent.keyDown(dialog()!, { key: 'Escape' });
+  fireEvent.pointerDown(document.querySelector('.overlay')!);
+  fireEvent.click(document.querySelector('.overlay')!);
+  settle();
+  expect(dialog()).not.toBeNull();
+  // quitting instead of answering is no answer: nothing is sent and the next start asks
   startUsage('0.9.72');
   expect(usageChoice()).toBeNull();
   expect(sent()).toEqual([]);
+  expect(shouldAskUsage()).toBe(true);
 });
 
-it('Yes saves the consent and sends exactly the message shown, once', () => {
-  render(() => <UsageQuestion />);
-  settle();
+it('Yes sends exactly the message shown, once, and is never asked again; Settings withdraws it', () => {
+  open();
   fireEvent.click(document.querySelector('summary')!);
+  const shown = document.querySelector('.usage code')!.textContent;
   expect(sent()).toEqual([]);
   fireEvent.click(btn(YES));
   settle();
+  expect(dialog()).toBeNull();
   expect(usageChoice()).toBe('on');
-  expect(btn(YES).getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getByRole('status').textContent).toContain('Thank you');
   startUsage('0.9.72');
-  expect(sent()).toEqual([document.querySelector('.usage code')!.textContent]);
+  expect(sent()).toEqual([shown]);
   expect(JSON.parse(String(sent()[0]))).toEqual({ opened: true, os: 'Other', version: '0.9.72' });
   for (const [, opts] of send.mock.calls) expect(opts).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' });
   cleanup();
@@ -53,56 +59,41 @@ it('Yes saves the consent and sends exactly the message shown, once', () => {
   settle();
   expect(usageChoice()).toBe('off');
   expect(send.mock.calls[0][1].signal?.aborted).toBe(true);
-  startUsage('0.9.72');
-  expect(send).toHaveBeenCalledTimes(1);
+  expect(shouldAskUsage()).toBe(false);
 });
 
-it('No is final: nothing is sent and no later update asks again', () => {
-  render(() => <UsageQuestion />);
-  settle();
+it('No lets the user in, sends nothing and is never asked again', () => {
+  open();
   fireEvent.click(btn(NO));
   settle();
+  expect(dialog()).toBeNull();
   expect(usageChoice()).toBe('off');
-  expect(screen.getByRole('status').textContent).toContain("won't ask again");
   startUsage('0.9.72');
   expect(sent()).toEqual([]);
-  expect(shouldAskUsage()).toBe(false);
-  expect(shouldAskUsage('0.9.72')).toBe(false);
+  askUsage();
+  settle();
+  expect(dialog()).toBeNull();
 });
 
-it('the answer can be changed while the question is open, withdrawing the report', () => {
-  render(() => <UsageQuestion />);
-  settle();
-  fireEvent.click(btn(YES));
-  fireEvent.click(btn(NO));
-  settle();
-  expect(usageChoice()).toBe('off');
-  expect(btn(YES).getAttribute('aria-pressed')).toBe('false');
-  expect(send.mock.calls[0][1].signal?.aborted).toBe(true);
-});
-
-it('profiles from older versions: an ignored offer is asked again, an answer is kept', () => {
+it('profiles from older versions: an ignored offer is asked, an answer is kept', () => {
   localStorage.setItem('synkopa.usage.v2.offered', '1');
-  expect(shouldAskUsage('0.9.72')).toBe(true);
-  setUsage(true, '0.9.72');
-  expect(shouldAskUsage('0.9.72')).toBe(false);
-  setUsage(false, '0.9.72');
-  expect(shouldAskUsage('0.9.72')).toBe(false);
-  // 0.9.71 could save Off on its own; 0.9.72 already asked those profiles again
-  expect(shouldAskUsage('0.9.71')).toBe(true);
+  expect(shouldAskUsage()).toBe(true);
+  localStorage.setItem('synkopa.usage.v2', 'on');
+  expect(shouldAskUsage()).toBe(false);
+  // 0.9.71 could save Off on its own; 0.9.72 asked those profiles again
+  localStorage.setItem('synkopa.usage.v2', 'off');
+  expect(shouldAskUsage()).toBe(true);
   localStorage.setItem('synkopa.usage.v2.offered.0.9.72', '1');
-  expect(shouldAskUsage('0.9.71')).toBe(false);
+  expect(shouldAskUsage()).toBe(false);
 });
 
-it('a failed storage write does not send anything or show a false answer', () => {
-  render(() => <UsageQuestion />);
-  settle();
+it('a choice that cannot be saved sends nothing and does not lock the user out', () => {
+  open();
   const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('not available'); });
   try {
     fireEvent.click(btn(YES));
     settle();
-    expect(btn(YES).getAttribute('aria-pressed')).toBe('false');
-    expect(document.querySelector('[role="status"]')?.textContent).toBe('Could not save your choice');
+    expect(dialog()).toBeNull();
     expect(usageChoice()).toBeNull();
     expect(sent()).toEqual([]);
   } finally { write.mockRestore(); }
@@ -127,12 +118,6 @@ it('does not retry a failed request on restart that day', () => {
   setUsage(true, '0.9.72');
   startUsage('0.9.72');
   expect(send).toHaveBeenCalledTimes(1);
-});
-
-it('hides the question on web', () => {
-  vi.unstubAllGlobals();
-  render(() => <UsageQuestion />);
-  expect(document.querySelector('.usage')).toBeNull();
 });
 
 it.each([['Win32', 'Windows'], ['MacIntel', 'macOS'], ['Linux x86_64', 'Linux'], ['custom', 'Other']])(

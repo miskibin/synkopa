@@ -1,7 +1,9 @@
+import { createSignal } from '../lib/reactive';
+
 const consent = 'synkopa.usage.v2';
 const lastDay = consent + '.lastDay';
-// A question left open is not an answer. Each place asks once, remembered apart from the consent.
-const asked = consent + '.asked.';
+// Set with every answer: an Off without it may be one that 0.9.71 saved on its own.
+const answered = consent + '.answered';
 const hotfixOffered = consent + '.offered.0.9.72';
 const endpoint = 'https://synkopa.vps3.simafri.cloud/usage';
 // The preview and POST share the same allowlist. Never send a raw platform or a custom build tag.
@@ -19,26 +21,27 @@ export function usageChoice() {
 }
 
 /**
- * Where the question is asked: the start screen of a fresh install, then once more in the first
- * automatic What's new if it is still unanswered (`from`: the version updated from). Any answer
- * ends it. 0.9.71 could save Off without being told to, so an Off that comes straight from it,
- * past 0.9.72 which asked again, does not count as an answer.
+ * The question is asked once in a profile's life, until it is answered. An answer given in an older
+ * version counts, except an Off that 0.9.71 could save without being told to and that 0.9.72 never
+ * asked about again. Without storage it is never asked: the answer could not be kept.
  */
-export function shouldAskUsage(from?: string) {
+export function shouldAskUsage() {
   try {
-    if (localStorage.getItem(asked + (from ? 'news' : 'start')) !== null) return false;
     const choice = usageChoice();
-    return choice === null || (choice === 'off' && from === '0.9.71' && localStorage.getItem(hotfixOffered) === null);
+    return choice === null || (choice === 'off' && localStorage.getItem(answered) === null && localStorage.getItem(hotfixOffered) === null);
   } catch { return false; }
 }
 
-export function markUsageAsked(from?: string) {
-  try { localStorage.setItem(asked + (from ? 'news' : 'start'), '1'); } catch { /* Missing storage must not enable anything. */ }
-}
+const [usageAsking, setAsking] = createSignal(false);
+export { usageAsking };
+/** Desktop startup: opens the question if it was never answered. */
+export const askUsage = () => { if (shouldAskUsage()) setAsking(true); };
+export const closeUsageQuestion = () => setAsking(false);
 
 export function setUsage(on: boolean, release: string) {
   try {
     localStorage.setItem(consent, on ? 'on' : 'off');
+    localStorage.setItem(answered, '1');
     if (on) startUsage(release);
     else pending?.abort();
     return true;

@@ -89,7 +89,7 @@ function ReleaseLink(p: { version: string | null }) {
 }
 
 export function Updates() {
-  return <><UpdateDialog /><WhatsNewDialog /><WelcomeDialog /></>;
+  return <><UpdateDialog /><WhatsNewDialog /><WelcomeDialog /><UsageQuestion /></>;
 }
 
 function UpdateDialog() {
@@ -203,7 +203,6 @@ function WhatsNew(p: { news: Release[]; from: string | null }) {
             )}</For>
           </div>
         </div>
-        <Show when={p.from}>{from => <UsageQuestion from={from()} />}</Show>
         <footer class="newsfoot dlgfoot">
           <ReleaseLink version={active() || (p.news[0]?.version ?? null)} />
           <button class="smallbtn" title={t('d.news.discord.tip')}
