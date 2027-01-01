@@ -47,10 +47,11 @@ const ownInsert = (p: Project, c: Channel) => (c.insert != null && !c.func?.laye
 /** Whether lane `idx` is an untouched empty slot that Split by channel may reuse without shifting. */
 function isReusableEmptyLane(p: Project, idx: number): boolean {
   const tr = p.tracks[idx];
-  if (!tr || tr.muted || tr.solo || tr.arm || tr.consolidated || Math.abs(tr.vol - VOL_UNITY) > 1e-6) return false;
+  if (!tr || tr.instrumentChannel != null || tr.muted || tr.solo || tr.arm || tr.consolidated || Math.abs(tr.vol - VOL_UNITY) > 1e-6) return false;
   if (!isDefaultTrackName(tr.name) || tr.insert !== 0 || tr.icon) return false;
   return !p.clips.some(c => c.track === idx)
-    && !p.automations?.some(a => a.target.kind === 'trackVol' && a.target.id === tr.id);
+    && !p.automations?.some(a => a.target.kind === 'trackVol' && a.target.id === tr.id)
+    && !p.ccMaps?.some(m => m.target.kind === 'trackVol' && m.target.id === tr.id);
 }
 
 /** Applies a minimal subset of track/clip/automation ops to our local working copy during planning. */
@@ -64,6 +65,7 @@ function applyLocalInsert(p: Project, at: number, newId: Id): Op[] {
       const moved = new Map(op.clips.map(c => [c.id, c]));
       p.clips = p.clips.map(c => moved.get(c.id) ?? c);
     }
+    if (op.op === 'setCcMaps') p.ccMaps = op.maps;
     if (op.op === 'putAutomation' && p.automations) {
       const i = p.automations.findIndex(a => a.id === op.automation.id);
       if (i >= 0) p.automations[i] = op.automation;

@@ -352,16 +352,7 @@ export function insertTrackOps(p: Project, i: number, newId: number, grouped = i
   const moved = p.clips.filter(c => c.track >= i).map(c => ({ ...c, track: c.track + 1 }));
   // putClips validates the track index against the *current* track count, so tracks go first.
   if (moved.length) ops.push({ op: 'putClips', clips: moved });
-  for (const au of p.automations ?? []) {
-    const t = au.target;
-    if (t.kind !== 'trackVol') continue;
-    const old = p.tracks.findIndex(tr => tr.id === t.id);
-    if (old < i) continue;
-    // lane `old` now lives one slot down: under ts[old+1].id, the last lane under the new id
-    const id = old + 1 < n ? ts[old + 1].id : newId;
-    if (id !== t.id) ops.push({ op: 'putAutomation', automation: { ...au, target: { kind: 'trackVol', id } } });
-  }
-  return relinkConsolidated(p, ops, old => (old < i ? ts[old].id : old + 1 < n ? ts[old + 1].id : newId));
+  return relinkLanes(p, ops, old => (old < i ? ts[old].id : old + 1 < n ? ts[old + 1].id : newId));
 }
 
 /** Ops that toggle mute for the given clips to `val`. */
@@ -467,14 +458,27 @@ export function paintCells(first: { start: number; len: number; track: number },
 }
 
 /**
- * Track moves keep ids with their slots (`insertTrackOps`, trackGroups `reorderTrackOps`), so a *Consolidate track* record (`Track.consolidated.track`,
+ * Track moves keep ids with their slots (`insertTrackOps`, trackGroups `reorderTrackOps`), so automation, MIDI mappings and a *Consolidate track* record (`Track.consolidated.track`,
  * the id of the track it was rendered from) must follow the source's content to its new slot id, or Unfreeze
  * would point at whatever track now holds the old slot. `idAfter(old)` = the id of the slot the lane at old index
  * `old` lands in. Rewrites the records in `ops`' putTrack, and adds a put for an unmoved track whose source moved.
  */
-export function relinkConsolidated(p: Project, ops: Op[], idAfter: (old: number) => Id): Op[] {
-  if (!p.tracks.some(t => t.consolidated)) return ops;
+export function relinkLanes(p: Project, ops: Op[], idAfter: (old: number) => Id): Op[] {
   const to = new Map(p.tracks.map((t, k) => [t.id, idAfter(k)]));
+  for (const au of p.automations ?? []) {
+    if (au.target.kind !== 'trackVol') continue;
+    const id = to.get(au.target.id);
+    if (id != null && id !== au.target.id) ops.push({ op: 'putAutomation', automation: { ...au, target: { kind: 'trackVol', id } } });
+  }
+  if (p.ccMaps?.length) {
+    const maps = p.ccMaps.map(m => {
+      if (m.target.kind !== 'trackVol') return m;
+      const id = to.get(m.target.id);
+      return id != null && id !== m.target.id ? { ...m, target: { ...m.target, id } } : m;
+    });
+    if (maps.some((m, i) => m !== p.ccMaps![i])) ops.push({ op: 'setCcMaps', maps });
+  }
+  if (!p.tracks.some(t => t.consolidated)) return ops;
   const fix = (t: Track): Track => {
     const c = t.consolidated, id = c && to.get(c.track);
     return c && id != null && id !== c.track ? { ...t, consolidated: { ...c, track: id } } : t;

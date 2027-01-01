@@ -32,6 +32,12 @@ describe('laying syllables on notes', () => {
     expect(layLyrics(N, [3], CH, ['a', 'b', 'c', 'd']).left).toBe(2);
     expect(layLyrics([...N, { ...n(9, 60), ch: 2 }], [3], CH, ['a', 'b']).notes[5].lyric).toBeUndefined();
   });
+  it('skips muted and slide notes when continuing, keeping their own words intact', () => {
+    const notes = [n(0, 60), { ...n(1, 62, 'old'), muted: true }, { ...n(2, 63), slide: true }, n(3, 64)];
+    const r = layLyrics(notes, [0], CH, ['A-', 've', 'more']);
+    expect(r.notes.map(x => x.lyric)).toEqual(['A-', 'old', undefined, 've']);
+    expect(r.left).toBe(1);
+  });
   it('shows a line that reads back as the same syllables', () => {
     const all = ['A-', 've', '_', '-', 've-', '_', 'rum'];
     const notes = layLyrics(all.map((_, i) => n(i * 4, 60)), all.map((_, i) => i), CH, all).notes;

@@ -81,11 +81,13 @@ describe('track groups: ops', () => {
   } as unknown as Project);
   it('reorders lanes with their clips and membership in one batch the engine port accepts', () => {
     const p = project(lanes('A B C> D'), [newClip(60, 1, 0, 4, 'pat', 50), newClip(61, 2, 4, 4, 'pat', 50)]);
+    p.ccMaps = [{ id: 70, cc: 7, target: { kind: 'trackVol', id: 2 }, min: 0, max: 1, enabled: true }];
     const plan = planTrackMove(p.tracks, 1, 4)!;
     const next = applyAll(p, reorderTrackOps(p, plan.order, plan.grouped));
     expect(next.tracks.map(t => (t.grouped ? '>' : '') + t.name).join(' ')).toBe('A D B >C');
     // ids stay with their slots; clips follow their lanes
     expect(next.tracks.map(t => t.id)).toEqual([1, 2, 3, 4]);
+    expect(next.ccMaps?.[0].target).toEqual({ kind: 'trackVol', id: 3 });
     expect(next.clips.find(c => c.id === 60)!.track).toBe(2);
     expect(next.clips.find(c => c.id === 61)!.track).toBe(3);
   });

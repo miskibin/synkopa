@@ -87,7 +87,7 @@ export function layLyrics(notes: readonly Note[], idx: readonly number[], chan: 
   let to = chords(notes, idx);
   if (to.length === 1) {
     const ch = notes[to[0].idx[0]].ch, from = to[0].step;
-    const rest = notes.flatMap((n, i) => (n.ch === ch && !n.slide && n.step >= from + CHORD ? [i] : []));
+    const rest = notes.flatMap((n, i) => (n.ch === ch && !n.slide && !n.muted && n.step >= from + CHORD ? [i] : []));
     to = to.concat(chords(notes, rest).slice(0, Math.max(0, syllables.length - 1)));
   }
   to.forEach((c, k) => {

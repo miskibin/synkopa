@@ -36,6 +36,16 @@ describe('planSplitByChannel', () => {
     return applyAll(p, planSplitByChannel(p, p.patterns[0], () => nextId++)!.ops);
   };
 
+  it('keeps a MIDI fader on its track through successive lane insertions', () => {
+    const p = makeProject([mkTrack(101, 'Track 1'), mkTrack(102, 'Track 2')], [mkChan(10, 'Kick'), mkChan(11, 'Snare'), mkChan(12, 'Hat')],
+      [{ ...beat, notes: [...beat.notes, { ch: 12, step: 0, len: 1 }] }], [mkClip(201, 0, 'pat', 1)]);
+    p.ccMaps = [{ id: 301, cc: 7, target: { kind: 'trackVol', id: 102 }, min: 0, max: 1, enabled: true }];
+    const after = split(p);
+    expect(after.tracks.map(t => t.name)).toEqual(['Kick', 'Snare', 'Hat', 'Track 2']);
+    expect(after.ccMaps?.[0].target).toEqual({ kind: 'trackVol', id: after.tracks[3].id });
+    expect(p.ccMaps[0].target).toEqual({ kind: 'trackVol', id: 102 });
+  });
+
   it('keeps the silent second bar after the engine refits each channel, including on a 7/8 grid', () => {
     const p = makeProject([mkTrack(101, 'Track 1')], [mkChan(10, 'Hat'), mkChan(11, 'Hat')],
       [{ ...beat, bar: 3.5, len: 7, minLen: 3.5 }], [{ ...mkClip(201, 0, 'pat', 1, 0, 14), offset: 1 }]);

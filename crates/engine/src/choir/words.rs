@@ -24,7 +24,17 @@ pub fn read(notes: &[Note], choir: impl Fn(Id) -> bool) -> Vec<Option<Sung>> {
     let near = |g: &[usize], key: Option<u8>, f: &dyn Fn(usize) -> bool| {
         g.iter().copied().filter(|&j| f(j)).min_by_key(|&j| notes[j].p.unwrap_or(60).abs_diff(key.unwrap_or(60)))
     };
-    let chords: Vec<&[usize]> = order.chunk_by(|&a, &b| notes[a].ch == notes[b].ch && notes[b].step - notes[a].step < CHORD).collect();
+    // Match the Piano roll: measure the window from the first attack. Comparing neighbours
+    // would chain a run of close notes into a single chord.
+    let mut chords = Vec::new();
+    let mut remaining = order.as_slice();
+    while let Some((&first, tail)) = remaining.split_first() {
+        let start = &notes[first];
+        let count = tail.iter().take_while(|&&i| notes[i].ch == start.ch && notes[i].step - start.step < CHORD).count();
+        let (chord, rest) = remaining.split_at(1 + count);
+        chords.push(chord);
+        remaining = rest;
+    }
     let text = |i: usize| notes[i].lyric.as_deref().map(str::trim).filter(|s| !latin::holds(s) && !rests(&notes[i]));
     let has = |k: usize| text(k).is_some();
     // a rest on one note of a chord is the chord's, unless another of its notes has a syllable
@@ -151,6 +161,13 @@ mod tests {
         assert_eq!(got, ["P|A|", "P|A|", "|A|S", "|A|S", "S|U|M"]);
         assert!(read(&n, |_| false).iter().all(Option::is_none));
         assert!(read(&notes(&[(0.0, 4.0, 60, None)]), |_| true)[0].is_none(), "without words the vowel is the choir's own");
+    }
+
+    #[test]
+    fn a_rolled_chord_does_not_swallow_the_next_syllable() {
+        let n = notes(&[(0.0, 1.0, 60, None), (0.2, 1.0, 67, Some("a")), (0.4, 1.0, 60, Some("e"))]);
+        let got: Vec<String> = read(&n, |_| true).iter().map(show).collect();
+        assert_eq!(got, ["|A|", "|A|", "|E|"]);
     }
 
     #[test]

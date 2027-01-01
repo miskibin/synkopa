@@ -98,12 +98,17 @@ export function freeInserts(p: Project): Insert[] {
 /** The inserts something is routed to, listens to (a sidechain key) or automates. */
 export function insertsInUse(p: Project): Set<Id> {
   const used = new Set<Id>();
-  for (const c of p.channels ?? []) if (c.insert != null) used.add(c.insert);
+  for (const c of p.channels ?? []) {
+    if (c.insert != null) used.add(c.insert);
+    if (c.func?.layer) used.add(c.func.layer.bus);
+  }
   for (const t of p.tracks) used.add(t.insert);
   for (const c of p.clips) if (c.insert != null) used.add(c.insert);
   for (const m of p.inserts) for (const s of m.sends ?? []) used.add(s.to);
   for (const m of p.inserts) for (const f of m.fx) if (f.key != null) used.add(f.key);
-  for (const a of p.automations ?? []) if (a.target.kind === 'insertVol' || a.target.kind === 'insertPan' || a.target.kind === 'insertEq' || a.target.kind === 'insertWidth') used.add(a.target.id);
+  for (const { target } of [...p.automations ?? [], ...p.ccMaps ?? []]) {
+    if (target.kind === 'insertVol' || target.kind === 'insertPan' || target.kind === 'insertEq' || target.kind === 'insertWidth') used.add(target.id);
+  }
   return used;
 }
 

@@ -20,6 +20,21 @@ describe('unused items', () => {
       channels: [{ id: 1, insert: 5 } as Channel] });
     expect(unusedInserts(p)).toEqual([1, 2]);
   });
+  it('keeps linked instruments, Patcher buses, automation and MIDI targets even before recording', () => {
+    const lanes = tracks('ABCD');
+    lanes[0].instrumentChannel = 1;
+    const chans = [1, 2, 3, 4].map(id => ({ id }) as Channel);
+    const layer = { id: 5, func: { layer: { input: 5, bus: 8 } } } as Channel;
+    const p = project({
+      tracks: lanes, channels: [...chans, layer], inserts: [ins(0), ins(7), ins(8), ins(9)],
+      automations: [{ target: { kind: 'trackVol', id: 101 } }, { target: { kind: 'piano', chanId: 2 } }] as Project['automations'],
+      ccMaps: [{ target: { kind: 'chanPan', id: 3 } }, { target: { kind: 'trackVol', id: 102 } },
+        { target: { kind: 'insertVol', id: 7 } }] as Project['ccMaps'],
+    });
+    expect(unusedChannels(p, chans)).toEqual([4]);
+    expect(unusedTracks(p)).toEqual([103]);
+    expect(unusedInserts(p)).toEqual([9]);
+  });
   it('channels: no notes in any pattern', () => {
     const chans = [1, 2, 3].map(id => ({ id }) as Channel);
     const p = project({ patterns: [{ id: 1, notes: [{ ch: 2, step: 0, len: 1 }] }] as Project['patterns'], channels: chans });
