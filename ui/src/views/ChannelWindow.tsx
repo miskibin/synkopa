@@ -2,7 +2,7 @@ import { AudibilityLight } from '../ui/AudibilityLight';
 // Channel settings window (FL "Channel settings"): click a Channel Rack name to see what makes
 // the sound — the synth, Synkopa Instruments or a hosted VST3 instrument (its editor and parameters) — plus level,
 // pan, root key, mixer routing and a keyboard to play it.
-import { Show } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createSignal, effect } from '../lib/reactive';
 import { VOL_UNITY, type AutoTarget, type Channel, type Id } from '../api/types';
@@ -13,9 +13,10 @@ import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, controlMenu, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
 import { locateMatches } from '../state/locate';
 import { commit } from '../state/edit';
-import { audition, chanAudible, chanById, chanOp, channels, toggleChanMute, toggleChanSolo } from '../state/pattern';
-import { outerZ, setWin, win, type Win } from '../state/winOrder';
-import { docked, say, setU, tucked, U } from '../state/ui';
+import { audition, chanAudible, chanById, chanOp, channels, selectChannel, toggleChanMute, toggleChanSolo } from '../state/pattern';
+import { layerRank, removeWin, updateWin, win } from '../state/winOrder';
+import { isMobile } from '../state/mobile';
+import { docked, say, setU, tucked, U, type ChannelWin } from '../state/ui';
 import { showInsert } from '../state/mixView';
 import { ChannelIcon } from '../ui/ChannelIcon';
 import { Knob, type KnobSize } from '../ui/Knob';
@@ -43,14 +44,6 @@ import { ChannelFrame } from './ChannelFrame';
 import { ICONS } from '../ui/icons';
 import { prefs, setPref } from '../state/prefs';
 
-/** The channel window's page: its instrument, or its Functions (FL's Miscellaneous settings). */
-const [chPage, setChPage] = createSignal<'inst' | 'func'>('inst');
-
-/** Shows the instrument page of the channel window (Locate: a control on it must be visible). */
-export function showInstrumentPage(): void {
-  setChPage('inst');
-}
-
 /** The insert a channel is heard on: its own, else the track of the first playlist clip of a pattern with its
  *  notes (rt.rs `ChanRt::heard`); null when it plays nowhere yet. */
 export function chanHeardInsert(c: Channel): Id | null {
@@ -75,15 +68,18 @@ export function FuncGear(props: { open: () => boolean; active: () => boolean; to
   </button>;
 }
 
-/** The channel window over the plugin / pattern windows (it is used last). */
-function chanFront() {
-  const w = win(); if (!w || (w.z === U.zTop && !tucked(w.z))) return;
-  const z = U.zTop + 1;
-  setU('zTop', z); setWin({ ...w, z });
+/** The sampler uses the sample editor. All other instruments have a window per channel. */
+export function chanWin(id?: Id) {
+  const ed = U.editor, w = win(id);
+  if (ed?.kind === 'channel' && (id === ed.id || (id == null && (!w || (ed.z ?? 0) > w.z)))) return ed;
+  return w;
 }
-export function chanWin() {
-  const ed = U.editor;
-  return ed?.kind === 'channel' ? { id: ed.id, x: ed.x, y: ed.y, w: ed.w } : win();
+
+function chanFront(w: ChannelWin) {
+  if (w.z === U.zTop && !tucked(w.z)) return;
+  const z = U.zTop + 1;
+  setU('zTop', z);
+  updateWin(w.id, { z });
 }
 
 /** The channel window's width for an instrument kind. */
@@ -98,90 +94,111 @@ function windowWidth(kind: Channel['kind']): number {
  * instrument page. `was`: the channel window before the edit (replacing a sampler closes its editor); one that showed
  * this channel keeps its place and takes the new instrument's width.
  */
-export function showChannelWindow(id: Id, was = chanWin()) {
+export function showChannelWindow(id: Id, was = chanWin(id)) {
   const c = chanById(id); if (!c) return;
-  showInstrumentPage();
   if (c.kind === 'plugin') {
-    if (chanWin()?.id === id) closeChannelWindow(); // the old instrument's page: the plugin's own window replaces it
+    closeChannelWindow(id);
     void showPlugin(id, () => toggleChannelWindow(id, true));
     return;
   }
-  if (was?.id !== id) { toggleChannelWindow(id, true); return; }
-  if (c.kind === 'sample') {
-    setWin(null);
-    openSampleEditor({ kind: 'channel', id }, was);
-    return;
-  }
-  if (U.editor?.kind === 'channel') closeEditor();
-  const z = U.zTop + 1;
-  setU({ zTop: z });
-  setWin({ id, x: was.x, y: was.y, w: windowWidth(c.kind), z });
+  openChannelWindow(c, was);
 }
 
-/**
- * Open the channel's window, or close it when it is already showing that channel. A plugin instrument shows its
- * own window instead (FL), and a second click closes that; Synkopa's window comes from its header's gear
- * (`settings`), or when the plugin has no window of its own.
- */
+/** A second click on a channel toggles only its own window. Settings always opens or raises it. */
 export function toggleChannelWindow(id: Id, settings = false) {
-  const w = win();
-  const kind = chanById(id)?.kind;
-  if (!kind) return;
-  if (kind === 'plugin' && !settings) { togglePlugin(id, () => toggleChannelWindow(id, true)); return; }
-  if (settings && chanWin()?.id === id) return;
-  if (chanWin()?.id === id) { closeChannelWindow(); return; }
+  const c = chanById(id); if (!c) return;
+  if (c.kind === 'plugin' && !settings) { togglePlugin(id, () => toggleChannelWindow(id, true)); return; }
+  const was = chanWin(id);
+  if (!settings && was && !tucked(was.z)) { closeChannelWindow(id); return; }
+  openChannelWindow(c, was);
+}
+
+function openChannelWindow(c: Channel, was: ReturnType<typeof chanWin>) {
+  const { id, kind } = c;
   const width = windowWidth(kind);
+  const existing = win(id);
+  if (existing && kind !== 'sample') {
+    updateWin(id, { functions: false, w: kind === 'plugin' ? existing.w : width });
+    chanFront(existing);
+    return;
+  }
   // beside the Channel Rack: the floating window, or the docked panel's place on screen
   const dk = docked('rack') ? document.querySelector('.rackwin')?.getBoundingClientRect() : undefined;
   const r = dk ? { x: dk.left, y: dk.top, w: dk.width } : U.rackWin, W = window.innerWidth;
   const center = Math.max(20, (W - width) / 2);
-  const x = r && r.x + r.w + 8 + width <= W - 10 ? r.x + r.w + 8 : r && r.x - 8 - width >= 10 ? r.x - 8 - width : center;
+  // When the whole Rack won't fit alongside, leave its channel names accessible.
+  let x = center;
+  if (r && r.x + r.w + 8 + width <= W - 10) x = r.x + r.w + 8;
+  else if (r && r.x - 8 - width >= 10) x = r.x - 8 - width;
+  else {
+    const names = document.querySelector(r ? '.rackwin .cname' : '[data-instrument-channel] .nm')?.getBoundingClientRect();
+    if (names?.width && names.right > center && names.left < center + width) {
+      x = names.right + 8 + width <= W ? names.right + 8 : Math.max(0, W - width - 10);
+    }
+  }
   const y = r && x !== center ? r.y : kind === 'synth' || kind === 'hybrid' ? 70 : 110;
+  // Stagger the headers so the previous window can still be grabbed.
+  let pos = was ?? { x, y };
+  if (!was && !isMobile()) {
+    for (let i = 0; i < 8; i++) {
+      pos = { x: clamp(x + i * 44, 0, Math.max(0, W - width)), y: Math.min(y + i * 44, Math.max(y, window.innerHeight - 200)) };
+      if (!U.channelWins.some(w => Math.abs(w.x - pos.x) < 80 && Math.abs(w.y - pos.y) < 42)) break;
+    }
+  }
   if (kind === 'sample') {
-    setWin(null);
-    openSampleEditor({ kind: 'channel', id }, w ?? { x, y });
+    if (isMobile()) setU('channelWins', []);
+    else if (existing) removeWin(id);
+    openSampleEditor({ kind: 'channel', id }, pos);
     return;
   }
-  if (U.editor?.kind === 'channel') closeEditor();
+  if (U.editor?.kind === 'channel' && (U.editor.id === id || isMobile())) closeEditor();
   const z = U.zTop + 1;
-  setU({ zTop: z });
-  setWin({ id, x: w?.x ?? x, y: w?.y ?? y, w: width, z });
+  const w = { id, x: clamp(pos.x, 0, Math.max(0, W - width)), y: pos.y, w: width, z };
+  setU({ zTop: z, channelWins: isMobile() ? [w] : [...U.channelWins, w] });
 }
-export function closeChannelWindow() {
-  if (U.editor?.kind === 'channel') closeEditor();
-  setWin(null);
+
+export function closeChannelWindow(id = chanWin()?.id) {
+  if (id == null) return;
+  if (U.editor?.kind === 'channel' && U.editor.id === id) closeEditor();
+  if (win(id)) removeWin(id);
 }
 
 export function ChannelWindow() {
+  return <For each={U.channelWins}>{w => <InstrumentWindow w={w} />}</For>;
+}
+
+function InstrumentWindow(props: { w: ChannelWin }) {
+  const w = props.w;
+  const front = () => {
+    chanFront(w);
+    if (chanById(w.id)?.func?.patchOwner == null) selectChannel(w.id);
+  };
+  const move = (x: number, y: number) => updateWin(w.id, { x, y });
+  const close = () => removeWin(w.id);
   effect(() => {
-    const w = win();
-    if (!w) return;
     const c = chanById(w.id);
     if (c?.kind === 'sample') openSampleEditor({ kind: 'channel', id: c.id }, w);
-    if (!c || c.kind === 'sample') setWin(null);
+    if (!c || c.kind === 'sample') close();
   });
   return (
-    <Show when={win()}>
-      {w => (
-        <Show when={chanById(w().id)}>
-          {/* a failure of the window itself (its title bar) keeps a frame that moves and closes */}
-          {c => (
-            <WindowBoundary name={t('d.ui.pn.chan')} class="chanwin" geom={() => w()} z={outerZ(w().z)} front={chanFront} close={closeChannelWindow} closeTip={t('b.cw.close')}
-              move={(x, y) => setWin(v => v && { ...v, x, y })}>
-              <Body w={w()} c={c()} />
-            </WindowBoundary>
-          )}
-        </Show>
-      )}
-    </Show>
+    <div class={['tuck', { hidden: !isMobile() && tucked(w.z) }]}>
+      <Show when={chanById(w.id)}>
+        {c => (
+          <WindowBoundary name={t('d.ui.pn.chan')} class="chanwin" geom={() => w} z={layerRank(w.z)}
+            front={front} close={close} closeTip={t('b.cw.close')} move={move}>
+            <Body w={w} c={c()} front={front} move={move} close={close} />
+          </WindowBoundary>
+        )}
+      </Show>
+    </div>
   );
 }
 
-function Body(props: { w: Win; c: Channel }) {
+function Body(props: { w: ChannelWin; c: Channel; front: () => void; move: (x: number, y: number) => void; close: () => void }) {
   const c = () => chanById(props.c.id) ?? props.c;
   const live = () => chanById(props.c.id)!;
   const [toolbar, setToolbar] = createSignal<HTMLDivElement | undefined>(undefined);
-  const inlineHybrid = () => c().kind === 'hybrid' && props.w.w >= 980 && chPage() !== 'func';
+  const inlineHybrid = () => c().kind === 'hybrid' && props.w.w >= 980 && !props.w.functions;
   const channelTitle = () => {
     const ch = c();
     if (ch.kind === 'keys') {
@@ -190,16 +207,15 @@ function Body(props: { w: Win; c: Channel }) {
     }
     return inlineHybrid() && ch.kind === 'hybrid' && ch.name === ch.hybrid.preset ? '' : ch.name;
   };
-  const setPos = (x: number, y: number) => setWin(v => v && { ...v, x, y });
   const plugin = () => { const x = c(); return x.kind === 'plugin' ? x.plugin : undefined; };
   return (
-    <ChannelFrame geom={() => props.w} front={chanFront} move={setPos} close={closeChannelWindow} closeTip={t('b.cw.close')} channelId={c().id}
+    <ChannelFrame geom={() => props.w} front={props.front} move={props.move} close={props.close} closeTip={t('b.cw.close')} channelId={c().id}
       icon={<ChannelIcon c={c()} size={14} deviceSize={18} />} color={c().color} name={channelTitle()}
       toolbar={<Show when={inlineHybrid()}><div class="hyb-host" ref={el => { setToolbar(el); }} /></Show>}
       description={inlineHybrid() || c().kind === 'keys' ? '' : t(c().kind === 'synth' ? 'b.cw.kSynth' : c().kind === 'hybrid' ? 'b.cw.kHybrid' : c().kind === 'plugin' ? 'b.cw.kPlugin' : c().kind === 'musicbox' ? 'b.cw.kMusicBox' : c().kind === 'resonator' ? 'b.cw.kResonator' : c().kind === 'piano' ? 'd.gp.windowKind' : c().kind === 'choir' ? 'd.ch.windowKind' : c().kind === 'guitar' ? 'd.gt.windowKind' : c().kind === 'flute' ? 'd.fl.pick' : 'b.cw.kKeys')}
       showInsert={() => showInsert(chanHeardInsert(c()) ?? 0)}
       // first in the title bar, where FL has its wrench: the instrument fills the body, the gear swaps it for what the channel does to its notes
-      lead={<FuncGear open={() => chPage() === 'func'} active={() => funcActive(c())} toggle={() => setChPage(chPage() === 'func' ? 'inst' : 'func')} />}
+      lead={<FuncGear open={() => !!props.w.functions} active={() => funcActive(c())} toggle={() => updateWin(props.w.id, { functions: !props.w.functions })} />}
       // a plugin's and a Music Box's root (the pitch of their steps) has no other home while the
       // keyboard is hidden: a Root knob beside the levels, as the Synth's beside its panel
       strip={<ChannelHeadStrip channel={c} pitch={<Show when={c().kind === 'plugin' || c().kind === 'musicbox' || c().kind === 'resonator'}><ChannelRootKnob channel={c()} head /></Show>} insert={
@@ -214,12 +230,12 @@ function Body(props: { w: Win; c: Channel }) {
       preview={{ act: () => audition(c().id, undefined, 0.9, true) }}
       // the plugin's own window again, in this window's place (the reverse of its header's gear)
       after={<Show when={c().kind === 'plugin' && canShowPlugin(c().id)}>
-        <button class="chip cwplug" title={t('b.cw.pluginTip')} onClick={() => void flipToPlugin(c().id, closeChannelWindow)}>{t('b.cw.plugin')}</button>
+        <button class="chip cwplug" title={t('b.cw.pluginTip')} onClick={() => void flipToPlugin(c().id, props.close)}>{t('b.cw.plugin')}</button>
       </Show>}
       // on a screen too short for the whole window, the body scrolls under a title bar that stays put
       boundary={t('d.ui.pn.chan')} scroll>
-        <Show when={chPage() === 'func'}><FunctionsPage channel={c} /></Show>
-        <div style={{ display: chPage() === 'func' ? 'none' : 'contents' }}>
+        <Show when={!!props.w.functions}><FunctionsPage channel={c} /></Show>
+        <div style={{ display: !!props.w.functions ? 'none' : 'contents' }}>
         <Show when={c().kind === 'synth'}><SynthPanel c={c()} side={<ChannelRootKnob channel={c()} size="sm" />} /></Show>
         <Show when={c().kind === 'hybrid'}><HybridPanel c={c()} toolbar={inlineHybrid() ? toolbar() : undefined} side={<ChannelRootKnob channel={c()} head />} /></Show>
         <Show when={c().kind === 'keys' && c()}>{k => <KeysPanel c={k() as Extract<Channel, { kind: 'keys' }>} />}</Show>

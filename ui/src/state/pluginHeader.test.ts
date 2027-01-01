@@ -211,7 +211,7 @@ describe('the strip in a plugin window\'s header (FL wrapper)', () => {
 });
 
 describe('the gear flips between the plugin window and the settings window', () => {
-  const openSettings = (id: number) => wo.setWin({ id, x: 40, y: 60, w: 560, z: 1 });
+  const openSettings = (id: number) => ui.setU('channelWins', list => [...list, { id, x: 40, y: 60, w: 560, z: 1 }]);
 
   it('the settings window takes the plugin window\'s place and width; Plugin brings it back there', async () => {
     ph.startHeaderSync();
@@ -223,8 +223,8 @@ describe('the gear flips between the plugin window and the settings window', () 
     expect(ph.isFlipped(c.id)).toBe(true);
     expect(wo.win()).toMatchObject({ id: c.id, x: 300, y: 120, w: 600 });
     // the user moves the settings window, then asks for the plugin again
-    wo.setWin(w => w && { ...w, x: 420, y: 200 });
-    await ph.flipToPlugin(c.id, () => wo.setWin(null));
+    wo.updateWin(c.id, { x: 420, y: 200 });
+    await ph.flipToPlugin(c.id, () => wo.removeWin(c.id));
     expect(wo.win()).toBeNull();
     expect(mock.editorIsHidden(c.id)).toBe(false);
     expect(mock.editorAt(c.id)).toEqual({ x: 420, y: 200 });
@@ -232,11 +232,25 @@ describe('the gear flips between the plugin window and the settings window', () 
     expect(pw.editorOpen(c.id)).toBe(true);
   });
 
+  it('a second instrument leaves the first plugin behind its own settings', async () => {
+    ph.startHeaderSync();
+    const a = await pluginChannel(), b = await pluginChannel();
+    await ph.flipToSettings(a.id, openSettings);
+    await ph.flipToSettings(b.id, openSettings);
+    expect(ph.isFlipped(a.id)).toBe(true);
+    expect(mock.editorIsHidden(a.id)).toBe(true);
+    await pw.closeEditor(a.id);
+    await vi.waitFor(() => expect(wo.win(a.id)).toBeNull());
+    expect(wo.win(b.id)).not.toBeNull();
+    expect(ph.isFlipped(b.id)).toBe(true);
+    expect(mock.editorIsHidden(b.id)).toBe(true);
+  });
+
   it('closing the settings window closes the hidden plugin window too', async () => {
     ph.startHeaderSync();
     const c = await pluginChannel();
     await ph.flipToSettings(c.id, openSettings);
-    wo.setWin(null);
+    wo.removeWin(c.id);
     await vi.waitFor(() => expect(pw.editorOpen(c.id)).toBe(false));
     expect(mock.editorLabel(c.id)).toBeUndefined();
     expect(ph.isFlipped(c.id)).toBe(false);

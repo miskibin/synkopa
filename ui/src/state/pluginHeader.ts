@@ -19,7 +19,7 @@ import { findFx, insName, plain, S } from './store';
 import { closeEditor, editorOpen, editorsHere, knownWithoutEditor, openEditors, pluginOf, showPlugin } from './pluginWindows';
 import { insertAfterDrag, insertBoxLabel, insertChoiceMenu, pickFreeInsert, type InsertChoice } from '../ui/InsertPicker';
 import { followInsert, showInsert } from './mixView';
-import { setWin, win } from './winOrder';
+import { removeWin, updateWin, win } from './winOrder';
 import { closeMenu, say, setU } from './ui';
 import { fxName, fxOp } from './actions';
 
@@ -222,12 +222,11 @@ export function startHeaderSync() {
       // a closed window's next one starts from what the app says then
       for (const id of [...sent.keys()]) if (!ids.has(id)) sent.delete(id);
     });
-    // the flip: a plugin window hidden behind the settings window goes when that window closes or shows another
-    // channel, and the settings window goes when the plugin window was closed (a click in the Channel Rack)
+    // the flip: a plugin window hidden behind the settings window goes when that window closes,
+    // and the settings window goes when the plugin window was closed (a click in the Channel Rack)
     effect(() => {
-      const cur = win()?.id;
       for (const id of flipped()) {
-        if (id !== cur) { unflip(id); void closeEditor(id); } else if (!editorOpen(id)) { unflip(id); setWin(null); }
+        if (!win(id)) { unflip(id); void closeEditor(id); } else if (!editorOpen(id)) { unflip(id); removeWin(id); }
       }
     });
   });
@@ -264,9 +263,9 @@ export async function flipToSettings(id: Id, open: (id: Id) => void) {
   open(id);
   if (!r) return;
   zoom = r.view.w > 0 ? window.innerWidth / r.view.w : 1;
-  const w = win();
-  if (w?.id !== id) return;
-  setWin({ ...w, x: Math.max(0, Math.round(r.rect.x * zoom)), y: Math.max(0, Math.round(r.rect.y * zoom)), w: Math.max(360, Math.round(r.rect.w * zoom)) });
+  const w = win(id);
+  if (!w) return;
+  updateWin(id, { x: Math.max(0, Math.round(r.rect.x * zoom)), y: Math.max(0, Math.round(r.rect.y * zoom)), w: Math.max(360, Math.round(r.rect.w * zoom)) });
   setFlipped(s => new Set(s).add(id));
   await be().pluginEditorShow(id, false).catch(() => false);
 }
@@ -277,8 +276,8 @@ export async function flipToPlugin(id: Id, close: () => void) {
   const r = editorOpen(id) ? await be().pluginEditorRect(id).catch(() => null) : null;
   if (r && r.view.w > 0) zoom = window.innerWidth / r.view.w;
   else zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-zoom')) || 1;
-  const w = win();
-  const at = w?.id === id ? { x: w.x / zoom, y: w.y / zoom } : undefined;
+  const w = win(id);
+  const at = w ? { x: w.x / zoom, y: w.y / zoom } : undefined;
   unflip(id);
   close();
   if (editorOpen(id)) { await be().pluginEditorShow(id, true, at).catch(() => false); return; }

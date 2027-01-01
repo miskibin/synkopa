@@ -23,6 +23,7 @@ export type LfoRequest =
   | { mode: 'clip'; clipId: Id };
 
 /** `z`: stacking order — the most recently opened/focused window has the highest. */
+export interface ChannelWin { id: Id; x: number; y: number; w: number; z: number; functions?: boolean }
 export interface PlugWin { fxId: Id; x: number; y: number; w: number; z: number }
 /** `melody`: open with this channel's notes as the reference (`span`: seconds of the source; a Piano roll selection). */
 export interface PitchWin { clipId: Id; x: number; y: number; w: number; h: number; z?: number; melody?: { channel: Id; span?: [number, number] | null } }
@@ -83,6 +84,7 @@ export interface UiState {
   trackAnchor: Id | null;
   /** F9: the Mix view fills the workspace with the mixer (not saved: a launch starts in the arrange layout). */
   mixView: boolean;
+  channelWins: ChannelWin[];
   plugs: PlugWin[];
   /**
    * Floating windows tucked behind the workspace (FL-style: clicking the playlist brings it to the front):
@@ -203,7 +205,7 @@ export const [U, setU] = createStore<UiState>({
   tool: 'draw', snap: -1, bw: 22, sel: [], cur: { kind: 'pat', ref: 1, clipId: null },
   start: 0, follow: true, alt: false,
   mixMin: false, mixView: false, mixSel: 6, fxSel: 903, fxDrag: null, mixMulti: [], trackSel: [], trackAnchor: null,
-  plugs: [], plugsHidden: false, tuckZ: 0, editor: null, menu: null, help: false, settings: false, exportOpen: false, videoExportOpen: false, midiMaps: false, historyOpen: false, exportBusy: false, videoExportBusy: false, vstPicker: null, fxPicker: null, fxChainWin: null, musicWin: null, newProjWin: false, missingOpen: false, midiWin: null, musicxmlWin: null, lfo: null,
+  channelWins: [], plugs: [], plugsHidden: false, tuckZ: 0, editor: null, menu: null, help: false, settings: false, exportOpen: false, videoExportOpen: false, midiMaps: false, historyOpen: false, exportBusy: false, videoExportBusy: false, vstPicker: null, fxPicker: null, fxChainWin: null, musicWin: null, newProjWin: false, missingOpen: false, midiWin: null, musicxmlWin: null, lfo: null,
   openingProject: false,
   projectZipBusy: false,
   readout: t('d.ui.ready'),

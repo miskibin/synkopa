@@ -83,8 +83,8 @@ import { PianoRoll } from './views/PianoRoll';
 import { renameCurrent } from './views/patternShared';
 import { NotebookHost } from './views/Notebook';
 import { toggleNotebook } from './state/notebook';
-import { clonePattern, closeRack, closeRoll, nextEmptyPattern, patMode, pickPatternNum, rackFloating, rollFloating, stepPattern, toggleRack, toggleRoll } from './state/pattern';
-import { anyTucked, mixFloating, topFloating, win, type Floating } from './state/winOrder';
+import { clonePattern, closeRack, closeRoll, nextEmptyPattern, patMode, pickPatternNum, stepPattern, toggleRack, toggleRoll } from './state/pattern';
+import { anyTucked, mixFloating, topFloating, layerRank, type Floating } from './state/winOrder';
 import { Help, Toolbar, TOOLS } from './views/Toolbar';
 import { automateLastTweaked } from './state/automation';
 import { activeSurface, focusedEl, listenAll, onSurfaceRemoved, query } from './ui/surfaces';
@@ -102,20 +102,9 @@ function closeFloating(f: Floating) {
     case 'mix': return hideMixer();
     case 'pl': return closePlaylist();
     case 'editor': return A.closeEditor();
-    case 'chan': return closeChannelWindow();
+    case 'chan': return closeChannelWindow(f.id);
     case 'pitch': return A.closePitchEditor();
   }
-}
-
-/** Stacking rank of a window (effect windows, floating Channel Rack, floating Piano roll) inside the window layer (1 = bottom). */
-function plugRank(z: number) {
-  let r = 1;
-  for (const p of U.plugs) if (p.z < z) r++;
-  if (rackFloating() && U.rackWin!.z < z) r++;
-  if (rollFloating() && U.rollWin!.z < z) r++;
-  if (mixFloating() && U.mixWin.z < z) r++;
-  if (plFloating() && U.plWin.z < z) r++;
-  return r;
 }
 
 /** A click on the playlist/toolbar takes the keyboard back from a window (Channel Rack, Piano roll — floating or docked —, effects):
@@ -590,29 +579,29 @@ export function App() {
       <Show when={!isMobile()}>
       <div class="outerwins">
         <div class={['tuck', { hidden: tucked(U.editor?.z) }]}><SampleEditor /></div>
-        <div class={['tuck', { hidden: tucked(win()?.z) }]}><ChannelWindow /></div>
         <div class={['tuck', { hidden: tucked(U.pitchEd?.z) }]}><PitchEditor /></div>
       </div>
       <div class={['winlayer', { mv: U.mixView }]}>
+        <ChannelWindow />
         {/* a failure of a window itself (its title bar, its body) keeps a frame that moves and closes */}
         <For each={U.plugs}>{pw => (
           <div class={['tuck', { hidden: tucked(pw.z) }]}>
-            <WindowBoundary name={tl('d.ui.pn.fx')} class="fxwin" geom={() => pw} z={plugRank(pw.z)} front={() => A.plugFront(pw.fxId)} close={() => A.closePlug(pw.fxId)}
+            <WindowBoundary name={tl('d.ui.pn.fx')} class="fxwin" geom={() => pw} z={layerRank(pw.z)} front={() => A.plugFront(pw.fxId)} close={() => A.closePlug(pw.fxId)}
               closeTip={tl('c.fx.close')} move={(x, y) => A.movePlug(pw.fxId, x, y)}>
-              <FxWindow pw={pw} z={plugRank(pw.z)} />
+              <FxWindow pw={pw} z={layerRank(pw.z)} />
             </WindowBoundary>
           </div>
         )}</For>
-        <Show when={!guiding() && !docked('rack') && !detached('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z), covered: underRoll(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? plugRank(U.rackWin.z) : 1} /></div></Show>
-        <Show when={!guiding() && !docked('roll') && !detached('roll')}><div class={['tuck', { hidden: tucked(U.rollWin?.z) }]}><PianoRoll z={U.rollWin ? plugRank(U.rollWin.z) : 1} /></div></Show>
+        <Show when={!guiding() && !docked('rack') && !detached('rack')}><div class={['tuck', { hidden: tucked(U.rackWin?.z), covered: underRoll(U.rackWin?.z) }]}><ChannelRack z={U.rackWin ? layerRank(U.rackWin.z) : 1} /></div></Show>
+        <Show when={!guiding() && !docked('roll') && !detached('roll')}><div class={['tuck', { hidden: tucked(U.rollWin?.z) }]}><PianoRoll z={U.rollWin ? layerRank(U.rollWin.z) : 1} /></div></Show>
         <Show when={!guiding() && plFloating()}>
-          <div class={['tuck', { hidden: tucked(U.plWin.z) }]}><PlaylistFrame z={plugRank(U.plWin.z)} /></div>
+          <div class={['tuck', { hidden: tucked(U.plWin.z) }]}><PlaylistFrame z={layerRank(U.plWin.z)} /></div>
         </Show>
         <Show when={!guiding() && mixFloating()}>
           <div class={['tuck', { hidden: tucked(U.mixWin.z) }]}>
-            <WindowBoundary name={tl('c.mv.mixer')} class="patwin mixwin" geom={() => U.mixWin} z={plugRank(U.mixWin.z)} front={mixFront} close={hideMixer} closeTip={tl('c.mv.hideTip')}
+            <WindowBoundary name={tl('c.mv.mixer')} class="patwin mixwin" geom={() => U.mixWin} z={layerRank(U.mixWin.z)} front={mixFront} close={hideMixer} closeTip={tl('c.mv.hideTip')}
               move={(x, y) => setU('mixWin', w => ({ ...w, x, y }))}>
-              <MixerWindow z={plugRank(U.mixWin.z)} />
+              <MixerWindow z={layerRank(U.mixWin.z)} />
             </WindowBoundary>
           </div>
         </Show>
