@@ -20,6 +20,7 @@ shown in the app after an update and is published as the release notes (see
 
 ### Changed
 
+- **One clear question about usage statistics.** The desktop app asks once whether it may count you, says why, and waits for a Yes or a No. Nothing is sent without a Yes, and you can change it in Settings → Updates.
 - **The computed instruments each have a look of their own.** Synkopa Guitar shows its neck close up, so the frets are larger; choose where the right hand plucks with the Position knob. Synkopa Flute floats over a misty lake, Synkopa Choir has singers with faces, and Synkopa Piano has a new soundboard, casting and lacquer.
 - **Synkopa Choir sounds softer.** A choir or a section sings with less edge, so big chords no longer sound rough. The Soprano, Alto, Tenor and Baritone presets have a wider vibrato and hold their loudness more evenly. Songs that already use the choir will sound a little different.
 - **Split by channel leaves nothing unrouted.** Every channel without a mixer insert gets its own, still playing through the insert the track had. The track, the channel and the insert now share one name.

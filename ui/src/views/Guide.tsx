@@ -1,7 +1,6 @@
 // The guided start's screens (state/guide.ts): the genre picker, then one editor at a time
 // — the real Channel Rack, Piano roll and Playlist — under a bar of the four steps, with a
 // card that says what to do next and ticks it off as the project changes.
-import { Usage } from './Usage';
 import { For, Show, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { be, isWebDemo } from '../api/backend';
@@ -109,7 +108,6 @@ export function GuidePicker() {
               {t('g.full')} <Icon d="M5 12h14m-6-6 6 6-6 6" size={16} />
             </button>
           </div>
-          <Usage />
           <div class="ghelp">
             <Show when={busy()}><span role="status">{t('g.pick.loading')}</span></Show>
             <span class="gspacer" />
