@@ -6,8 +6,8 @@
 use super::noise::Rng;
 
 const RATE: f32 = 24_000.0;
-/// Level against the strings, as in the recording.
-const GAIN: f32 = 4.85 * 0.125;
+/// Level of the recorded hand relative to the modelled strings.
+const GAIN: f32 = 1.14;
 const TABLE: &[u8] = include_bytes!("touch.bin");
 /// Pieces remembered so that none comes back soon.
 const RECENT: usize = 8;

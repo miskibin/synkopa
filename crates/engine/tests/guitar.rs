@@ -81,6 +81,31 @@ fn every_string_is_in_tune() {
 }
 
 #[test]
+fn the_bright_part_of_a_pluck_fades_before_the_note() {
+    // Listen after the nail has gone. A long-lived upper midrange makes the
+    // held note sound metallic even if its overall level falls fast enough.
+    let keys = [45, 52, 55, 59, 64];
+    let mut drop = 0.0;
+    for key in keys {
+        let mut g = dry(|s| {
+            s.vibrato = 0.0;
+            s.fingers = 0.0;
+        });
+        note(&mut g, 0.0, 1.0, key, 85.0 / 127.0);
+        let x = run(&mut g, 0.75);
+        let f = 440.0 * 2f64.powf((key as f64 - 69.0) / 12.0);
+        let colour = |part: &[f32]| {
+            let upper: f64 =
+                (2..=24).map(|n| f * n as f64).filter(|hz| (1300.0..=2600.0).contains(hz)).map(|hz| at(part, hz).powi(2)).sum();
+            db(upper.sqrt(), at(part, f))
+        };
+        drop += colour(secs(&x, 0.07, 0.23)) - colour(secs(&x, 0.54, 0.70));
+    }
+    let mean = drop / keys.len() as f64;
+    assert!((4.0..18.0).contains(&mean), "upper partials faded {mean:.1} dB relative to the fundamental");
+}
+
+#[test]
 fn a_chord_takes_one_string_a_note_and_a_chosen_string_is_kept() {
     let mut g = dry(|_| {});
     for k in [40, 47, 52, 56, 59, 64] {
@@ -339,6 +364,25 @@ fn a_loud_strum_stays_below_full_scale_in_every_preset() {
         let p = peak(&run(&mut g, 1.6));
         assert!(p > 0.03 && p < 1.0, "{name}: peak {p}");
     }
+}
+
+#[test]
+fn rapid_full_chords_leave_room_for_the_hall() {
+    let knobs = params::preset("Chapel").unwrap().values();
+    let mut g = GuitarInst::from_knobs(CH, &knobs, SR as f32);
+    for i in 0..66 {
+        for (s, key) in [40, 47, 52, 55, 59, 64].into_iter().enumerate() {
+            g.choose(Some(6 - s as u8));
+            note(&mut g, 0.08 + 0.129 * i as f64, 0.145, key + i % 6, (94 + i % 33) as f32 / 127.0);
+        }
+    }
+    let mut l = vec![0.0; 9 * SR as usize];
+    let mut r = l.clone();
+    for (a, b) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
+        g.render_into(a, b);
+    }
+    let p = peak(&l).max(peak(&r));
+    assert!(p > 0.1 && p < 1.0, "peak {p}");
 }
 
 #[test]

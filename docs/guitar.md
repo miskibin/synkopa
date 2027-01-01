@@ -15,7 +15,8 @@ let it slip) → six **strings** → the **box** → a small **room**.
 - **Strings** (`string.rs`): each is a set of damped modes in two directions. Whatever a hand does (a pluck
   anywhere, a finger on a fret, a slide, a palm at the bridge) is a change of these modes worked out from the
   string's shape. The strings meet at the bridge, so the open ones answer the played one. Tuning, decay and
-  stiffness follow the notes of a concert guitar.
+  stiffness follow the notes of a concert guitar. The upper partials fade faster than the fundamental in
+  both planes. The three wound strings have additional damping.
 - **Box** (`body.rs`): three tables of 192 modes that make the pull on the bridge into sound. `g0.bin` and
   `g16.bin` are fitted to two of the 65 guitars whose bridge impulses Robert Mores measured
   ([Zenodo 4604577](https://zenodo.org/records/4604577), CC BY 4.0). `body.bin` is fitted to the notes of a
@@ -27,8 +28,10 @@ let it slip) → six **strings** → the **box** → a small **room**.
 - **Finger sounds** (`touch.rs`): skin, nails and the hand on the wood, cut from Mark Bodino's recording of
   Tárrega's *Lágrima* ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) with the partials of the notes
   taken out (`scripts/guitar-fit/touch.py`). A piece leads up to a stroke, as it did in the recording. For that
-  the sequencer tells the guitar its next stroke up to 0.3 s ahead (`Coming`, `rt.rs` `foresee_song`). A note
-  played live has no such warning and gets only the touch itself.
+  the sequencer tells the guitar its next stroke up to 0.3 s ahead (`Coming`, `rt.rs` `foresee_song`). The preview estimates
+  the strength of the next touch from recent strokes. A note played live gets only the touch itself.
+  A quiet stroke uses more of the pad and moves a little farther from the bridge. When four or more
+  strings are struck in quick succession as repeated chords, the hand shares its effort across them.
 - **Travel**: a sliding finger eases its pressure as it crosses the frets. The string loses more of its
   short waves at each crossing and catches more firmly on the last one. A slide out releases pressure
   instead. Speed along the neck controls the sound of skin, strongest on the three wound strings.
@@ -95,8 +98,8 @@ The fretboard draws the engine's strings and fingers from the telemetry frame's 
 
 ## Known limits
 
-- It is still recognised as a model next to a real recording. The space between notes is too clean, and the bright
-  part of an attack dies about twice too fast.
+- It is still recognised as a model next to a real recording. The sound between notes can still be too clean,
+  and the hand can be heard too clearly on some quiet strokes.
 - Fast runs high up the neck can still sound electric.
 - The sequencer previews pitches without string choices. It can miss a shift that only the tablature
   calls for. Live notes have no advance warning of a shift.

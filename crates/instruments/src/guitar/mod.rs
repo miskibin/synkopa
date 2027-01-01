@@ -614,7 +614,9 @@ impl GuitarInst {
             } else if (to == from && !self.after_gesture) || dt <= 0.065 {
                 // Don't start an unrelated long preparation during a slide,
                 // or while waiting for the previous stop to lift.
-                self.hands.lead(when, delay, 0.8);
+                // Preview has pitches only. Follow the recent phrase dynamics
+                // so the hand doesn't drown out a run of quiet notes.
+                self.hands.lead(when, delay, 0.8 + self.aim[1].min(0.12));
             }
         }
         if self.idle || self.foot || dt > 0.124 || dt < 0.018 || has(self.arts, art::LEGATO) {
@@ -976,6 +978,15 @@ impl GuitarInst {
             self.strummed = (self.now, up);
         }
         let sweep = has(hits[0].arts, art::DOWN) || has(hits[0].arts, art::UP);
+        // A fast return stroke has less travel. Share that effort across
+        // the strings of a wide chord instead of six full-strength plucks.
+        let share = if let Some(last) = self.last_load.filter(|_| count > 3) {
+            let gap = self.now.saturating_sub(last) as f32 / self.sr;
+            let rush = (1.0 - gap / 0.30).max(0.0);
+            1.0 / (1.0 + rush * (count - 3) as f32 * 0.5)
+        } else {
+            1.0
+        };
         let mut order = 0;
         for i in 0..n {
             let i = if up { i } else { n - 1 - i };
@@ -1024,7 +1035,7 @@ impl GuitarInst {
             order += 1;
             self.fingers[su].hit = h;
             self.fingers[su].held = true;
-            self.push(Event { at: self.now + late, ev: Ev::Pluck { s, hit: h, force } });
+            self.push(Event { at: self.now + late, ev: Ev::Pluck { s, hit: h, force: force * share } });
         }
     }
 
@@ -1266,6 +1277,7 @@ impl GuitarInst {
             - 0.31 * prepared)
             .clamp(-0.62, 0.74);
         let live = self.strings[s].level.min(0.65);
+        // A quiet stroke uses more pad, a little farther from the bridge.
         let weak = (0.60 - v).max(0.0);
         // Supported strokes rotate into the string. A passing note
         // barely brushes it, especially on an early return.
@@ -1329,7 +1341,7 @@ impl GuitarInst {
             * (1.0 + 0.112 * accent)
             * (1.0 - 0.25 * live - 0.21 * inner * (1.0 - v).max(0.0))
             * (1.0 + 0.08 * motion - 0.11 * warm + 0.12 * prepared + 0.18 * release - 0.02 * upright)
-            * 10f32.powf((v - 1.0) * 10.6 * p.dynamics / 20.0)
+            * 10f32.powf((v - 1.0) * 14.0 * p.dynamics / 20.0)
             * force;
         // A soft travel limit preserves increasing force with velocity.
         let loud = h.gain * pull * 1.27 / (1.0 + 1.68 * pull.powi(4)).powf(0.25);
@@ -1340,6 +1352,7 @@ impl GuitarInst {
         let at = (pos * (0.36 + 0.64 * span / SCALE) * (1.0 - 0.24 * treble) + self.drift[0] + 0.003 * r2
             - 0.065 * edge * (1.0 - 0.60 * treble)
             + 0.026 * shift
+            + 0.052 * weak
             + 0.008 * prepared
             - 0.032 * pivot
             + 0.021 * (0.6 - recovery))
@@ -1361,8 +1374,9 @@ impl GuitarInst {
             [-0.09, 0.055, 0.016, -0.018][finger]
         };
         let hardness =
-            (p.attack + 0.18 * treble + 0.42 * flying + nail + 0.12 * speed + 0.17 * upright + 0.47 * edge + 0.14 * brush + 0.034 * r1
+            (p.attack + 0.14 * treble + 0.30 * flying + nail + 0.12 * speed + 0.17 * upright + 0.39 * edge + 0.085 * brush + 0.034 * r1
                 - 0.042 * live
+                - 0.46 * weak
                 + 0.08 * self.drift[1])
                 .clamp(0.0, 1.0);
         let hardness = if f.node > 0.0 { 0.38 + 0.52 * hardness } else { hardness };
@@ -1403,7 +1417,7 @@ impl GuitarInst {
                     + 0.07 * inner * prepared
                     + 0.83 * brush
                     - 0.65 * live
-                    + 1.21 * weak
+                    - 0.75 * weak
                     + 1.12 * release)
                     .clamp(0.07, 3.1),
         );
@@ -1721,7 +1735,7 @@ impl GuitarInst {
                 self.direct[0] += k * (z - self.direct[0]);
                 let hi = z - self.direct[0];
                 self.direct[1] += k * (hi - self.direct[1]);
-                let edge = (hi - self.direct[1]) * 1.26;
+                let edge = (hi - self.direct[1]) * 0.88;
                 let [left, right] = self.rim.run(edge + local[i] * 0.89);
                 let air = self.top.run(x[i] + 0.3 * side[i], tension[i] * 0.78);
                 l[i] += 0.49 * edge + local[i] * 0.46 + 0.345 * left + 0.80 * air[0];
@@ -1805,8 +1819,8 @@ impl GuitarInst {
             let [el, er] = self.early.run(a + b, a - b);
             let [dl, dr] = self.room.scatter(a + b + el * 0.27, a - b + er * 0.27);
             self.wet += (self.p.space - self.wet) * 0.002;
-            let left = a + b + self.wet * (0.66 * el + 0.94 * dl);
-            let right = a - b + self.wet * (0.66 * er + 0.94 * dr);
+            let left = a + b + self.wet * (0.66 * el + 0.80 * dl);
+            let right = a - b + self.wet * (0.66 * er + 0.80 * dr);
             let mean = (left + right) * 0.5;
             let b = (left - right) * 0.5;
             // The broad lower-middle modes radiate to both capsules.

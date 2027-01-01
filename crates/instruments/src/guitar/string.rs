@@ -216,16 +216,22 @@ impl Str {
             let k = hz * 1e-3;
             let own = (l0 + 0.7 / (n * n) + (l1 * k + l2 * k * k) * 0.75) * stop;
             let body = eat * self.make.grip * if along { 0.037 } else { 1.19 };
-            let mut loss = (own + body) / ring;
+            // Internal friction between the winding and the core.
+            let wrap = if self.make.winding > 0.0 { 1.8 * k / (0.32 + k) } else { 0.0 };
+            let mut loss = (own + body + wrap) / ring;
             let short = ((f0 - 315.) / 265.).clamp(0., 1.);
             loss += short * (if along { 1.38 } else { 3.8 }) / (1.0 + 0.38 * (n - 1.0).powi(2));
             if along {
                 // In-plane bending radiates weakly at low frequencies.
                 let band = (n - 1.0).clamp(0.0, 1.0) / (1.0 + (k / 2.5).powi(4));
-                loss *= 1.0 - 0.76 * band;
+                loss *= 1.0 - 0.48 * band;
             }
-            // Short waves dissipate at the string terminations.
-            loss += 4.1 * (k / 3.85).powi(6) / (1.0 + (k / 3.85).powi(6));
+            // Higher partials lose energy at the ends of the string in both planes.
+            // Keep the fundamental clear of this extra damping on the high frets.
+            if n > 1.0 {
+                let k2 = k * k;
+                loss += 13.0 * k2 / (k2 + 3.6) / ring;
+            }
             let t = &touch;
             if t.flesh > 0.0 {
                 loss += t.flesh * (1.0 + 1.6 * k.min(6.0));
