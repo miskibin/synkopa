@@ -2,7 +2,7 @@
 // picture, its presets loaded and undone.
 import type { Page } from '@playwright/test';
 import type { GuitarState, StateDto } from '../src/api/types';
-import { fretAt, neck, pluckAt, xOf, yOf } from '../src/lib/fretboard';
+import { fretAt, neck, xOf, yOf } from '../src/lib/fretboard';
 import { expect, pollEngine, test } from './fixtures';
 
 const guitar = (s: StateDto) => (s.project.channels ?? []).flatMap(c => (c.kind === 'guitar' ? [c.guitar] : []))[0] as GuitarState | undefined;
@@ -35,12 +35,13 @@ test('a guitar is added, played on its fretboard and edited', async ({ app }) =>
   await app.screenshot({ path: 'e2e/.results/guitar-line.png' });
   await app.mouse.up();
 
-  // the mark over the body is the right hand; one drag is one undo step
-  await app.mouse.move(b.x + pluckAt(n, 60), b.y + yOf(n, 2, pluckAt(n, 60)));
+  // one drag of a knob is one undo step
+  const position = panel.locator('.gp-knobs .knob').nth(1), kb = (await position.boundingBox())!;
+  await app.mouse.move(kb.x + kb.width / 2, kb.y + 22);
   await app.mouse.down();
-  await app.mouse.move(b.x + pluckAt(n, 20), b.y + b.height / 2, { steps: 5 });
+  await app.mouse.move(kb.x + kb.width / 2, kb.y + 62, { steps: 5 });
   await app.mouse.up();
-  await pollEngine(app, s => guitar(s)?.pluck).toBe(20);
+  await pollEngine(app, s => guitar(s)!.pluck < 60).toBe(true);
   await app.keyboard.press('Control+z');
   await pollEngine(app, s => guitar(s)?.pluck).toBe(60);
 

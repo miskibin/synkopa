@@ -112,7 +112,16 @@ function fade(g: G, a: P2, b: P2, stops: [number, string][]) {
 
 const STRUTS: [number, number, number, number][] = [[43.5, 40, 75, 222], [77, 40, 86, 206], [98, 40, 99, 166], [119, 40, 121, 128]];
 
-function drawInside(g: G, s: Scene, p: Project) {
+/** Its materials as pictures (`views/GrandPianoView.tsx`), null while they load: then the plain colours show. */
+export type GrandArt = Record<'spruce' | 'casting' | 'lacquer' | 'sheens', CanvasImageSource | null>;
+
+/** A material over the box its outline fills; the caller clips. */
+function lay(g: G, im: CanvasImageSource, pts: P2[]) {
+  const x = pts.map(q => q[0]), y = pts.map(q => q[1]), x0 = Math.min(...x), y0 = Math.min(...y);
+  g.drawImage(im, x0, y0, Math.max(...x) - x0, Math.max(...y) - y0);
+}
+
+function drawInside(g: G, s: Scene, p: Project, art: GrandArt) {
   const u = s.px;
   const board = outline(5, WEB_Y), wall = outline(3.2, WEB_Y);
   g.save();
@@ -127,7 +136,8 @@ function drawInside(g: G, s: Scene, p: Project) {
   g.fillStyle = fade(g, p(20, 60, 0), p(110, 250, 0), [[0, '#b9813f'], [0.45, '#dca65c'], [1, '#a86f33']]);
   g.fill();
   g.clip();
-  for (let i = -40; i < 130; i++) {
+  if (art.spruce) lay(g, art.spruce, at(p, board, BOARD_Z));
+  else for (let i = -40; i < 130; i++) {
     const wob = Math.sin(i * 12.9898) * 43758.5453, r = wob - Math.floor(wob);
     const a = p(i * 2.2 + 70, 30, BOARD_Z), b = p(i * 2.2 - 40, 280, BOARD_Z);
     g.strokeStyle = r > 0.5 ? `rgba(255,226,170,${0.05 + r * 0.09})` : `rgba(80,40,10,${0.05 + r * 0.16})`;
@@ -162,16 +172,24 @@ function drawInside(g: G, s: Scene, p: Project) {
   g.save();
   g.shadowColor = 'rgba(15,6,0,.75)'; g.shadowBlur = u * 5; g.shadowOffsetX = u * 1.2; g.shadowOffsetY = u * 1.6;
   g.fillStyle = gold();
+  const strut = (x0: number, y0: number, x1: number, y1: number) => [p(x0 - 1.5, y0, PLATE_Z + 3), p(x0 + 1.5, y0, PLATE_Z + 3), p(x1 + 1.3, y1, PLATE_Z + 3), p(x1 - 1.3, y1, PLATE_Z + 3)];
   const o = at(p, outline(5, WEB_Y), PLATE_Z), h = at(p, outline(9.5, STRING_Y + 5), PLATE_Z);
   path(g, o);
   h.reverse().forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])));
   g.closePath();
   g.fill('evenodd');
   for (const [x0, y0, x1, y1] of STRUTS) {
-    path(g, [p(x0 - 1.5, y0, PLATE_Z + 3), p(x0 + 1.5, y0, PLATE_Z + 3), p(x1 + 1.3, y1, PLATE_Z + 3), p(x1 - 1.3, y1, PLATE_Z + 3)]);
+    path(g, strut(x0, y0, x1, y1));
     g.fill();
   }
   g.restore();
+  if (art.casting) {
+    const metal = art.casting;
+    g.save(); g.globalAlpha = 0.6;
+    path(g, o); h.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath();
+    g.clip('evenodd'); lay(g, metal, o); g.restore();
+    for (const [x0, y0, x1, y1] of STRUTS) { g.save(); g.globalAlpha = 0.6; path(g, strut(x0, y0, x1, y1)); g.clip(); lay(g, metal, o); g.restore(); }
+  }
   g.lineWidth = Math.max(0.6, u * 0.35);
   g.strokeStyle = 'rgba(255,240,196,.75)';
   path(g, h); g.stroke();
@@ -209,7 +227,7 @@ function drawInside(g: G, s: Scene, p: Project) {
   }
   // stage light: it falls off towards the tail, so that a ringing string is what shines
   g.globalCompositeOperation = 'multiply';
-  g.fillStyle = fade(g, p(75, 20, RIM), p(60, 265, RIM), [[0, '#c9beb4'], [0.3, '#a0948c'], [1, '#6b6264']]);
+  g.fillStyle = fade(g, p(75, 20, RIM), p(60, 265, RIM), [[0, '#e2d8cc'], [0.3, '#bdb0a4'], [1, '#85797a']]);
   path(g, at(p, wall, RIM)); g.fill();
   g.restore();
 }
@@ -235,7 +253,7 @@ function drawKey(g: G, s: Scene, k: KeyBox, down: number, glow: number) {
 }
 
 /** Everything that stands still. */
-export function drawGrand(g: G, s: Scene) {
+export function drawGrand(g: G, s: Scene, art: GrandArt) {
   const { p, px: u, W, H } = s;
   const stage = g.createRadialGradient(W * 0.52, H * 0.5, 0, W * 0.52, H * 0.5, Math.max(W, H) * 0.7);
   stage.addColorStop(0, '#2b2624'); stage.addColorStop(0.55, '#141214'); stage.addColorStop(1, '#070709');
@@ -248,7 +266,7 @@ export function drawGrand(g: G, s: Scene) {
   g.restore();
 
   const open = s.lidAngle > 1.5;
-  if (open) drawLid(g, s, 1);
+  if (open) drawLid(g, s, 1, art);
 
   // the case
   path(g, under); g.fillStyle = '#0a0a0c'; g.fill();
@@ -260,7 +278,7 @@ export function drawGrand(g: G, s: Scene) {
   g.fillStyle = fade(g, p(0, 20, RIM), p(150, 260, RIM), [[0, '#34353c'], [0.25, '#0d0d10'], [0.55, '#25262c'], [1, '#08080a']]); g.fill();
   g.lineWidth = Math.max(0.7, u * 0.3); g.strokeStyle = 'rgba(210,218,235,.4)'; g.stroke();
 
-  drawInside(g, s, p);
+  drawInside(g, s, p, art);
   path(g, at(p, outline(3.2, WEB_Y), RIM)); g.lineWidth = Math.max(0.6, u * 0.25); g.strokeStyle = 'rgba(255,214,160,.28)'; g.stroke();
 
   // keyboard: bed, arms, fallboard with the name, keys
@@ -276,15 +294,16 @@ export function drawGrand(g: G, s: Scene) {
   const fall: P2[] = [p(KEY_X0 - 0.6, KEY_Y1 + 1, 3), p(KEY_X0 + 122.8, KEY_Y1 + 1, 3), p(KEY_X0 + 122.8, WEB_Y, RIM - 1), p(KEY_X0 - 0.6, WEB_Y, RIM - 1)];
   path(g, fall);
   g.fillStyle = fade(g, fall[0], fall[3], [[0, '#050506'], [0.55, '#1b1c21'], [0.9, '#43454e'], [1, '#17181c']]); g.fill();
+  if (art.sheens) { g.save(); g.clip(); g.globalAlpha = 0.45; lay(g, art.sheens, fall); g.restore(); }
   const c = p(75, KEY_Y1 + 3.1, 10.5), size = Math.abs(fall[3][1] - fall[0][1]) * 0.56;
   if (size > 4) {
     g.font = `600 ${size}px Georgia, "Times New Roman", serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = '#e6c983'; g.fillText('Synkopa', c[0], c[1]);
   }
-  if (!open) drawLid(g, s, mix(0.3, 0.75, clamp01((s.lidAngle - 0.62) / 0.88)));
+  if (!open) drawLid(g, s, mix(0.3, 0.75, clamp01((s.lidAngle - 0.62) / 0.88)), art);
 }
 
-function drawLid(g: G, s: Scene, alpha: number) {
+function drawLid(g: G, s: Scene, alpha: number, art: GrandArt) {
   const { p, lid, px: u } = s, c = Math.cos(s.lidAngle), n = Math.sin(s.lidAngle);
   g.save();
   path(g, lid);
@@ -292,10 +311,11 @@ function drawLid(g: G, s: Scene, alpha: number) {
   g.save();
   g.clip();
   g.globalAlpha = alpha * 0.5;
-  if (alpha === 1) drawInside(g, s, s.mirror);
+  if (alpha === 1) drawInside(g, s, s.mirror, art);
   g.globalAlpha = alpha;
   g.fillStyle = fade(g, p(0, 160, RIM), p(150 * c, 160, RIM + 150 * n), [[0, 'rgba(6,6,9,.1)'], [0.45, 'rgba(12,12,17,.5)'], [0.75, 'rgba(120,130,155,.2)'], [1, 'rgba(8,8,12,.75)']]);
   g.fillRect(0, 0, s.W, s.H);
+  if (art.lacquer) { g.globalAlpha = alpha * 0.55; lay(g, art.lacquer, lid.map((q): P2 => [q[0], Math.max(0, q[1])])); }
   g.restore();
   path(g, lid);
   g.globalAlpha = Math.max(alpha, 0.6); g.lineWidth = Math.max(0.8, u * 0.5); g.strokeStyle = 'rgba(190,200,222,.6)'; g.stroke();

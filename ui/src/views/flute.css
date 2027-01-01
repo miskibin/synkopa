@@ -1,6 +1,12 @@
-.chanwin:has(.fl-panel), .gp-panel.fl-panel { --gp-brass: #87dac6; --gp-ink: #e2ece9; --gp-dim: #a7b9b6; }
+/* a lake at first light: the one bright instrument, dark ink on mist */
+.chanwin:has(.fl-panel), .gp-panel.fl-panel { --gp-black: #d3e6ec; --gp-brass: #0b6b63; --gp-ink: #04112f; --gp-dim: #24405a; --gp-knob: #f4f9fa; --gp-head: #16324d; }
+.chanwin:has(.fl-panel) > .winhd { --fg2: #1b3350; --fg5: #3d566b; --line2: #04112f2b; --line3: #04112f33; background: linear-gradient(#e4f0f4, #d3e6ec); }
+.fl-panel .gp-knobs { background: linear-gradient(#c4e2ec, #dcebf0); }
+.fl-panel .gp-row .knob { --knob-track: #04112f30; }
+.fl-panel .gp-row .knob circle:last-child { stroke: #0f9c8c !important; }
+.fl-panel .gp-presets { background: #eef6f8f7; box-shadow: 0 6px 20px #04112f40; }
+.fl-panel .gp-presets button:hover { background: #04112f12; }
 .fl-view { display: block; width: 100%; aspect-ratio: 980/350; min-height: 205px; touch-action: none; cursor: pointer; }
-.fl-panel .gp-group > header { color: var(--gp-dim); }
 .fl-panel .gp-knobs { flex-wrap: wrap; }
 .fl-panel .gp-group { flex-basis: 145px; }
 .fl-panel .gp-group:nth-child(2) { flex-basis: 215px; }
@@ -11,8 +17,8 @@
   font-size: 12px; color: var(--gp-dim); gap: 2px;
 }
 .fl-bodies button { color: inherit; background: transparent; padding: 5px 8px; border: 0; border-radius: 4px; }
-.fl-bodies button:hover { color: var(--gp-ink); background: #ffffff10; }
-.fl-bodies button[aria-pressed=true] { color: var(--gp-brass); background: #87dac620; }
+.fl-bodies button:hover { color: var(--gp-ink); background: #ffffff66; }
+.fl-bodies button[aria-pressed=true] { color: #04112f; background: #ffffffa6; }
 .fl-bodies output { padding-left: 9px; font-variant-numeric: tabular-nums; }
 .fl-panel { container-type: inline-size; }
 @container (width < 620px) {

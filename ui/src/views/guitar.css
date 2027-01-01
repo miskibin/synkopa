@@ -1,7 +1,10 @@
-.chanwin:has(.gt-panel), .gt-panel { --gp-black: #0e0e11; --gp-brass: #dfb878; --gp-ink: #f0e9da; --gp-dim: #b2aa9e; }
+/* the neck close up: rosewood, cedar and a little brass on plain dark wood */
+.chanwin:has(.gt-panel), .gt-panel { --gp-black: #1c120e; --gp-brass: #e7b76b; --gp-ink: #f9f2e1; --gp-dim: #dccdb4; --gp-knob: #35231b; --gp-ptr: #fff0cd; }
+.chanwin:has(.gt-panel) > .winhd, .gt-panel .gp-knobs { background: #1c120e; }
+.gt-panel .gp-presets { background: #1c0a05f5; }
 .gt-panel { container-type: inline-size; }
-.gt-view { display: block; width: 100%; height: clamp(270px, min(40vh, 39cqw), 366px); touch-action: none; }
-.gt-beta { position: absolute; top: 16px; right: 20px; padding: 0 7px; border: 1px solid #e8c99655; border-radius: 4px; font: 500 11px/18px var(--sans); color: #edcc96; background: #100e0cd9; }
+.gt-view { display: block; width: 100%; height: clamp(210px, 28cqw, 300px); touch-action: none; }
+.gt-beta { position: absolute; top: 14px; right: 16px; padding: 0 7px; border: 1px solid #e8c99655; border-radius: 4px; font: 500 11px/18px var(--sans); color: #edcc96; background: #100e0cd9; }
 @container (max-width: 860px) {
   .gt-panel .gp-knobs { padding-inline: 8px; gap: 12px; }
   .gt-panel .gp-row .knob .lab { font-size: 10px; }

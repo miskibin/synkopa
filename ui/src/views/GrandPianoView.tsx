@@ -11,6 +11,13 @@ import { say } from '../state/ui';
 import { motionOK } from '../ui/editMotion';
 import { addFrameTask, fitCanvas, Layer, releaseCanvases } from '../ui/frameLoop';
 import { dprOf } from '../ui/surfaces';
+import { art, picture } from '../ui/art';
+import casting from '../art/piano/casting.webp';
+import lacquer from '../art/piano/lacquer.webp';
+import sheens from '../art/piano/sheens.webp';
+import spruce from '../art/piano/spruce.webp';
+
+const pictures = () => ({ casting: picture(casting), lacquer: picture(lacquer), sheens: picture(sheens), spruce: picture(spruce) });
 
 export function GrandPianoView(props: { chan: Id; lid: () => number; pedal: () => number }) {
   let cv!: HTMLCanvasElement;
@@ -39,7 +46,7 @@ export function GrandPianoView(props: { chan: Id; lid: () => number; pedal: () =
       if (!W || !H) return;
       const f = tele.frame.pianos.get(props.chan), pedal = Math.max(f?.pedal ?? 0, props.pedal());
       const change = follow(m, f?.strings ?? null, pedal, k => held.has(k));
-      const dpr = dprOf(cv), key = W + 'x' + H + '@' + dpr + 'l' + Math.round(props.lid() * 100);
+      const dpr = dprOf(cv), key = W + 'x' + H + '@' + dpr + 'l' + Math.round(props.lid() * 100) + 'e' + art.epoch;
       const fresh = key !== scKey;
       if (!fresh && !moving && change < 0.01) return;
       moving = change >= 0.01;
@@ -48,7 +55,7 @@ export function GrandPianoView(props: { chan: Id; lid: () => number; pedal: () =
       fitCanvas(cv, W, H);
       const g = cv.getContext('2d');
       if (!g || !sc) return;
-      const s = sc, back = still.get(W, H, key, x => drawGrand(x, s), dpr);
+      const s = sc, back = still.get(W, H, key, x => drawGrand(x, s, pictures()), dpr);
       g.setTransform(1, 0, 0, 1, 0, 0);
       if (back) g.drawImage(back as CanvasImageSource, 0, 0);
       g.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);

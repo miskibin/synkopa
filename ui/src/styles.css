@@ -3949,10 +3949,11 @@ button.chip { color: var(--fg); }
   background: var(--gp-black); border-bottom-color: transparent; color: var(--gp-ink);
 }
 .chanwin:has(.gp-panel) > .winhd .chicon, .chanwin:has(.gp-panel) > .winhd .devicon { color: var(--gp-brass) !important; }
+.chanwin:has(.gp-panel) > .winhd .cins { background: color-mix(in srgb, var(--gp-ink) 9%, transparent); border-color: transparent; color: var(--gp-ink); }
 .gp-panel { background: var(--gp-black); color: var(--gp-ink); }
 .gp-stage { position: relative; }
 .gp-view { display: block; width: 100%; height: clamp(300px, 54vh, 520px); touch-action: none; }
-.gp-over { position: absolute; top: 10px; left: 12px; }
+.gp-over { position: absolute; z-index: 5; top: 10px; left: 12px; }
 .gp-over .syn-preset .name, .gp-over .syn-preset .arrow { background: transparent; border-color: transparent; color: var(--gp-ink); }
 .gp-over .syn-preset .name { width: 126px; font: 500 13px var(--sans); }
 .gp-over .syn-preset .arrow { color: var(--gp-dim); }
@@ -3966,12 +3967,14 @@ button.chip { color: var(--fg); }
 .gp-legend .along::before { background: #6cc6ff; }
 .gp-knobs { display: flex; gap: 26px; padding: 12px 22px 18px; }
 .gp-group { flex: 1 1 0; min-width: 0; }
-.gp-group > header { margin-bottom: 10px; font: 400 11px var(--sans); color: #857f74; text-align: center; white-space: nowrap; }
+.gp-group > header { text-align: center; margin-bottom: 10px; font: 500 11.5px var(--sans); color: var(--gp-head, var(--gp-brass)); white-space: nowrap; }
 .gp-row { display: flex; justify-content: space-between; }
 .gp-row .knob { --knob-track: rgba(236, 229, 214, .15); position: relative; flex: 1 1 0; min-width: 0; gap: 6px; }
 .gp-row .knob circle { stroke-width: 1.5px !important; }
+/* the knob's picture (`--gp-knob`, 114 x 114 with an 84 px disc): the disc fills the ring of the arc */
 .gp-row .knob .cap { background: transparent; box-shadow: none; }
-.gp-row .knob .ptr { background: var(--gp-ink); --knob-ptr-len: 9px; }
+.gp-row .knob .cap::before { content: ''; position: absolute; inset: -5px; border-radius: 50%; background: var(--gp-knob); }
+.gp-row .knob .ptr { background: var(--gp-ptr, var(--gp-ink)); --knob-ptr-len: 9px; }
 .gp-row .knob .lab, .gp-row .knob .val { font: 400 11px/14px var(--sans); letter-spacing: 0; text-transform: none; }
 .gp-row .knob .lab { color: var(--gp-dim); }
 .gp-row .knob .val { position: absolute; bottom: 0; color: var(--gp-ink); opacity: 0; font-variant-numeric: tabular-nums; }
