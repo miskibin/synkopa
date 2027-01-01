@@ -99,6 +99,19 @@ it('a choice that cannot be saved sends nothing and does not lock the user out',
   } finally { write.mockRestore(); }
 });
 
+it('a choice saved only in part leaves the consent as it was', () => {
+  const set = Storage.prototype.setItem;
+  let writes = 0;
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k, v) {
+    if (++writes > 1) throw new Error('full');
+    set.call(this, k, v);
+  });
+  try { expect(setUsage(true, '0.9.72')).toBe(false); } finally { write.mockRestore(); }
+  startUsage('0.9.72');
+  expect(usageChoice()).toBeNull();
+  expect(sent()).toEqual([]);
+});
+
 it('sends only once per UTC day across restarts and toggles', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-01-31T23:59Z'));

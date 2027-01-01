@@ -40,8 +40,9 @@ export const closeUsageQuestion = () => setAsking(false);
 
 export function setUsage(on: boolean, release: string) {
   try {
-    localStorage.setItem(consent, on ? 'on' : 'off');
+    // the consent last: if storage runs full in between, the choice stays what it was
     localStorage.setItem(answered, '1');
+    localStorage.setItem(consent, on ? 'on' : 'off');
     if (on) startUsage(release);
     else pending?.abort();
     return true;
