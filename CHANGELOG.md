@@ -4,31 +4,33 @@ What changed in each release of Synkopa (called WAVE up to 0.9.21). The newest v
 shown in the app after an update and is published as the release notes (see
 `docs/releasing.md`). Write for musicians: what you can do now, not how it works inside.
 
-## Unreleased
+## 0.9.73 — 2027-01-01
 
 ### Added
 
-- **Synkopa Guitar (beta)**, a classical guitar computed string by string (**+ Channel → Synkopa Guitar (beta)**). Its window is the guitar itself: press a string at a fret to play it, drag along the string for legato or across the strings for a chord, and watch the fingers and strings move with your notes. Slide notes glide along the fretboard, low keys switch to palm mute, harmonics, strums and more, and short sounds of real hands lead into the notes. Ten presets. It is a beta: the sound will still change, and songs that use it may change with it.
-- **Work on many tracks, mixer inserts or channels at once.** Shift+click takes a range and Ctrl+click single Playlist tracks (in the mixer, Shift+click and Ctrl+Shift+click). Right-click the selection to delete, colour, mute, route or group all of them in one undo step. **Select unused** finds the ones nothing uses, so an old project is tidy in a few clicks.
-- **Audio straight to the Playlist.** **File → Import → Audio to the Playlist…** puts the files you pick at the song position, one free track each.
-- **Stem Fission on Apple silicon uses the Mac's GPU.** The first separation checks the GPU against the processor; if the GPU fails or gets it wrong, the processor does the work.
-- **Synkopa Flute** plays concert flute, alto, wooden traverso and piccolo without samples. Overlap notes for a slur or leave a gap for a fresh attack. Eight presets range from Close Whisper to Three Flutes.
-- **Synkopa Choir can sing words, in Latin (beta).** Turn on **Latin lyrics** in its window, double-click a note in the Piano roll, type `Ave verum corpus` into **Lyric**, and the line is split into syllables and laid on your notes. The choir sings each vowel on the beat and the consonants just before it, with the pronunciation of church Latin. The consonants still sound a little artificial, so it is off until you turn it on.
-- **Lyrics show on the notes in the Piano roll**, and a whole line can be typed at once: each syllable goes to the next note or chord.
-- **♯, ♭ and ♮ buttons in the Score view.** Select notes and click one, or click it first and write the next note. The note stays on its line, so a D becomes D♭ and not C♯, on the page and in a MusicXML export.
-- **Choose the interface font.** Settings → Look → **Font** has the system font, common fonts found on your computer, and any other installed one by name.
+- **Synkopa Guitar (beta)** models the six strings of a classical guitar. Press a fret to play, slide along a string for legato or drag across the neck to strum. Choose from ten presets, move the picking hand with the Position knob and use the low keys for palm mutes, harmonics and other articulations. The sound may change in future versions.
+- **Synkopa Flute** gives you a concert flute, alto flute, wooden traverso and piccolo, with eight presets. Overlap notes for a slur or leave a gap for a fresh attack.
+- **Latin lyrics for Synkopa Choir (beta).** Turn on **Latin lyrics**, double-click a note in the Piano roll and type a line such as `Ave verum corpus` into **Lyric**. The choir splits the words into syllables and sings them with church Latin pronunciation. The option starts off because some consonants still sound artificial.
+- **Lyrics in the Piano roll.** Type a whole line at once and see the syllables on the notes. Each chord takes one syllable. When a line continues from a single chord, it skips muted and slide notes.
+- **Edit several Playlist tracks, mixer inserts or Channel Rack channels at once.** Shift+click selects a range. Right-click the selection to change colour, mute, route or delete in one undo step. **Select unused** skips linked instruments, Patcher connections and anything controlled by automation or MIDI.
+- **File → Import → Audio to the Playlist…** places each file on a separate free track at the song position.
+- **Stem Fission on Apple silicon** can use the Mac’s GPU. On first use Synkopa checks the result against the CPU and falls back to the CPU if the check or separation fails.
+- **♯, ♭ and ♮ in Score view.** Apply an accidental to selected notes or choose one before writing the next note. The spelling carries over to MusicXML, so a D♭ stays a D♭.
+- **Settings → Look → Font** lets you choose the system font or another installed typeface.
 
 ### Changed
 
-- **One clear question about usage statistics.** The desktop app asks once whether it may count you, says why, and waits for a Yes or a No. Nothing is sent without a Yes, and you can change it in Settings → Updates.
-- **The computed instruments each have a look of their own.** Synkopa Guitar shows its neck close up, so the frets are larger; choose where the right hand plucks with the Position knob. Synkopa Flute floats over a misty lake, Synkopa Choir has singers with faces, and Synkopa Piano has a new soundboard, casting and lacquer.
-- **Synkopa Choir sounds softer.** A choir or a section sings with less edge, so big chords no longer sound rough. The Soprano, Alto, Tenor and Baritone presets have a wider vibrato and hold their loudness more evenly. Songs that already use the choir will sound a little different.
-- **Split by channel leaves nothing unrouted.** Every channel without a mixer insert gets its own, still playing through the insert the track had. The track, the channel and the insert now share one name.
+- **Synkopa Choir sounds softer.** Big chords have less edge. The Soprano, Alto, Tenor and Baritone presets have wider vibrato and steadier volume. Existing projects using the choir may sound a little different.
+- **New instrument panels.** Guitar brings the frets closer, Flute floats over a lake, Choir shows individual singers and Piano has a new soundboard and finish.
+- **Split by channel** gives each eligible channel its own mixer insert and keeps the original bus in the signal path. Channels routed through several different track inserts keep their existing routing.
+- **Usage statistics.** The desktop app asks for a Yes or No and only sends a launch report if you choose Yes. You can change your choice in Settings → Updates.
 
 ### Fixed
 
-- **Audio dropped on the Playlist lands where you drop it on a Mac.** On Retina displays it went to the Browser only, or to the wrong spot.
-- **The playhead is where the song is on scaled displays.** With Windows scaling at 175% or more, the white line fell further behind the ruler the later you were in the song. It now stands exactly on the beat, in the Playlist, the Piano roll and the editors.
+- **MIDI controls follow their Playlist tracks** when you group or move tracks or use Split by channel.
+- **Synkopa Piano goes silent immediately** when you use Stop sound, even with the sustain pedal down.
+- **Audio dropped onto the Playlist on a Mac** lands under the pointer, including on Retina displays.
+- **The playhead stays on the beat** in the Playlist, Piano roll and editors on scaled displays. At 175% scaling or higher it could drift further behind the ruler as the song progressed.
 
 ## 0.9.72 - 2026-12-30
 
