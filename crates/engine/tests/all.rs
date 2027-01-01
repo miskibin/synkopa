@@ -40,6 +40,7 @@ mod keys_catalog_fixture;
 mod latency;
 mod latency_automation;
 mod library_apply;
+mod live_chords;
 mod loop_fit;
 mod make_unique;
 mod markers;

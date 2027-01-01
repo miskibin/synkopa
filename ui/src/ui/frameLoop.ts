@@ -6,7 +6,7 @@
 // median). Input, a write to the stores and sound wake it, and a task that is still moving something
 // calls `wakeFrames`. While it rests, the tasks run on a slow timer that asks for no frame: a
 // change nobody announced shows up to IDLE_MS late instead of never.
-import { onWake, wakeFrames } from '../lib/wake';
+import { onNotesFirst, onWake, wakeFrames } from '../lib/wake';
 import { theme } from './theme';
 import { dprOf, frameHost, listenAll, onSurfaceRemoved } from './surfaces';
 
@@ -20,6 +20,12 @@ let pendingId = 0;
 export const AWAKE_MS = 120;
 /** How often the tasks run while the loop rests. */
 export const IDLE_MS = 100;
+/** How long the picture waits for the other keys of a chord (`notesFirst`): a frame or two, too short to see. */
+export const CHORD_MS = 30;
+/** What to draw once the chord is in; null while nothing is held back. */
+let held: Set<() => void> | null = null;
+/** A chord was held back and its frame has not run yet: the next one does not put it off again. */
+let owed = false;
 let awakeUntil = 0;
 let restTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -31,12 +37,31 @@ onWake(() => {
   schedule();
 });
 
+// Counted from the first key, not the last, and one frame runs between two waits: under a fast player
+// the picture still moves.
+onNotesFirst(draw => {
+  if (held) { held.add(draw); return; }
+  // behind a minimised window timers come once a second: an editor in its own window would freeze that long
+  if (owed || document.hidden) { draw(); return; }
+  held = new Set([draw]);
+  setTimeout(() => {
+    const draws = held!;
+    held = null;
+    if (typeof document === 'undefined') return; // the page is gone (a test's window closed under the timer)
+    for (const d of draws) { try { d(); } catch (e) { console.error(e); } }
+    owed = started;
+    wakeFrames();
+    if (started && !pendingHost) schedule(); // the frame it turned away
+  }, CHORD_MS);
+});
+
 /** After a run of the tasks: the next frame, or a rest. A hidden window waits for its frame. */
 function next() {
   if (performance.now() < awakeUntil || (document.hidden && !frameHost())) schedule();
   else restTimer = setTimeout(() => {
     restTimer = null;
     if (typeof document === 'undefined') return; // the page is gone (a test's window closed under the timer)
+    if (held) return;
     lastStart = 0; runTasks(); next();
   }, IDLE_MS);
 }
@@ -48,6 +73,7 @@ const gaps = new Float32Array(N);
 let wi = 0, wn = 0, lastStart = 0;
 
 function schedule(host = frameHost() ?? window) {
+  if (held) { pendingHost = null; return; } // asked for again when the chord is in
   pendingHost = host;
   pendingId = host === window ? requestAnimationFrame(frame) : host.requestAnimationFrame(frame);
 }
@@ -68,6 +94,7 @@ onSurfaceRemoved(moveFrame);
 
 function frame() {
   pendingHost = null;
+  if (held) return;
   runTasks();
   next();
 }
@@ -76,6 +103,7 @@ function runTasks() {
   // Tasks get performance.now(), not the rAF timestamp: telemetry arrival times are taken with
   // performance.now() too, and some webviews (WebKitGTK) use a different base for rAF stamps.
   const t0 = performance.now();
+  owed = false;
   for (const t of tasks) {
     try { t(t0); } catch (e) { console.error(e); }
   }

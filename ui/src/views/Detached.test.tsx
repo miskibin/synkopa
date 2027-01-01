@@ -174,12 +174,12 @@ describe('detaching a panel', () => {
     try {
       const pressNote = () => popup.dispatchEvent(new popup.KeyboardEvent('keydown', { key: 'z', code: 'KeyZ' }));
       pressNote();
-      expect(typingHeld()).toHaveLength(1);
+      await vi.waitFor(() => expect(typingHeld()).toHaveLength(1)); // shown once the chord is in
       popup.dispatchEvent(new popup.Event('blur'));
       expect(typingHeld()).toEqual([]);
 
       pressNote();
-      expect(typingHeld()).toHaveLength(1);
+      await vi.waitFor(() => expect(typingHeld()).toHaveLength(1)); // shown once the chord is in
       popup.dispatchEvent(new popup.KeyboardEvent('keydown', { key: 'Escape' }));
       settle();
       expect(typingHeld()).toEqual([]);
