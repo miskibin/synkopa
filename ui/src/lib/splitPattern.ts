@@ -1,11 +1,13 @@
 // Non-overlapping FL-style "Split by channel" planner: splits a multi-channel pattern into one
 // pattern per used channel, reuses completely empty default tracks below if available, and inserts
-// fresh tracks below otherwise so existing clips on lower tracks are never overlapped. Destination
-// tracks with default names also receive the channel's name, icon and semantic role colour.
-import { VOL_UNITY, type Clip, type Id, type Op, type Pattern, type Project, type Track } from '../api/types';
+// fresh tracks below otherwise so existing clips on lower tracks are never overlapped. Every
+// destination track takes the channel's name, icon and semantic role colour, and a channel without
+// a mixer insert gets one of its own, so track, channel and insert are one sound (lib/linkedNames.ts).
+import { VOL_UNITY, type Channel, type Clip, type Id, type Op, type Pattern, type Project, type Track } from '../api/types';
 import { channelIcon, type SourceOf } from '../ui/instIcons';
 import { insertTrackOps, newTrack } from './clipOps';
 import { isInRolePalette, nextRoleColor } from './color';
+import { freeInserts, isDefaultInsertName, routeNewChannels, trackInsertsOf } from './mixer';
 import { barOf, freshPatternName, laneFieldsOf, splitMinLen } from './pattern';
 import { isDefaultTrackName } from './smartTrack';
 
@@ -14,7 +16,33 @@ export interface SplitPlan {
   made: Pattern[];
   /** Track indices where new lanes were inserted (in order of insertion, for shifting UI state). */
   inserted: { at: number; newId: Id }[];
+  /** How many channels got a mixer insert of their own. */
+  routed: number;
 }
+
+/** Whether nothing but pattern `pt` sounds on lane `idx`, so the lane becomes its first channel's. */
+const holdsOnly = (p: Project, idx: number, pt: Id) => p.tracks[idx].instrumentChannel == null
+  && p.clips.every(c => c.track !== idx || c.kind === 'auto' || (c.kind === 'pat' && c.ref === pt));
+
+/**
+ * The insert that belongs to lane `idx` alone and passes the sound on untouched (never named by hand
+ * for something else): the first channel simply takes it over. Null for the Master and for any
+ * insert that processes, is shared or is moved by automation: that one stays a bus for the parts.
+ */
+function ownFlatInsert(p: Project, idx: number): Id | null {
+  const lane = p.tracks[idx], m = p.inserts.find(x => x.id === lane.insert);
+  if (!m || m.id === 0 || !(isDefaultInsertName(m.name) || m.name === lane.name)) return null;
+  const without = { ...p, tracks: p.tracks.map((t, i) => (i === idx ? { ...t, insert: 0 } : t)), inserts: p.inserts.map(x => (x === m ? { ...x, name: '' } : x)) };
+  return freeInserts(without).some(x => x.id === m.id) ? m.id : null;
+}
+
+/** A channel Split by channel may route: it plays here, follows its tracks, and those agree on one insert. */
+const followsOneInsert = (p: Project, c: Channel) => c.insert == null && !c.frozen && !c.midiOut && !c.func?.layer && c.func?.patchOwner == null
+  && trackInsertsOf(p, c.id).length <= 1;
+
+/** The insert a channel already plays into (a Patcher's inner bus is not one of the mixer's). */
+const ownInsert = (p: Project, c: Channel) => (c.insert != null && !c.func?.layer && c.func?.patchOwner == null
+  && p.inserts.some(m => m.id === c.insert) ? c.insert : null);
 
 /** Whether lane `idx` is an untouched empty slot that Split by channel may reuse without shifting. */
 function isReusableEmptyLane(p: Project, idx: number): boolean {
@@ -85,7 +113,7 @@ export function planSplitByChannel(
       ...laneFieldsOf(pt, c.id),
     };
     ops.push({ op: 'putPattern', pattern });
-    return { pattern, channelName: c.name, role };
+    return { pattern, channel: c, role };
   });
   const made = parts.map(part => part.pattern);
 
@@ -93,9 +121,30 @@ export function planSplitByChannel(
   const sourceTracks = [...new Set(work.clips.filter(c => c.kind === 'pat' && c.ref === pt.id).map(c => c.track))]
     .sort((a, b) => b - a); // descending so inserting below a lower track never shifts higher source tracks
 
+  // Inserts of their own, before the lanes that point at them. What the sound went through so far it
+  // still goes through: a track insert that does something to it becomes the new inserts' output.
+  const routes = new Map<Id, Id>();
+  const open = parts.filter(part => followsOneInsert(project, part.channel));
+  const flat = sourceTracks.length === 1 && open[0] === parts[0] && holdsOnly(project, sourceTracks[0], pt.id) ? ownFlatInsert(project, sourceTracks[0]) : null;
+  const own = flat == null ? undefined : project.inserts.find(m => m.id === flat);
+  const fresh = own ? open.slice(1) : open;
+  const plan = routeNewChannels(project, fresh.map(part => ({ name: part.channel.name, color: part.pattern.color })), allocId);
+  if (own) {
+    ops.push({ op: 'putInsert', insert: { ...own, fx: [], name: parts[0].channel.name, color: parts[0].pattern.color } });
+    routes.set(parts[0].channel.id, own.id);
+  }
+  for (const [k, part] of fresh.entries()) {
+    const through = trackInsertsOf(project, part.channel.id)[0] ?? 0;
+    const into = through !== flat && project.inserts.some(m => m.id === through) ? through : 0;
+    ops.push({ op: 'putInsert', insert: { ...plan.inserts[k], ...(into !== 0 ? { master: false, sends: [{ to: into, gain: 1 }] } : {}) } });
+    routes.set(part.channel.id, plan.ids[k]);
+  }
+  for (const { channel } of open) ops.push({ op: 'putChannel', channel: { ...channel, insert: routes.get(channel.id)! } });
+
   for (const t0 of sourceTracks) {
     const { insert, vol, muted, solo } = work.tracks[t0];
-    for (const [k, { pattern, channelName, role }] of parts.entries()) {
+    const whole = holdsOnly(work, t0, pt.id);
+    for (const [k, { pattern, channel, role }] of parts.entries()) {
       const idx = t0 + k;
       if (k > 0 && !isReusableEmptyLane(work, idx)) {
         const newId = allocId();
@@ -104,10 +153,11 @@ export function planSplitByChannel(
         inserted.push({ at: idx, newId });
       }
       const tr = work.tracks[idx];
-      if (k === 0 && !isDefaultTrackName(tr.name)) continue;
+      // the source track also plays other things: its name and its way out stay the user's
+      if (k === 0 && !whole && !isDefaultTrackName(tr.name)) continue;
       const updated: Track = {
-        ...tr, name: channelName, color: pattern.color, icon: tr.icon ?? role,
-        insert, vol, muted, solo,
+        ...tr, name: channel.name, color: pattern.color, icon: tr.icon ?? role,
+        insert: k > 0 || whole ? routes.get(channel.id) ?? ownInsert(project, channel) ?? insert : insert, vol, muted, solo,
       };
       work.tracks[idx] = updated;
       ops.push({ op: 'putTrack', track: updated });
@@ -132,5 +182,5 @@ export function planSplitByChannel(
   }
   ops.push({ op: 'removePattern', id: pt.id });
 
-  return { ops, made, inserted };
+  return { ops, made, inserted, routed: open.length };
 }

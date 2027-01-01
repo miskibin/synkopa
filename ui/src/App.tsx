@@ -264,6 +264,7 @@ function onKey(e: KeyboardEvent, remapped = false) {
     if (!w || ('pane' in w && w.pane === 'pl')) {
       if (U.compSel) return setU('compSel', null);
       if (U.sel.length) return setU('sel', []);
+      if (U.trackSel.length) return setU('trackSel', []);
       if (!w) return;
       closePlaylist();
       return say(tl('b.dk.plHidden'));

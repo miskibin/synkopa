@@ -37,3 +37,25 @@ test('renaming the track, the channel or the insert renames all three in one und
   await pollEngine(app, names).toEqual(['Thump', 'Thump', 'Thump']);
   await app.screenshot({ path: testInfo.outputPath('renamed.png') });
 });
+
+test('Split by channel leaves every part with one name and a mixer insert of its own, playing on through the old one', async ({ app }, testInfo) => {
+  const before = (await engine(app)).project, bus = before.tracks[0].insert;
+  await app.locator('.pitem').filter({ hasText: 'Beat' }).click({ button: 'right' });
+  await app.locator('.menu').getByText('Split by channel').click();
+  await pollEngine(app, s => s.project.patterns.some(p => p.name === 'Beat')).toBe(false);
+  const p = (await engine(app)).project, parts = p.patterns.filter(x => x.name.startsWith('Beat – '));
+  expect(parts.length).toBeGreaterThan(1);
+  for (const pt of parts) {
+    const c = p.channels!.find(x => x.id === pt.notes[0].ch)!, was = before.channels!.find(x => x.id === c.id)!;
+    const lane = p.tracks[p.clips.find(x => x.kind === 'pat' && x.ref === pt.id)!.track];
+    expect(lane.name).toBe(c.name);
+    if (was.insert != null) { expect(c.insert).toBe(was.insert); continue; }
+    const m = p.inserts.find(x => x.id === c.insert)!;
+    expect(m.name).toBe(c.name);
+    expect(lane.insert).toBe(m.id);
+    expect(m.sends).toEqual([{ to: bus, gain: 1 }]);
+  }
+  await app.screenshot({ path: testInfo.outputPath('split.png') });
+  await app.keyboard.press(`${MOD}+z`);
+  await pollEngine(app, s => s.project.tracks.map(t => t.name)).toEqual(before.tracks.map(t => t.name));
+});

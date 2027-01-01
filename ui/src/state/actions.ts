@@ -29,7 +29,7 @@ import { exclusiveSoloOps, toggleLight } from '../lib/audibility';
 import { groupOps, regroupCopies, ungroupOps, withGroups } from '../lib/clipGroups';
 import { groupHeads, groupLanes, leads, planStep, planTrackMove, reorderTrackOps, setFolded, toggleGroupAbove } from '../lib/trackGroups';
 import { keyError } from '../lib/routing';
-import { isDefaultInsertName } from '../lib/mixer';
+import { isDefaultInsertName, rangeSelect } from '../lib/mixer';
 import { deletePoints } from '../lib/envEdit';
 import { MASTER_TARGETS } from '../lib/master';
 import { acceptReply, commit, editsPending, endWheelGestures, enqueue, enqueueFile, enqueueProject, inGesture, onProjectLanded, projectRevision, resync } from './edit';
@@ -351,6 +351,8 @@ export const historyMoving = () => travelling;
 const travelled = (dto: Parameters<typeof acceptReply>[0]) => {
   travelling = true;
   try { acceptReply(dto); } finally { travelling = false; }
+  // lanes may have moved between the slots the selection names: better none than the wrong tracks
+  if (U.trackSel.length || U.trackAnchor != null) setU({ trackSel: [], trackAnchor: null });
 };
 export async function undo() {
   // an edit made a moment ago can be undone before the engine has said so
@@ -706,7 +708,7 @@ export function afterProjectLoad() {
   batch(() => {
     // back where this project was last saved (FL): its pattern, channel and start marker; else the first ones
     const v = viewFor(loadProjViews(), S.path, S.project, TOTAL);
-    setU({ sel: [], chSel: [], srcSel: [], plugs: [], editor: null, start: v.start, paused: null, menu: null, mixMulti: [] });
+    setU({ sel: [], chSel: [], srcSel: [], plugs: [], editor: null, start: v.start, paused: null, menu: null, mixMulti: [], trackSel: [], trackAnchor: null });
     const m = S.project.inserts[1] ?? S.project.inserts[0];
     if (m) setU({ mixSel: m.id, fxSel: m.fx[0]?.id ?? null });
     setU({ cur: v.pat != null ? { kind: 'pat', ref: v.pat, clipId: null } : null, pat: v.pat, selCh: v.selCh });
@@ -1188,13 +1190,16 @@ export function extractTake(clipId: number, takeId: number, i: number) {
 export const addTrack = () => insertTrack(S.project.tracks.length);
 /** Apply a lane rearrangement (lib/trackGroups `planTrackMove` / `planStep`) as one undo step. What is keyed by a
  *  slot's id (ids stay with their slots) follows the lanes: the open take lanes. */
-function reorderTracks(plan: { order: number[]; grouped: boolean[] }, say_: string) {
+export function reorderTracks(plan: { order: number[]; grouped: boolean[] }, say_: string, label = t('d.act.op.movetrack')) {
   if (lanesHeld()) return false;
   const ops = reorderTrackOps(rawOf(S.project), plan.order, plan.grouped);
   if (!ops.length) return false;
   const ids = S.project.tracks.map(tr => tr.id);
   const open = Object.fromEntries(plan.order.map((old, k) => [ids[k], U.takesOpen[ids[old]]]));
-  commit(ops, t('d.act.op.movetrack'));
+  commit(ops, label);
+  const sel = new Set(U.trackSel);
+  setU('trackAnchor', null);
+  if (sel.size) setU('trackSel', plan.order.flatMap((old, k) => (sel.has(ids[old]) ? [ids[k]] : [])));
   setU('takesOpen', { ...U.takesOpen, ...open });
   say(say_);
   return true;
@@ -1293,6 +1298,12 @@ export function toggleInsertSelected(id: Id) {
     const next = S.project.inserts.find(m => m.id === rest[0]);
     setU({ mixMulti: rest.length > 1 ? rest : [], ...(id === U.mixSel ? { mixSel: rest[0], fxSel: next?.fx[0]?.id ?? null } : {}) });
   }
+  say(t('d.act.stripsSel', { n: selectedInserts().length }));
+}
+/** Shift+click on a strip: every strip from the current one to it. */
+export function selectInsertRange(id: Id) {
+  const ids = rangeSelect(mixerInserts().map(m => m.id), U.mixSel, id);
+  setU('mixMulti', ids.length > 1 ? ids : []);
   say(t('d.act.stripsSel', { n: selectedInserts().length }));
 }
 export function addInsert() {

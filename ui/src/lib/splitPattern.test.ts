@@ -57,9 +57,61 @@ describe('planSplitByChannel', () => {
     p.inserts.push({ ...p.inserts[0], id: 7, name: 'Bus' });
     p.automations = [{ id: 401, name: 'Volume', color: '#888', target: { kind: 'trackVol', id: 102 }, points: [] }];
     const after = split(p);
-    expect(after.tracks.map(t => t.name)).toEqual(['Drums', 'Snare', 'Track 2']);
-    expect(after.tracks[1]).toMatchObject({ insert: 7, vol: 0.6, solo: true });
+    expect(after.tracks.map(t => t.name)).toEqual(['Kick', 'Snare', 'Track 2']);
+    expect(after.tracks[1]).toMatchObject({ vol: 0.6, solo: true });
+    // the bus the track played into still gets both, each through an insert of its own
+    for (const c of after.channels!) {
+      expect(after.inserts.find(m => m.id === c.insert)).toMatchObject({ name: c.name, master: false, sends: [{ to: 7, gain: 1 }] });
+    }
     expect(after.automations?.[0].target).toEqual({ kind: 'trackVol', id: after.tracks[2].id });
+  });
+
+  const linked = (p: Project) => p.channels!.map(c => {
+    const lane = p.tracks[p.clips.find(k => k.kind === 'pat' && p.patterns.find(pt => pt.id === k.ref)!.notes.some(n => n.ch === c.id))!.track];
+    return [lane.name, c.name, p.inserts.find(m => m.id === c.insert)?.name, lane.insert === c.insert];
+  });
+
+  it('gives every unrouted channel an insert, all three under one name', () => {
+    const p = makeProject([mkTrack(101, 'Chords'), mkTrack(102, 'Track 2')],
+      [mkChan(10, 'Resonator'), mkChan(11, 'Resonator 2'), mkChan(12, 'Synth')],
+      [{ ...beat, notes: [...beat.notes, { ch: 12, step: 0, len: 1 }] }], [mkClip(201, 0, 'pat', 1)]);
+    p.inserts.push({ ...p.inserts[0], id: 7, name: 'Insert 1' });
+    const after = split(p);
+    expect(linked(after)).toEqual(['Resonator', 'Resonator 2', 'Synth'].map(n => [n, n, n, true]));
+    expect(after.channels![0].insert).toBe(7); // a free insert is taken before new ones are made
+    expect(after.inserts).toHaveLength(4);
+    expect(after.inserts.some(m => m.sends?.length)).toBe(false);
+  });
+
+  it('hands the track\'s own untouched insert to the first channel instead of leaving it as a bus', () => {
+    const p = makeProject([mkTrack(101, 'Chords', 7)], [mkChan(10, 'Piano'), mkChan(11, 'Bass')], [beat], [mkClip(201, 0, 'pat', 1)]);
+    p.inserts.push({ ...p.inserts[0], id: 7, name: 'Chords' });
+    const after = split(p);
+    expect(linked(after)).toEqual([['Piano', 'Piano', 'Piano', true], ['Bass', 'Bass', 'Bass', true]]);
+    expect(after.channels![0].insert).toBe(7);
+    expect(after.inserts.some(m => m.sends?.length)).toBe(false);
+  });
+
+  it('leaves alone channels that are routed, frozen, played by MIDI out or heard through different inserts', () => {
+    const chans = [{ ...mkChan(10, 'Kick'), insert: 7 }, { ...mkChan(11, 'Snare'), frozen: { source: 90 } as unknown as Channel['frozen'] }, mkChan(12, 'Hat')];
+    const p = makeProject([mkTrack(101, 'Track 1'), mkTrack(102, 'Other', 7)], chans,
+      [{ ...beat, notes: [...beat.notes, { ch: 12, step: 0, len: 1 }] }, { ...beat, id: 2, name: 'Hats', notes: [{ ch: 12, step: 0, len: 1 }] }],
+      [mkClip(201, 0, 'pat', 1), mkClip(202, 1, 'pat', 2)]);
+    p.inserts.push({ ...p.inserts[0], id: 7, name: 'Bus' });
+    const after = split(p);
+    expect(after.channels!.map(c => c.insert)).toEqual([7, null, null]);
+    expect(after.tracks[0]).toMatchObject({ name: 'Kick', insert: 7 });
+    expect(after.inserts).toHaveLength(2);
+  });
+
+  it('keeps the name and output of a track that also plays something else', () => {
+    const p = makeProject([mkTrack(101, 'Sketch', 7)], [mkChan(10, 'Kick'), mkChan(11, 'Snare')], [beat],
+      [mkClip(201, 0, 'pat', 1), mkClip(202, 0, 'audio', 90, 8)]);
+    p.inserts.push({ ...p.inserts[0], id: 7, name: 'Sketch' });
+    const after = split(p);
+    expect(after.tracks[0]).toMatchObject({ name: 'Sketch', insert: 7 });
+    expect(after.tracks[1].name).toBe('Snare');
+    expect(after.channels!.every(c => after.inserts.find(m => m.id === c.insert)?.sends?.[0].to === 7)).toBe(true);
   });
 
   it('keeps a consolidated track above two insertions linked to its source below them', () => {

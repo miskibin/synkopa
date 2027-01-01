@@ -65,6 +65,8 @@ import { openInstrumentPicker } from './InstrumentPicker';
 import { rememberInstrument } from '../state/instrumentUse';
 import { linkInstrument, linkExistingInstrument, selectInstrumentTrack, openPattern, opensInRoll, samplerFromClip, splitByChannel } from '../state/pattern';
 import { rgba, T, theme } from '../ui/theme';
+import { pressTrack } from '../state/bulk';
+import { tracksMenu, trackSelected, unusedTracksItem } from './bulkMenus';
 import { markerAtX } from '../lib/markers';
 import * as MK from '../state/markers';
 import { drawMarkers, drawMarkerTicks, MARKER_H, markerBoxes } from './markerDraw';
@@ -2545,6 +2547,7 @@ function trackModeItems(i: number): MenuItem[] {
 }
 
 function openLaneMenu(x: number, y: number, i: number, suggestedIcon: string | null) {
+  if (tracksMenu(x, y, i)) return;
   const t = S.project.tracks[i], ts = rawOf(S.project).tracks, sub = isSub(ts, i), lead = leads(ts, i);
   const anyGroup = ts.some((_, k) => isSub(ts, k));
   const groupItems: MenuItem[] = [
@@ -2588,6 +2591,7 @@ function openLaneMenu(x: number, y: number, i: number, suggestedIcon: string | n
     // inside a group a new track joins it: above a sub-track, or below any track of a group
     { t: 'item', label: tl('a.pl.insertAbove'), act: () => A.insertTrack(i, sub) },
     { t: 'item', label: tl('a.pl.insertBelow'), act: () => A.insertTrack(i + 1, sub || lead) },
+    unusedTracksItem(),
     { t: 'item', label: tl('a.pl.deleteTrack'), danger: true, disabled: S.project.tracks.length < 2, act: () => A.removeTrack(t.id) },
   ], 400);
 }
@@ -2631,6 +2635,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
   const down = (e: PointerEvent) => {
     if (e.button === 2) { e.preventDefault(); return openLaneMenu(e.clientX, e.clientY, props.i, icon()); }
     if (e.button === 0) {
+      if (pressTrack(t().id, e)) return e.preventDefault();
       selectInstrumentTrack(t());
       A.selectInsert(t().insert);
       laneDragStart?.(e, props.i);
@@ -2702,15 +2707,15 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
   );
   // a sub-track of a folded group: a strip that still names the track; a click opens the group again
   const strip = () => (
-    <div class={['lane folded sub', { dimmed: !audible(), last: g()?.last }]} style={{ height: props.h + 'px', '--grp': S.project.tracks[g()!.head]?.color ?? t().color }}
+    <div class={['lane folded sub', { dimmed: !audible(), last: g()?.last, sel: trackSelected(t().id) }]} style={{ height: props.h + 'px', '--grp': S.project.tracks[g()!.head]?.color ?? t().color }}
       title={tl('a.pl.subTrackTip', { group: headName() })}
-      onPointerDown={e => { if (e.button === 2) { e.preventDefault(); openLaneMenu(e.clientX, e.clientY, props.i, icon()); } else if (e.button === 0) { e.preventDefault(); A.toggleFold(g()!.head, false); } }}>
+      onPointerDown={e => { if (e.button === 2) { e.preventDefault(); openLaneMenu(e.clientX, e.clientY, props.i, icon()); } else if (e.button === 0) { e.preventDefault(); if (!pressTrack(t().id, e)) A.toggleFold(g()!.head, false); } }}>
       <div class="stripe" style={{ background: t().color }} />
       <span class="nm">{t().name}</span>
     </div>
   );
   return (<Show when={!g()?.folded} fallback={strip()}>
-    <div class={['lane', { armrec: t().arm && S.transport.rec, dimmed: !audible(), lifted: laneDrag()?.from === props.i, sub: g()?.sub, last: g()?.last, lead: (g()?.subs ?? 0) > 0 }]}
+    <div class={['lane', { sel: trackSelected(t().id), armrec: t().arm && S.transport.rec, dimmed: !audible(), lifted: laneDrag()?.from === props.i, sub: g()?.sub, last: g()?.last, lead: (g()?.subs ?? 0) > 0 }]}
       style={{ height: props.h + 'px', '--grp': g()?.sub ? S.project.tracks[g()!.head]?.color ?? t().color : t().color }} onPointerDown={down}
       data-track-header={props.i} onDblClick={doubleClick} title={linked() != null ? openTip() : tl('a.pl.dragTrackTip')}>
       <div class="stripe" style={{ background: t().color }} />

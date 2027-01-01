@@ -17,10 +17,11 @@ import { isTypingKey } from '../state/typingKeys';
 import { commit } from '../state/edit';
 import { pickInsert, type InsertChoice } from '../ui/InsertPicker';
 import { openInstrumentPicker } from './InstrumentPicker';
+import { channelsMenu, unusedChannelsItem } from './bulkMenus';
 import { chanWin, showChannelWindow, toggleChannelWindow } from './ChannelWindow';
 import {
   addBar, addHybrid, addKeys, addPicked, addMusicBox, addPlugin, addResonator, addSynth, audition, chanKindLabel, chanOp, channels, clonePattern, cloneChannel, curPat, deleteChannel,
-  deletePattern, gradientChannels, gradientPatterns, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putLaneRate, putLoopAll, putLoopMode, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, selectedChannels, setChannel, setCurPattern, splitByChannel,
+  deletePattern, gradientPatterns, type InstrumentPick, newPattern, nextEmptyPattern, openPattern, openRack, openRoll, putBurnLoop, putLaneRate, putLoopAll, putLoopMode, putNotes, recolorPattern, removeBar, renamePattern, scrollPattern, replaceChannel, setChannel, setCurPattern, splitByChannel,
   rollMoved,
 } from '../state/pattern';
 import { insName, plain, rawOf, S } from '../state/store';
@@ -122,7 +123,7 @@ function midiOutItems(c: Channel, x: number, y: number): MenuItem[] {
 }
 
 export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuItem[]) {
-  const pt = curPat(); if (!pt) return;
+  const pt = curPat(); if (!pt || channelsMenu(x, y, c)) return;
   // Fill and Shift work inside the channel's loop cell when it has one (anything past the
   // loop would be stored but never play); without a loop the span is the whole pattern
   const span = channelStepsOf(pt, c.id), u = laneUnitOf(pt, c.id);
@@ -166,14 +167,9 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
     { t: 'item', label: t('b.pe.renameChannel'), act: rename },
     { t: 'swatches', current: c.color, pick: col => setChannel(c, { color: col }, t('b.pe.chColor')) },
     ...trackIconItems(S.project.tracks.findIndex(lane => lane.instrumentChannel === c.id)),
-    ...((() => {
-      const sel = selectedChannels();
-      if (sel.length < 2) return [];
-      const from = sel[0].color || '#4f8ef7', to = sel[sel.length - 1].color || '#e05a8a';
-      return [{ t: 'item', label: t('a.ui.gradient'), act: () => openGradient(x, y, from, to, sel.length, cols => gradientChannels(sel.map(v => v.id), cols)) } as MenuItem];
-    })()),
     { t: 'item', label: t('b.pe.clone'), act: () => cloneChannel(c) },
     { t: 'sep' },
+    unusedChannelsItem(),
     { t: 'item', label: t('b.pe.delete'), danger: true, act: () => deleteChannel(c) },
   ], 520);
 }
