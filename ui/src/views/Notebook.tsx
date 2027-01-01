@@ -23,6 +23,7 @@ import { tele } from '../state/telemetry';
 import { openMenu, say } from '../state/ui';
 import { track } from '../ui/drag';
 import { addFrameTask } from '../ui/frameLoop';
+import { themeVersion } from '../ui/theme';
 import { Icon } from '../ui/icons';
 import { moveWindow } from './FxWindow';
 import { PanelBoundary, WindowBoundary } from '../ui/PanelBoundary';
@@ -132,7 +133,7 @@ function NotebookWindow() {
     if (!NB.wrap || !mirror) { if (rowH()) setRowH(null); return; }
     setRowH(Array.from(mirror.children, c => (c as HTMLElement).offsetHeight));
   };
-  effect(() => { lines(); void NB.wrap; void NB.font; void G().w; queueMicrotask(measureRows); });
+  effect(() => { lines(); themeVersion(); void NB.wrap; void NB.font; void G().w; queueMicrotask(measureRows); });
   const lineTop = (ln: number) => {
     const el = NB.wrap ? mirror?.children[ln] as HTMLElement | undefined : undefined;
     return PAD_T + (el ? el.offsetTop : ln * LH());

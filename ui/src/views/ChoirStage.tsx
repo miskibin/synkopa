@@ -16,6 +16,7 @@ import { track } from '../ui/drag';
 import { motionOK } from '../ui/editMotion';
 import { addFrameTask, fitCanvas, Layer, releaseCanvases } from '../ui/frameLoop';
 import { dprOf } from '../ui/surfaces';
+import { theme } from '../ui/theme';
 import { art, picture } from '../ui/art';
 import { gestName, setOps, shown, type InstPanel } from './instPanel';
 
@@ -58,7 +59,7 @@ export function ChoirStage(props: { p: InstPanel<ChoirParam> }) {
       const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
       const c = p.state(), id = p.chan().id, width = shown(p, 'width'), f = tele.frame.choirs.get(id), n = Math.round(c.voices), parts = choirParts(c.section);
       const own = isSoloist(c), solos = own ? [] : channels().filter((x): x is ChoirChannel => x.kind === 'choir' && x.id !== id && isSoloist(x.choir));
-      const key = [W, H, dprOf(cv), c.section, n, width, art.epoch, ...solos.flatMap(x => [x.id, x.name, x.choir.section])].join('|'), fresh = key !== was;
+      const key = [W, H, dprOf(cv), c.section, n, width, theme.epoch, art.epoch, ...solos.flatMap(x => [x.id, x.name, x.choir.section])].join('|'), fresh = key !== was;
       const sounds = !!f || solos.some(x => tele.frame.choirs.has(x.id)), ended = sounded && !sounds;
       sounded = sounds;
       if (!sounds && !ended && !moving && !fresh) return;

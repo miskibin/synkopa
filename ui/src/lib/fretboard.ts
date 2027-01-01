@@ -1,5 +1,6 @@
 // The Synkopa Guitar's picture: the neck of a classical guitar in its true proportions, close enough
 // that the bridge lies outside the window. The highest string is on top as in a tablature. What moves comes from the engine.
+import { SANS } from '../ui/font';
 import { FRETS, STRINGS, stringAt } from './guitar';
 
 type G = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -82,7 +83,7 @@ export function drawGuitar(g: G, n: Neck, art: GuitarArt) {
   if (art.neck) g.drawImage(art.neck, nut - 53.9 * across, mid - 114.2 * down, 680 * across, 246 * down);
 
   g.save();
-  g.textAlign = 'center'; g.font = '500 11px system-ui, sans-serif';
+  g.textAlign = 'center'; g.font = '500 11px ' + SANS;
   for (const f of [3, 5, 7, 9, 12, 15]) {
     // from the twelfth on they stand on the pale top
     const at = (xOf(n, f - 1) + xOf(n, f)) / 2, pale = at > joint;

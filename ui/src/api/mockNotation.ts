@@ -4,6 +4,7 @@
 // staff and hands split at middle C, where the engine weighs voices and hands.
 import type { Channel, NotationClef, NotationEvent, NotationScore, Note, Pattern, Project, SongScoreResult, StaffLayout } from './types';
 import { mod } from '../lib/format';
+import { chosenName } from '../lib/spell';
 import { barOf, keyOf, loop16Of } from '../lib/pattern';
 import { barAt, beatAtBar, compiledSig, sigAt } from '../lib/signatures';
 
@@ -42,7 +43,7 @@ export function mockNotation(pat: Pattern, chan: Channel, want: StaffLayout | 'a
   if (!['auto', 'grand', 'treble', 'bass'].includes(want)) throw new Error(`unknown layout ${JSON.stringify(want)} (auto, grand, treble or bass)`);
   const heard = played(pat, chan.id), bar = barOf(pat), [num, den] = meterOf(bar), units = num * 192 / den;
   const bars = Array.from({ length: Math.max(1, Math.ceil(pat.len * 48 / units - 1e-6)) }, (_, m) => ({ from: m * units, units, num, den }));
-  return { ...write(heard.map(x => ({ midi: keyOf(x.n, chan), step: x.n.step, len: x.n.len })), bars, want, fifths, mode), notes: heard.map(x => x.i) };
+  return { ...write(heard.map(x => ({ midi: keyOf(x.n, chan), step: x.n.step, len: x.n.len, spell: x.n.spell })), bars, want, fifths, mode), notes: heard.map(x => x.i) };
 }
 
 /** score_actions.rs `song_score`: what the Playlist's patterns play, over the bars of the song. */
@@ -61,7 +62,7 @@ export function mockSong(p: Project, isDrum: (c: Channel) => boolean, fifths: nu
       const cell = played(pat, chan.id), out: (Heard & { clip: number; i: number })[] = [], stop = c.start + c.len;
       for (let base = c.start - mod(c.offset, pat.len); base < stop; base += pat.len) for (const { n, i } of cell) {
         const at = base + n.step / 4;
-        if (n.step / 4 < pat.len && at >= c.start - 1e-9 && at < stop) out.push({ midi: keyOf(n, chan), step: at * 4, len: Math.min(n.len, (stop - at) * 4), clip: c.id, i });
+        if (n.step / 4 < pat.len && at >= c.start - 1e-9 && at < stop) out.push({ midi: keyOf(n, chan), step: at * 4, len: Math.min(n.len, (stop - at) * 4), spell: n.spell, clip: c.id, i });
       }
       return out;
     }).sort((a, b) => a.step - b.step || a.midi - b.midi || b.len - a.len);
@@ -73,7 +74,7 @@ export function mockSong(p: Project, isDrum: (c: Channel) => boolean, fifths: nu
   return { parts, drums };
 }
 
-interface Heard { midi: number; step: number; len: number }
+interface Heard { midi: number; step: number; len: number; spell?: number }
 interface MockBar { from: number; units: number; num: number; den: number }
 /** notation.rs `bar_to_time_sig`: the smallest sensible unit that counts the bar exactly. */
 function meterOf(bar: number): [number, number] {
@@ -97,7 +98,7 @@ function write(heard: Heard[], bars: MockBar[], want: StaffLayout | 'auto', fift
     if (Math.abs(at - u) > 0.5) quantized++;
     return at;
   };
-  const notes = heard.map((x, ix) => { const at = grid(x.step); return { ix, at, end: Math.max(at + 6, Math.min(grid(x.step + x.len), whole)), midi: midi[ix] }; });
+  const notes = heard.map((x, ix) => { const at = grid(x.step); return { ix, at, end: Math.max(at + 6, Math.min(grid(x.step + x.len), whole)), midi: midi[ix], name: chosenName(midi[ix], x.spell) }; });
   const events: NotationEvent[] = [];
   for (const staff of [1, 2] as const) {
     if (layout === (staff === 1 ? 'bass' : 'treble')) continue;
@@ -112,8 +113,8 @@ function write(heard: Heard[], bars: MockBar[], want: StaffLayout | 'auto', fift
           const at = p.at + start, value = { units: p.units, noteType: p.type, dots: p.dots, onset: at / 12, lenSteps: p.units / 12, ...(p.tuplet ? { tuplet: p.tuplet } : {}) };
           if (!chord.length) events.push({ ...base, ...value, rest: true });
           for (const n of chord) {
-            const [step, alter] = (fifths < 0 ? DOWN : UP)[n.midi % 12];
-            events.push({ ...base, ...value, rest: false, step, alter, octave: Math.floor(n.midi / 12) - 1, midi: n.midi, noteIx: n.ix, tieStop: at > from, tieStart: at + p.units < to });
+            const [step, alter] = n.name ? [n.name.d % 7, n.name.alter] : (fifths < 0 ? DOWN : UP)[n.midi % 12];
+            events.push({ ...base, ...value, rest: false, step, alter, octave: Math.floor((n.midi - alter) / 12) - 1, midi: n.midi, noteIx: n.ix, tieStop: at > from, tieStart: at + p.units < to });
           }
         }
       }

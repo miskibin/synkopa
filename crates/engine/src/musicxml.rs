@@ -1191,7 +1191,7 @@ mod tests {
     use crate::notation::{notate, InNote};
 
     fn n(midi: u8, step: f32, len: f32) -> InNote {
-        InNote { midi, step, len }
+        InNote { midi, step, len, spell: None }
     }
 
     /// The round trip the importer relies on: notate → write → parse → join → the notes
@@ -1255,7 +1255,7 @@ mod tests {
         let steps = |units: u32| (units as f64 / 12.0) as f32;
         let mut notes = vec![n(48, 0.0, 4.0)];
         for (midi, at, len) in [(76u8, 48u32, 10u32), (80, 58, 9), (83, 67, 10), (88, 77, 9), (92, 86, 10)] {
-            notes.push(InNote { midi, step: steps(at), len: steps(len) });
+            notes.push(InNote { midi, step: steps(at), len: steps(len), spell: None });
         }
         notes.push(n(72, 8.0, 4.0));
         let score = notate(&notes, 3.0, 12.0, Some(0), 1);

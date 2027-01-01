@@ -6,10 +6,12 @@ import type { Note } from '../../api/types';
 import { createSignal } from '../../lib/reactive';
 import { t } from '../../lib/i18n';
 import { keyOf, loop16Of, loopModeOf } from '../../lib/pattern';
+import { chosenName } from '../../lib/spell';
 import { MAX_STEP } from '../../lib/rollEdit';
 import { grewSay, velProp, type RollCtx } from '../roll/types';
+import { armed, disarm, nextNote } from './accidental';
 import { gestureOpen, moveNotes, storedOf, type Reading, type Surface } from './edit';
-import { BOTTOM, clefAt, diaOf, diaToMidi, midiToDia } from './model';
+import { BOTTOM, clefAt, diaOf, midiToDia } from './model';
 
 export interface Caret {
   step: number; staff: 1 | 2;
@@ -76,9 +78,11 @@ export function entryClicked(ctx: RollCtx, r: Reading, staff: number | undefined
   const c = caret(), i = [...ctx.sel()].pop(), n = i == null ? undefined : ctx.notes()[i];
   if (!c || !n) return;
   const old = r.was.some(x => same(x, n)), p = keyOf(n, ctx.ch());
-  setCaret({ step: old ? n.step : round(n.step + n.len), staff: staff === 1 || staff === 2 ? staff : c.staff, near: midiToDia(p, r.score.fifths), made: { step: n.step, len: n.len, keys: [p], was: c.near } });
+  setCaret({ step: old ? n.step : round(n.step + n.len), staff: staff === 1 || staff === 2 ? staff : c.staff, near: diaNow(n, p, r.score.fifths), made: { step: n.step, len: n.len, keys: [p], was: c.near } });
 }
 
+/** The staff position a note is written on. */
+const diaNow = (n: Note, p: number, fifths: number) => chosenName(p, n.spell)?.d ?? midiToDia(p, fifths);
 const same = (a: Note, b: Note) => a.ch === b.ch && near(a.step, b.step) && near(a.len, b.len) && a.p === b.p;
 /** The state of a pattern's notes, whatever their order. */
 const print = (notes: readonly Note[]) => notes.map(n => `${n.ch}:${n.step.toFixed(3)}:${n.len.toFixed(3)}:${n.p ?? ''}`).sort().join();
@@ -150,6 +154,23 @@ export function barEdit(ctx: RollCtx, edit: () => void): void {
   if (done.length > KEPT) done.shift();
   undone = []; late = null;
 }
+/** An accidental put on the selected notes (`edit`). Where the caret wrote them last it knows them by
+ *  their new keys, and the edit is a step of its history. */
+export function accidentalEdit(ctx: RollCtx, edit: () => void): void {
+  const from = caret(), before = ctx.notes().slice(), own = from ? lastMade(ctx, from) : [];
+  edit();
+  const after = ctx.notes().slice(), key = (n: Note) => keyOf(n, ctx.ch());
+  if (!from || after.length !== before.length) return;
+  for (const x of typed.slice()) {
+    const i = before.findIndex(n => same(n, x.note));
+    if (i >= 0 && !same(after[i], x.note)) typed.push({ note: after[i], staff: x.staff });
+  }
+  const to = { ...from, made: from.made && { ...from.made, keys: from.made.keys.map(k => { const i = own.find(j => key(before[j]) === k); return i == null ? k : key(after[i]); }) } };
+  done.push({ from, to, before, after });
+  if (done.length > KEPT) done.shift();
+  undone = []; late = null;
+  setCaret(to);
+}
 /** The caret goes along with an undo or a redo of its own edits. The state may arrive after the
  *  next press, so what the last press left behind counts too. */
 let late: readonly Note[] | null = null;
@@ -167,15 +188,17 @@ function letter(ctx: RollCtx, r: Reading, c: Caret, to: number, chord: boolean):
   const ch = ctx.ch(), f = r.score.fifths, on = chord ? c.made : null, step = on?.step ?? c.step, len = on?.len ?? (ctx.lastLen() || 1);
   // a chord builds upwards; a melody goes the short way, after a chord from the note it was built on
   const from = !on && c.made && c.made.keys.length > 1 ? midiToDia(c.made.keys[0], f) : c.near;
-  const up = (((to - from) % 7) + 7) % 7, d = on ? from + (up || 7) : from + (up > 3 ? up - 7 : up), p = diaToMidi(d, f);
+  const up = (((to - from) % 7) + 7) % 7, d = on ? from + (up || 7) : from + (up > 3 ? up - 7 : up), key = nextNote(d, f);
   if (!fits(ctx, step, len)) return;
-  if (d < 0 || d > 74) return ctx.say(t('b.pe.noFit'));
+  if (d < 0 || d > 74 || !key) return ctx.say(t('b.pe.noFit'));
+  const p = key.p!;
   const keep = chord ? ctx.notes().slice() : cleared(ctx, r, c.staff, step, step + len), before = ctx.pt().len;
   ctx.setSel(new Set());
   // the step as it is: past the end of an automatic loop, the loop grows
-  const note: Note = { ch: ch.id, step, len, trig: false, p, ...velProp(ctx) };
+  const note: Note = { ch: ch.id, step, len, trig: false, ...key, ...velProp(ctx) };
   commit(ctx, c, { ...c, step: round(step + len), near: d, made: { step, len, keys: on ? [...on.keys, p] : [p], was: on ? on.was : from } }, [...keep, note], t('b.pe.gestNew'));
   typed.push({ note, staff: c.staff });
+  disarm();
   grewSay(ctx, before);
   ctx.setLastLen(len, false);
   ctx.audition(p, ctx.lastVel());
@@ -203,10 +226,10 @@ function nudge(ctx: RollCtx, r: Reading, c: Caret, up: boolean, by: 'degree' | '
   const key = c.made?.keys[c.made.keys.length - 1], i = lastMade(ctx, c).find(k => keyOf(ctx.notes()[k], ctx.ch()) === key);
   if (i == null || key == null) return ctx.say(t('b.pr.entryNone'));
   const sign = up ? 1 : -1, was = ctx.notes()[i];
-  const p = by === 'degree' ? keyOf(moveNotes(ctx.notes(), [i], 0, sign, r.score.fifths, ctx.ch())[i], ctx.ch()) : key + sign * (by === 'octave' ? 12 : 1);
+  const moved = by === 'degree' ? moveNotes(ctx.notes(), [i], 0, sign, r.score.fifths, ctx.ch())[i] : { ...was, p: key + sign * (by === 'octave' ? 12 : 1) }, p = keyOf(moved, ctx.ch());
   if (p < 0 || p > 127 || p === key) return;
-  const note = { ...was, p };
-  commit(ctx, c, { ...c, near: midiToDia(p, r.score.fifths), made: { ...c.made!, keys: [...c.made!.keys.slice(0, -1), p] } }, ctx.notes().map((n, k) => (k === i ? note : n)), t(by === 'degree' ? 'b.pr.scoreDia' : 'b.pe.transpose'));
+  const note = { ...moved, p };
+  commit(ctx, c, { ...c, near: diaNow(note, p, r.score.fifths), made: { ...c.made!, keys: [...c.made!.keys.slice(0, -1), p] } }, ctx.notes().map((n, k) => (k === i ? note : n)), t(by === 'degree' ? 'b.pr.scoreDia' : 'b.pe.transpose'));
   typed.push({ note, staff: c.staff });
   ctx.audition(p, was.v ?? 1);
 }
@@ -221,7 +244,7 @@ export function entryKey(s: Surface, e: KeyboardEvent): boolean {
   const took = () => { e.preventDefault(); e.stopPropagation(); return true; };
   if (k === 'n' && bare && !e.shiftKey) { if (!e.repeat) toggleEntry(ctx, r); return took(); }
   if (!c) return false;
-  if (e.key === 'Escape') { toggleEntry(ctx, r); return took(); }
+  if (e.key === 'Escape') { if (armed() != null) disarm(); toggleEntry(ctx, r); return took(); }
   const to = 'cdefgab'.indexOf(k);
   if (bare && k.length === 1 && to >= 0) { if (!e.repeat) letter(ctx, r, c, to, e.shiftKey); return took(); }
   if (bare && !e.shiftKey && k === '0') { if (!e.repeat) rest(ctx, r, c); return took(); }

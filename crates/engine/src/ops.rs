@@ -265,6 +265,9 @@ fn check_notes(p: &Project, pt: &Pattern) -> Result<(), OpError> {
         if n.string.is_some_and(|s| !(1..=crate::model::NOTE_STRING_MAX).contains(&s)) {
             return Err(OpError::Invalid(format!("note `string` must be 1..{} (1 = the highest)", crate::model::NOTE_STRING_MAX)));
         }
+        if n.spell.is_some_and(|s| !crate::model::NOTE_SPELL.contains(&s)) {
+            return Err(OpError::Invalid("note `spell` must be -8..12 (fifths from C: -5 = D flat, 7 = C sharp)".into()));
+        }
         if let Some(lyric) = &n.lyric {
             if lyric.len() > crate::model::NOTE_LYRIC_MAX {
                 return Err(OpError::Invalid(format!("note lyric is longer than {} bytes", crate::model::NOTE_LYRIC_MAX)));
@@ -1397,6 +1400,9 @@ pub fn apply(p: &mut Project, op: &Op) -> Result<Dirty, OpError> {
                 if n.string.is_some_and(|s| !(1..=crate::model::NOTE_STRING_MAX).contains(&s)) {
                     return Err(OpError::Invalid(format!("note `string` must be 1..{} (1 = the highest)", crate::model::NOTE_STRING_MAX)));
                 }
+                if n.spell.is_some_and(|s| !crate::model::NOTE_SPELL.contains(&s)) {
+                    return Err(OpError::Invalid("note `spell` must be -8..12 (fifths from C: -5 = D flat, 7 = C sharp)".into()));
+                }
                 if let Some(lyric) = &n.lyric {
                     if lyric.len() > crate::model::NOTE_LYRIC_MAX {
                         return Err(OpError::Invalid(format!("note lyric is longer than {} bytes", crate::model::NOTE_LYRIC_MAX)));
@@ -2303,6 +2309,7 @@ mod transform_tests {
                 muted: false,
                 lyric: None,
                 string: None,
+                spell: None,
             },
             Note {
                 ch: 1001,
@@ -2317,6 +2324,7 @@ mod transform_tests {
                 muted: false,
                 lyric: None,
                 string: None,
+                spell: None,
             },
             Note {
                 ch: 1001,
@@ -2331,6 +2339,7 @@ mod transform_tests {
                 muted: false,
                 lyric: None,
                 string: None,
+                spell: None,
             },
         ];
         p
@@ -2672,6 +2681,7 @@ mod transform_tests {
             muted: false,
             lyric: None,
             string: None,
+            spell: None,
         });
         // range select pinned to ch 1001, steps 4..9: E4 → Em, C4 → C; the C# (out of
         // scale) is outside the range and the drum hit is on another channel — both stay
@@ -2720,6 +2730,7 @@ mod transform_tests {
             muted: false,
             lyric: None,
             string: None,
+            spell: None,
         });
         crate::ops::apply_all(
             &mut p,
@@ -2982,6 +2993,15 @@ mod lyric_tests {
         for bad in [0, crate::model::NOTE_STRING_MAX + 1] {
             tab.notes[0].string = Some(bad);
             assert!(crate::ops::apply_all(&mut p.clone(), &[Op::PutPattern { pattern: tab.clone() }]).is_err());
+        }
+        // the written name: kept, refused past single accidentals
+        let mut named = p.patterns[0].clone();
+        named.notes[0].spell = Some(-5);
+        crate::ops::apply_all(&mut p, &[Op::PutPattern { pattern: named.clone() }]).unwrap();
+        assert_eq!(p.patterns[0].notes[0].spell, Some(-5));
+        for bad in [-9, 13] {
+            named.notes[0].spell = Some(bad);
+            assert!(crate::ops::apply_all(&mut p.clone(), &[Op::PutPattern { pattern: named.clone() }]).is_err());
         }
 
         let plain = serde_json::to_string(&p.patterns[0].notes[2]).unwrap();

@@ -90,7 +90,7 @@ pub fn notate_sections(notes: &[InNote], sections: &[Section], key: Option<u8>, 
                 on.insert(ix);
             }
             from_ix.push(ix);
-            here.push(InNote { midi: n.midi, step: (start - from) as f32, len: (end.min(to) - start) as f32 });
+            here.push(InNote { midi: n.midi, step: (start - from) as f32, len: (end.min(to) - start) as f32, spell: n.spell });
         }
         let bar_beats = nominal(sec.meter) as f64 / DIVISIONS as f64;
         let sheet = Sheet { bar_beats, meter: Some(sec.meter), total_steps: sec.bars as f64 * bar_beats * 4.0, key, scale, split };
@@ -150,7 +150,7 @@ mod tests {
     use super::*;
 
     fn n(midi: u8, step: f32, len: f32) -> InNote {
-        InNote { midi, step, len }
+        InNote { midi, step, len, spell: None }
     }
     fn played(s: &Score) -> Vec<&NotEvent> {
         s.events.iter().filter(|e| !e.rest).collect()

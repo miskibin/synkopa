@@ -532,3 +532,21 @@ test('Score: removing a bar keeps the selection on its note', async ({ app }) =>
   await app.keyboard.press('Delete');
   await expect.poll(async () => (await notesOf(app)).map(x => x.p)).toEqual([64]);
 });
+
+test('Score: the accidental buttons write D flat as D flat, and wait for the next note', async ({ app }) => {
+  const { roll, page } = await open(app, 'score', [n(62, 0, 4), n(67, 4, 4)]);
+  const sign = (s: string) => roll.locator(`[data-accidental="${s}"]`);
+  const now = () => pollEngine(app, s => s.project.patterns.find(p => p.id === PAT)!.notes.map(x => [x.p, x.spell ?? null]));
+  const [d] = await settled(page, 2);
+  await app.mouse.click(d.x, d.y);
+  await sign('♭').click();
+  await now().toEqual([[61, -5], [67, null]]);
+  await expect(sign('♭')).toHaveAttribute('aria-pressed', 'true');
+  // the head has not left its line
+  await expect.poll(async () => Math.abs((await settled(page, 2)).find(h => h.i === 0)!.y - d.y)).toBeLessThan(0.5);
+  await app.keyboard.press(`${MOD}+z`);
+  await now().toEqual([[62, null], [67, null]]);
+  await expect(sign('♭')).toHaveAttribute('aria-pressed', 'false');
+  await pick(roll, 'tab');
+  await expect(sign('♭')).toHaveCount(0);
+});

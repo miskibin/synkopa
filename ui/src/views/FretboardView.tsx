@@ -14,6 +14,7 @@ import { say } from '../state/ui';
 import { motionOK } from '../ui/editMotion';
 import { addFrameTask, fitCanvas, Layer, releaseCanvases } from '../ui/frameLoop';
 import { dprOf } from '../ui/surfaces';
+import { theme } from '../ui/theme';
 import { art, picture } from '../ui/art';
 import body from '../art/guitar/body.webp';
 import neckArt from '../art/guitar/neck.webp';
@@ -67,7 +68,7 @@ export function FretboardView(props: { p: InstPanel<GuitarParam> }) {
       const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return;
       const time = motionOK() ? now / 1000 : 0;
       const change = follow(m, tele.frame.guitars.get(p.chan().id) ?? null, time), mute = shown(p, 'mute') / 100, dpr = dprOf(cv);
-      const is = [W, H, dpr, mute, over?.string, over?.fret, !!time, art.epoch].join();
+      const is = [W, H, dpr, mute, over?.string, over?.fret, !!time, theme.epoch, art.epoch].join();
       if (is === was && !moving && change < 0.01) return;
       moving = change >= 0.01; if (moving) wakeFrames();
       if (!n || n.w !== W || n.h !== H) n = neck(W, H);

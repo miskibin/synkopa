@@ -547,7 +547,7 @@ export type Channel = {
 /** `lyric`: the syllable this note sings (`br` = breath, `-` = rest); absent = carry the previous note's
  * vowel. Synkopa Choir channels with `lyrics` on sing it as Latin (a hyphen at its end joins it to the next syllable of the
  * word), Bake voice through a voicebank; every other channel ignores it. */
-export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean; lyric?: string; /** The tablature string it is played on (1 = the highest); absent = the tab picks. */ string?: number }
+export interface Note { ch: Id; step: number; len: number; p?: number; v?: number; pan?: number; fine?: number; trig?: boolean; slide?: boolean; /** Muted (FL's Mute tool, Alt+M): kept and drawn dimmed, never played; absent = sounding. */ muted?: boolean; lyric?: string; /** The tablature string it is played on (1 = the highest); absent = the tab picks. */ string?: number; /** The name it is written with in a score, on the line of fifths (C = 0, C♯ = 7, D♭ = -5; lib/spell.ts); absent = the notation picks. */ spell?: number }
 /** `len` in beats; `swing` 0..1 (absent = 0). Notes at or past `len` are kept but hidden and silent. */
 /**
  * `len` (beats) is derived by the engine: the end of the last note rounded up to a bar, at least

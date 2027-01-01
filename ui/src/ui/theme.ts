@@ -328,6 +328,9 @@ function apply(def: ThemeDef) {
   setThemeVersion(v => v + 1);
 }
 
+/** Everything drawn on a canvas is drawn again (the interface font changed). */
+export function repaint() { theme.epoch++; setThemeVersion(v => v + 1); }
+
 /** Switch theme (persisted). */
 export function setTheme(mode: ThemeMode) {
   try { localStorage.setItem(KEY, mode); } catch { /* private mode */ }
