@@ -99,19 +99,33 @@ impl Body {
 pub struct Top {
     z: [[f32; 2]; 5],
     poles: [[f32; 2]; 5],
+
+    // A front and a back mode, exchanging energy through the air in the box.
+    mix: (f32, f32),
+    plates: [[f32; 2]; 2],
+    plate_poles: [[f32; 2]; 2],
     sr: f32,
 }
 impl Top {
     pub fn new(sr: f32) -> Self {
-        let poles = [(101.0, 17.0), (201.0, 15.0), (232.0, 21.0), (413.0, 35.0), (485.0, 38.0)].map(|(f, q)| {
+        let pole = |(f, q): (f32, f32)| {
             let r = (-PI * f / (sr * q)).exp();
             let (s, c) = (TAU * f / sr).sin_cos();
             [r * c, r * s]
-        });
-        Self { poles, z: [[0.0; 2]; 5], sr }
+        };
+        let poles = [(101.0, 17.0), (201.0, 15.0), (232.0, 21.0), (413.0, 35.0), (485.0, 38.0)].map(pole);
+        Self {
+            poles,
+            z: [[0.0; 2]; 5],
+            sr,
+            mix: (TAU * 23.0 / sr).sin_cos(),
+            plates: [[0.0; 2]; 2],
+            plate_poles: [(190.0, 11.0), (251.0, 16.0)].map(pole),
+        }
     }
     pub fn reset(&mut self) {
         self.z = [[0.; 2]; 5];
+        self.plates = [[0.; 2]; 2];
     }
     pub fn run(&mut self, force: f32, tension: f32) -> [f32; 2] {
         let mut y = [0.0; 2];
@@ -125,6 +139,18 @@ impl Top {
             y[0] += p;
             y[1] += p * [1.07, 0.77, 1.05, 0.34, -0.42][i];
         }
+        // First let each plate ring with its own loss. Then mix in
+        // quadrature, conserving their combined energy at every rate.
+        // Only the front plate receives the external force.
+        let [[_, front], [_, back]] = self.plates;
+        let ring = |[a, b]: [f32; 2], [c, s]: [f32; 2]| [a * c - b * s, a * s + b * c];
+        let [a, b] = ring(self.plates[0], self.plate_poles[0]);
+        let [c, d] = ring(self.plates[1], self.plate_poles[1]);
+        let (k, p) = self.mix;
+        let u = a * p - k * d + force * 48000.0 / self.sr;
+        self.plates = [[u, b * p + k * c], [c * p - k * b, d * p + k * a]];
+        y[0] += -0.0040 * (u - 0.7 * front) - 0.0058 * back;
+        y[1] += -0.0032 * (u - 0.7 * front) - 0.0078 * back;
         y
     }
 }
@@ -183,4 +209,30 @@ pub fn response(s: usize, fret: f32) -> f32 {
     let i = x as usize;
     let db = LEVEL[s][i] + x.fract() * (LEVEL[s][i + 1] - LEVEL[s][i]);
     10f32.powf((-20.9 - db).clamp(-5.0, if s == 0 { 1.5 } else { 4.0 }) * 0.037)
+}
+
+#[test]
+fn the_back_answers_the_front_and_both_die_away() {
+    for rate in [22_050, 44_100, 48_000, 96_000, 192_000] {
+        let mut top = Top::new(rate as f32);
+        top.run(rate as f32 / 48000.0, 0.0);
+        assert_eq!(top.plates[1], [0.0; 2]);
+        let mut energy = 1.0;
+        let mut peak = 0.0f32;
+        for _ in 0..rate / 5 {
+            top.run(0.0, 0.0);
+            let power = |[a, b]: [f32; 2]| a * a + b * b;
+            let back = power(top.plates[1]);
+            peak = peak.max(back);
+            let next = power(top.plates[0]) + back;
+            assert!(next < energy);
+            energy = next;
+        }
+        assert!((0.08..0.40).contains(&peak) && energy < 1e-7, "{rate} Hz, peak {peak}, residual {energy}");
+        top.run(1.0, 0.0);
+        top.run(0.0, 0.0);
+        top.reset();
+        assert_eq!(top.run(0.0, 0.0), [0.; 2]);
+        assert_eq!(top.plates, [[0.; 2]; 2]);
+    }
 }

@@ -155,8 +155,8 @@ impl Pad {
         self.follow = (0.44 + 0.65 * velocity + 0.33 * angle - 0.18 * side + 0.28 * h).clamp(0.0, 1.0);
         self.catch = 0.76 - 0.19 * self.lip - 0.16 * self.follow + 0.07 * angle;
         // Time to traverse the rounded underside. A hard edge is shorter.
-        self.edge = ((0.00021 + 0.00115 * (1.0 - h).powi(2) * (0.44 + 0.85 * self.follow)) * (1.0 + 0.29 * angle)
-            / (1.0 + 0.39 * velocity))
+        self.edge = ((0.00020 + 0.00102 * (1.0 - h).powi(2) * (0.44 + 0.85 * self.follow)) * (1.0 + 0.42 * angle)
+            / (1.0 + 0.53 * velocity))
             .min(self.duration * 0.34);
         // A trailing corner of the nail clears slowly on a flat stroke.
         self.rim_position = if beta < 0.5 && velocity > -0.45 { -0.000035 - 0.00016 * angle.abs() } else { -1.0 };
@@ -354,12 +354,14 @@ impl Pad {
             inverse[j] += p.kick * p.v;
         }
         let edge = if self.resting { 1.0 } else { (left / self.edge).min(1.0) };
-        // A quadratic profile brings the back edge away from the string.
+        // Blend quadratic and cubic release curves. A glancing pad
+        // rolls off more gradually than an exposed nail.
         // Solve for loss of pressure against its current travel and speed.
         let u = 1.0 - edge;
         let depth = 0.00115 + 0.96 * self.reach[0];
-        let relief = depth * u * u;
-        let retreat = 2.0 * depth * u / self.edge;
+        let roll = (0.93 - 0.61 * self.lip + 0.43 * (1.0 - self.follow)).min(1.0);
+        let relief = depth * u * u * (1.0 - roll * edge);
+        let retreat = depth * u * (2.0 + roll * (3.0 * u - 2.0)) / self.edge;
         let release = (edge * 9.0).min(1.0);
         // Drive the small mass from a moving attachment on the finger.
         let inv_mass = 1.0 / 0.00038;

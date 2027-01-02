@@ -219,7 +219,7 @@ impl Str {
             // Internal friction between the winding and the core.
             let wrap = if self.make.winding > 0.0 { 1.8 * k / (0.32 + k) } else { 0.0 };
             let wood = 1.0 / (1.0 + ((hz - 236.0) / 136.0).powi(2));
-            let mut loss = (own + body + wrap) * (1.0 - 0.20 * wood) / ring;
+            let mut loss = (own + body + wrap) * (1.0 - 0.32 * wood) / ring;
             let short = ((f0 - 315.) / 265.).clamp(0., 1.);
             loss += short * (if along { 1.14 } else { 3.04 }) / (1.0 + 0.38 * (n - 1.0).powi(2));
             if along {
@@ -231,7 +231,7 @@ impl Str {
             // Keep the fundamental clear of this extra damping on the high frets.
             if n > 1.0 {
                 let k2 = k * k;
-                loss += 15.5 * k2 / (k2 + 4.2) / ring;
+                loss += 14.0 * k2 / (k2 + 4.2) / ring;
             }
             let t = &touch;
             if t.flesh > 0.0 {
@@ -517,7 +517,9 @@ impl Str {
             let (x, y, u, v) = (self.re[q], self.im[q], self.re[j], self.im[j]);
             // Lossless exchange between the two vibration planes. Keep
             // the quadratic term (rotation error is fourth order).
-            let s = self.couple[q] * (dt * strength);
+            // A loaded saddle turns the motion most just after the
+            // stroke. The coupling settles as the string rings.
+            let s = self.couple[q] * (dt * strength * (1.0 + 3.4 * self.transient));
             let c = f32x4::ONE - s * s * 0.5;
             self.re[q] = c * x - s * v;
             self.im[q] = c * y + s * u;
@@ -597,7 +599,7 @@ impl Str {
         for q in 0..ALONG / 4 {
             let j = q + ACROSS / 4;
             let n = f32x4::from_array([1., 2., 3., 4.]) + f32x4::splat(q as f32 * 4.0);
-            let rate = (n - f32x4::ONE) * (0.055 + 2.12 * self.transient);
+            let rate = (n - f32x4::ONE) * (0.055 + 1.75 * self.transient);
             let k = rate * dt / (f32x4::ONE + rate * (dt * (1.0 + tilt * tilt)));
             let a = (self.re[q] + self.re[j] * tilt) * k;
             let b = (self.im[q] + self.im[j] * tilt) * k;
@@ -620,7 +622,18 @@ impl Str {
         // Broad soundboard motion driven by the longest wave of
         // a short string. Keep its pressure separate from the nail.
         let plate = ((self.hz() - 400.0) / 180.0).clamp(0., 1.);
-        let fundamental = |re: f32x4, im: f32x4| plate * (re.to_array()[0] * 0.44 + im.to_array()[0] * 2.45);
+        let fundamental = |re: f32x4, im: f32x4| plate * (re.to_array()[0] * 0.44 + im.to_array()[0] * 3.1);
+        // Project in-plane motion onto a broad soundboard response.
+        // Leave out the fundamental. As energy changes planes, these
+        // partials can emerge after the finger has left the string.
+        let mut partials = [ZERO; 4];
+        for (q, k) in partials.iter_mut().enumerate() {
+            let n = f32x4::from_array([1., 2., 3., 4.]) + f32x4::splat(q as f32 * 4.);
+            let f = n * (self.hz() * 0.001);
+            let d = (f - f32x4::splat(1.63)) * 2.35;
+            let peak = (n - f32x4::ONE).min(f32x4::ONE) / (f32x4::ONE + d * d);
+            *k = peak * (7.2 - 5.2 * plate);
+        }
         if self.pad.active() {
             for i in 0..m {
                 local[i] += fundamental(self.re[0], self.im[0]);
@@ -629,6 +642,9 @@ impl Str {
                 for q in 0..Q {
                     let (a, b) = (self.re[q], self.im[q]);
                     sum[(q >= ACROSS / 4) as usize] += a;
+                    if (ACROSS / 4..ACROSS / 4 + partials.len()).contains(&q) {
+                        local[i] += (partials[q - ACROSS / 4] * b).reduce_add();
+                    }
                     if q < 3 || q == ACROSS / 4 {
                         tension[i] += (a * a).reduce_add();
                     }
@@ -639,7 +655,7 @@ impl Str {
                     + (sum[0] * alternate).reduce_add() * NECK
                     + self.rest
                     + 0.095 * rub
-                    + (0.44 + 0.19 * ((self.make.key as f32 + self.semi - 60.) * 0.075).clamp(0., 1.)) * self.pad.palm;
+                    + (0.27 - 0.12 * ((self.make.key as f32 + self.semi - 60.) * 0.075).clamp(0., 1.)) * self.pad.palm;
                 local[i] += rub;
                 side[i] += sum[1].reduce_add() + self.rest_side;
                 self.rest *= self.rest_k;
@@ -662,6 +678,9 @@ impl Str {
                 }
                 if q == 0 {
                     local[i] += fundamental(re, im);
+                }
+                if (ACROSS / 4..ACROSS / 4 + partials.len()).contains(&q) {
+                    local[i] += (partials[q - ACROSS / 4] * im).reduce_add();
                 }
                 *o += re;
                 (re, im) = (re * cr - im * ci, re * ci + im * cr);

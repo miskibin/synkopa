@@ -42,7 +42,7 @@ const MAX_EVENTS: usize = 1024;
 
 /// Scale on the measured string lifetimes.
 const RING: f32 = 2.25;
-const HEADROOM: f32 = 0.124;
+const HEADROOM: f32 = 0.085;
 /// Clearance in metres at the next fret, scaled with the sounding length.
 const CLEARANCE: f32 = 0.000239;
 
@@ -1409,8 +1409,8 @@ impl GuitarInst {
         } else {
             0.008 - 0.053 * (force - 0.9)
         };
-        let pos = sweep_offset + 0.016 * run - 0.025 * dig + pick_point(p.position) + [0.027, 0.011, -0.013, -0.027][finger];
-        let at = (pos * (0.36 + 0.64 * span / SCALE) * (1.0 - 0.13 * treble) + self.drift[0] + 0.003 * r2
+        let pos = sweep_offset + 0.011 * run - 0.018 * dig + pick_point(p.position) + [0.027, 0.011, -0.013, -0.027][finger];
+        let at = (pos * (0.36 + 0.64 * span / SCALE) * (1.0 - 0.20 * treble) + self.drift[0] + 0.003 * r2
             - 0.065 * edge * (1.0 - 0.60 * treble)
             + 0.026 * shift
             + 0.052 * weak
@@ -1445,7 +1445,7 @@ impl GuitarInst {
             + 0.034 * r1
             - 0.042 * live
             - 0.46 * weak
-            - 0.075 * run
+            - 0.12 * run
             + 0.19 * dig
             + 0.08 * self.drift[1])
             .clamp(0.0, 1.0);
@@ -1502,7 +1502,7 @@ impl GuitarInst {
         }
         // The initial load on the saddle also reaches the unfretted basses.
         if s >= 3 && !dead && p.resonance > 0.0 && p.mute < 1.0 && loud > 0.0 {
-            let drive = 0.0053 * loud * p.resonance * (1.0 - p.mute);
+            let drive = 0.0092 * loud * p.resonance * (1.0 - p.mute);
             for (f, string) in self.fingers[..3].iter().zip(&mut self.strings[..3]) {
                 if !f.held && f.fret == 0.0 {
                     string.bridge_pulse(drive);
@@ -1794,7 +1794,7 @@ impl GuitarInst {
             let mut x = [0f32; CHUNK];
             let mut torque = [0f32; CHUNK];
             for (s, p) in self.pull.iter().enumerate() {
-                // Short, stiff strings drive more of the bright bridge response.
+                // Track the pull from the shorter strings separately.
                 let leverage = ((self.strings[s].hz() - 340.0) / 240.0).clamp(0.0, 1.0);
                 for i in 0..m {
                     x[i] += p[i];
@@ -1842,7 +1842,7 @@ impl GuitarInst {
                 l[i] += 0.22 * edge + local[i] * 0.33 + 0.18 * left + 0.82 * air[0];
                 r[i] += 0.18 * edge + local[i] * 0.42 + 0.20 * right + 0.82 * air[1];
             }
-            self.hands.run(0.60 * self.p.noise, &mut l[..m], &mut r[..m]);
+            self.hands.run(1.06 * self.p.noise, &mut l[..m], &mut r[..m]);
             self.stage(&mut l, &mut r, m);
 
             let (g0, g1) = self.gain;
@@ -1920,8 +1920,8 @@ impl GuitarInst {
             let [el, er] = self.early.run(a + b, a - b);
             let [dl, dr] = self.room.scatter(a + b + el * 0.27, a - b + er * 0.27);
             self.wet += (self.p.space - self.wet) * 0.002;
-            let left = a + b + self.wet * (0.41 * el + 1.08 * dl);
-            let right = a - b + self.wet * (0.41 * er + 1.08 * dr);
+            let left = a + b + self.wet * (0.61 * el + 1.44 * dl);
+            let right = a - b + self.wet * (0.61 * er + 1.44 * dr);
             let mean = (left + right) * 0.5;
             let b = (left - right) * 0.5;
             // The broad lower-middle modes radiate to both capsules.
