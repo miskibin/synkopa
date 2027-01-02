@@ -41,7 +41,13 @@ pub const AHEAD: f32 = 0.45;
 const NEAR: u64 = 96;
 const SOON: u64 = 2048;
 const MAX_EVENTS: usize = 1024;
-const PAD: usize = 256;
+// Seats are in [-1, 1] and the width control reaches 150%.
+const MAX_WIDTH: f32 = 1.5;
+
+fn mic_delay(x: f32, sr: f32) -> f32 {
+    (x.clamp(0.0, MAX_WIDTH) * 0.00042 + 0.0001) * sr
+}
+
 const HEADROOM: f32 = 0.16;
 /// Up to this many singers on a note each sing as a soloist; more are a section.
 const SOLOISTS: usize = 3;
@@ -291,7 +297,8 @@ impl ChoirInst {
     fn build(chan: Id, p: Params, shapes: Arc<Shapes>, ir: Arc<hall::Ir>) -> Self {
         let sr = shapes.sr as f32;
         let long = shapes.len;
-        let len = CHUNK + PAD + long.max(512) + 8;
+        let pad = mic_delay(MAX_WIDTH, sr).ceil() as usize;
+        let len = CHUNK + pad + long.max(512) + 8;
         let note = || Note {
             on: false,
             held: false,
@@ -868,7 +875,7 @@ impl ChoirInst {
                     // each seat reaches the two microphones at its own time and strength
                     let x = s.seat * self.p.width;
                     let (a, b) = pan_gains(x * 0.75);
-                    let late = |x: f32| (x.max(0.0) * 0.00042 + 0.0001) * sr;
+                    let late = |x: f32| mic_delay(x, sr);
                     let ear = [(late(x), a * k * v.pan.0), (late(-x), b * k * v.pan.1)];
                     s.render(&d, &sh, m, ear, bl, br, self.fast);
                 }
