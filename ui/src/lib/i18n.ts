@@ -4,8 +4,8 @@ import { pl } from '../i18n/pl';
 import { names as fxNames } from '../i18n/names-fx';
 import { names as synthNames, plNames } from '../i18n/names-synth';
 
-export type Lang = 'en' | 'pl' | 'de' | 'ru' | 'es' | 'fr';
-const LANGS: Record<Lang, true> = { en: true, pl: true, de: true, ru: true, es: true, fr: true };
+export type Lang = 'en' | 'pl' | 'de' | 'ru' | 'es' | 'fr' | 'zh';
+const LANGS: Record<Lang, true> = { en: true, pl: true, de: true, ru: true, es: true, fr: true, zh: true };
 type Dict = Record<keyof typeof en, string>;
 
 const dictionaries: Partial<Record<Lang, Dict>> = { en, pl };
@@ -16,7 +16,7 @@ const names: Partial<Record<Lang, Record<string, string>>> = {
 const pending = new Map<Lang, Promise<void>>();
 const [dictEpoch, setDictEpoch] = createSignal(0);
 
-/** Load a lazy locale dictionary (`de` / `ru` / `es` / `fr`) if not already resident. Failures fall back to English and clear `pending` for retry. */
+/** Load a lazy locale dictionary (`de` / `ru` / `es` / `fr` / `zh`) if not already resident. Failures fall back to English and clear `pending` for retry. */
 export function loadLang(value: Lang): Promise<void> {
   if (dictionaries[value]) return Promise.resolve();
   let p = pending.get(value);
@@ -27,7 +27,9 @@ export function loadLang(value: Lang): Promise<void> {
         ? Promise.all([import('../i18n/ru'), import('../i18n/names-ru')]).then(([d, n]) => { dictionaries.ru = d.ru; names.ru = n.names; })
         : value === 'fr'
           ? Promise.all([import('../i18n/fr'), import('../i18n/names-fr')]).then(([d, n]) => { dictionaries.fr = d.fr; names.fr = n.names; })
-          : Promise.all([import('../i18n/es'), import('../i18n/names-es')]).then(([d, n]) => { dictionaries.es = d.es; names.es = n.names; });
+          : value === 'zh'
+            ? Promise.all([import('../i18n/zh'), import('../i18n/names-zh')]).then(([d, n]) => { dictionaries.zh = d.zh; names.zh = n.names; })
+            : Promise.all([import('../i18n/es'), import('../i18n/names-es')]).then(([d, n]) => { dictionaries.es = d.es; names.es = n.names; });
     p = load.then(
       () => { pending.delete(value); setDictEpoch(v => v + 1); },
       err => { pending.delete(value); console.warn('[wave] failed to load locale', value, err); },

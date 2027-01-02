@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FX_ALIASES, matchScore, prepare, soundKey, type SearchDoc } from './fxSearch';
 import type { BuiltinKind } from '../api/types';
+import { zh } from '../i18n/zh';
 
 const builtin = (k: BuiltinKind, name: string, keywords = ''): [string, SearchDoc] => [k, { name, keywords, aliases: FX_ALIASES[k] }];
 const DOCS: [string, SearchDoc][] = [
@@ -71,6 +72,20 @@ describe('effect search', () => {
   it('a typo never outranks an exact match', () => {
     // "warp" is exact for Warp; nothing reached only by a typo may come first
     expect(search('warp')[0]).toBe('warp');
+  });
+
+  it('matches Chinese and mixed-language keywords from the Simplified Chinese dictionary', () => {
+    const zhDocs: [string, SearchDoc][] = [
+      ['eq', { name: 'EQ', keywords: zh['c.picker.kw.eq'] }],
+      ['comp', { name: 'Compressor', keywords: zh['c.picker.kw.comp'] }],
+      ['reverb', { name: 'Reverb', keywords: zh['c.picker.kw.reverb'] }],
+    ];
+    const zp = zhDocs.map(([k, d]) => [k, prepare(d)] as const);
+    const zsearch = (q: string) => zp.map(([k, p]) => [k, matchScore(q, p)] as const).filter(([, s]) => s >= 0).sort((a, b) => a[1] - b[1]).map(([k]) => k);
+    expect(zsearch('混响')).toEqual(['reverb']);
+    expect(zsearch('压缩')).toEqual(['comp']);
+    expect(zsearch('均衡')).toEqual(['eq']);
+    expect(zsearch('eq 均衡')).toEqual(['eq']);
   });
 });
 

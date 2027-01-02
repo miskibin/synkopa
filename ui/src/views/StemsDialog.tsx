@@ -53,7 +53,7 @@ export function StemsDialog() {
   const splitModels = () => STEMS.models.filter(m => m.id !== 'dereverb');
   const fission = () => currentModel()?.id !== 'htdemucs';
   const nameOf = (s: StemId) => STEMS.dereverb && s === 'vocals' ? 'dry' : s;
-  const modelSize = (bytes: number) => lang() === 'en' ? fmtBytes(bytes) : fmtBytes(bytes).replace('.', ',');
+  const modelSize = (bytes: number) => (lang() === 'en' || lang() === 'zh') ? fmtBytes(bytes) : fmtBytes(bytes).replace('.', ',');
   const size = () => modelSize(currentModel()?.bytes ?? 0);
   const needModel = () => currentModel() != null && !currentModel()?.installed;
   const label = () => (needModel() ? t('d.stems.downloadExtract', { size: size() }) : n() === 1 ? t('d.stems.extract1') : t('d.stems.extract', { n: n() }));
