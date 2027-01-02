@@ -79,7 +79,7 @@ export function soundKey(w: string): string {
 }
 
 /** Words of a text (folded): split on anything but letters and digits. */
-const words = (s: string) => fold(s).split(/[^a-z0-9]+/).filter(Boolean);
+const words = (s: string) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** Whole phrases with the gaps squeezed out ("Gross Beat" → "grossbeat"), so "grossbeat" and "gross beat" are one. */
 const squeeze = (s: string) => words(s).join('');
 
