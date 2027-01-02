@@ -274,6 +274,10 @@ export interface Backend {
    *  insert (no track or channel routed to it, no effects; a new one when none is free), named after the copy.
    *  One undo step; other clips of the source are untouched. Rejects other clip kinds and mixed sources/tracks. */
   makeUnique(clipIds: Id[]): Promise<{ sourceId: Id; track: number; insertId: Id }>;
+  /** "Make unique as sample": writes the part of its recording the audio clip plays to a new file (own name "Name #2") and
+   *  points the clip at it, on the same track. Stretch, pitch, level, reverse and fades stay the clip's settings, so it
+   *  sounds the same; the recording and its other clips are untouched. One undo step. */
+  makeUniqueSample(clipId: Id): Promise<{ sourceId: Id }>;
   /** What a sampler channel playing exactly what audio clip `clipId` plays needs: its part of the file (region), reversed or
    *  normalized like it, a turntable stretch as the sampler's pitch, its fades. A clip with a pitch-keeping stretch, warp
    *  markers, a transposition, pitch edits or fades longer than the sampler's has its part (fades included) rendered into a

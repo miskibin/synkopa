@@ -218,6 +218,28 @@ fn a_sampler_channel_from_a_clip_plays_what_the_clip_played() {
 }
 
 #[test]
+fn a_clip_made_unique_as_a_sample_plays_a_file_of_its_own_on_its_track() {
+    let d = tempfile::tempdir().unwrap();
+    let (h, clip, src) = with_a_clip(d.path());
+    h.engine().set_scratch_dir(d.path().join("scratch"));
+    let rev = h.engine().revision();
+    assert!(control(&h, "make_unique_sample", &json!({ "clipId": clip }), Some(rev + 1), None).is_err());
+    assert_eq!(h.engine().revision(), rev);
+    let before = h.engine().project();
+    let r = control(&h, "make_unique_sample", &json!({ "clipId": clip }), None, None).unwrap();
+    let p = h.engine().project();
+    let c = p.clips.iter().find(|c| c.id == clip).unwrap();
+    assert_eq!(r, json!({ "sourceId": c.source, "revision": h.engine().revision() }), "{r}");
+    assert_ne!(c.source, src);
+    assert_eq!((p.tracks.len(), c.track), (before.tracks.len(), 0), "no new track");
+    let of = |id: u64| p.sources.iter().find(|s| s.id == id).unwrap();
+    assert_ne!(of(c.source).path, of(src).path, "a file of its own");
+    assert!(std::path::Path::new(&of(c.source).path).is_file());
+    let e = control(&h, "make_unique_sample", &json!({}), None, None).unwrap_err();
+    assert_eq!(e, "`clipId` (an audio clip id) is required", "{e}");
+}
+
+#[test]
 fn a_comp_flattens_to_one_audio_source() {
     let d = tmp("flatten");
     let (h, clip, comp_id, _) = with_a_comp(&d);

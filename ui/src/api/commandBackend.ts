@@ -122,6 +122,7 @@ export function createCommandBackend({ invoke, listen }: CommandTransport, platf
     sidechain: a => invoke('sidechain', { fxId: a.fxId ?? null, from: a.from ?? null, to: a.to ?? null, off: a.off ?? null, ifRevision: a.ifRevision ?? null, label: a.label ?? null }),
     trimClip: clipId => invoke('trim_clip', { clipId }),
     makeUnique: clipIds => invoke('make_unique', { clipIds }),
+    makeUniqueSample: clipId => invoke('make_unique_sample', { clipId }),
     clipSample: clipId => invoke('clip_sample', { clipId }),
     smartVariation: args => invoke('smart_variation', { args }),
     smartTransition: args => invoke('smart_transition', { args }),

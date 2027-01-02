@@ -42,6 +42,7 @@ mod latency_automation;
 mod library_apply;
 mod loop_fit;
 mod make_unique;
+mod make_unique_sample;
 mod markers;
 mod master_volume;
 mod midi_cc_curves;

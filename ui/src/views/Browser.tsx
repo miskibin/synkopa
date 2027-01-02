@@ -70,7 +70,7 @@ function pick(kind: ClipKind, ref: Id, name: string, color: string, e: PointerEv
   setU('cur', { kind, ref, clipId: null });
   say(t('d.br.picked', { name }));
   const src = kind === 'audio' ? S.project.sources.find(s => s.id === ref) : undefined;
-  if (src) return dragGhost(e, name, color, onClick, (x, y, alt) => dropSource(src, x, y, alt), sampleOver);
+  if (src) return dragGhost(e, name, color, onClick, (x, y, alt) => dropSource(src, x, y, alt), sampleOver, stopPreviewSound);
   dragGhost(e, name, color, onClick, (x, y, alt) => { dropClipAt(x, y, kind, ref, alt); });
 }
 
@@ -416,7 +416,7 @@ function pressSource(s: Source, order: readonly Id[], e: PointerEvent) {
   const refs = order.filter(id => sel.includes(id));
   dragGhost(e, t('d.br.srcsDrag', { n: refs.length }), s.color,
     () => { setU('srcSel', []); setU('cur', { kind: 'audio', ref: s.id, clipId: null }); previewSource(s); },
-    (x, y, alt) => { stopPreviewSound(); dropPatternsAt(x, y, refs, alt, 'audio'); });
+    (x, y, alt) => { stopPreviewSound(); dropPatternsAt(x, y, refs, alt, 'audio'); }, undefined, stopPreviewSound);
 }
 
 /**
@@ -927,7 +927,7 @@ function FileRow(props: { f: LibFile; k: string; depth: number }) {
         e.preventDefault(); setLib('sel', { key: props.k, path: f.path }); listEl?.focus({ preventScroll: true });
         // FL: the press itself plays the sample, from the top every time (a second click never stops it; Esc does)
         startPreview(f);
-        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt, true), isMidi(f.path) || isScore(f.path) ? midiOver : sampleOver);
+        dragGhost(e, f.name, color ?? '#47b8a8', () => {}, (x, y, alt) => dropFiles([f], x, y, alt, true), isMidi(f.path) || isScore(f.path) ? midiOver : sampleOver, stopPreviewSound);
       }}>
       <span class="fico" style={{ color: color ?? 'var(--fg4)' }}><Glyph g={libFileGlyph(f)} size={11} /></span>
       <span class="ell nm">{f.name.replace(/\.[^.]+$/, '')}</span>
