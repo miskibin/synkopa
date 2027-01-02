@@ -16,6 +16,7 @@ import { noteName } from '../lib/pitch';
 import { say } from './ui';
 import { songKey, keyName } from './songKey';
 import { scaleMask } from '../lib/pitch';
+import { notesFirst } from '../lib/wake';
 
 const LOW = ['KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG', 'KeyB', 'KeyH', 'KeyN', 'KeyJ', 'KeyM', 'Comma', 'KeyL', 'Period', 'Semicolon', 'Slash'];
 const HIGH = ['KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5', 'KeyT', 'Digit6', 'KeyY', 'Digit7', 'KeyU', 'KeyI', 'Digit9', 'KeyO', 'Digit0', 'KeyP', 'BracketLeft', 'Equal', 'BracketRight'];
@@ -129,14 +130,17 @@ export function typingDown(e: KeyboardEvent, target: () => Id | null): boolean {
   const ch = target();
   if (ch == null) { say(t('b.tk.noCh')); return true; }
   const key = keyFor(e.code)!;
-  held.set(e.code, { ch, key }); syncHeld();
+  held.set(e.code, { ch, key });
+  // the note leaves first: a write to a signal redraws everything that shows the key before it returns
   be().typingNote({ ch, key, vel: e.shiftKey ? 1 : 0.8, on: true }).catch(err => console.warn(err));
+  notesFirst(syncHeld);
   return true;
 }
 export function typingUp(e: KeyboardEvent) {
   const h = held.get(e.code); if (!h) return;
-  held.delete(e.code); syncHeld();
+  held.delete(e.code);
   be().typingNote({ ch: h.ch, key: h.key, on: false }).catch(err => console.warn(err));
+  notesFirst(syncHeld);
 }
 /** Window lost focus / mode off: no key stays stuck. */
 export function releaseAll() {

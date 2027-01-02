@@ -86,6 +86,10 @@ Rules that keep it fast:
   stores and sound wake it; a task that animates on its own calls `wakeFrames()`
   (`ui/src/lib/wake.ts`) for as long as it does.
   While it rests, tasks run ten times a second without asking for a frame.
+  A note on the typing keyboard goes before the picture: the note is sent first, and what
+  shows the key (`notesFirst`) and the frames wait up to 30 ms for the other keys of the
+  chord. The browser hands the page one key at a time, so a slow frame between two of
+  them would play the chord as an arpeggio (#912).
   DOM elements that move with the sound or a scroll (playheads, meter bars, the
   position slider, scrollbar thumbs) go through `ui/src/ui/glide.ts`, never through `style.transform`,
   `top` or `width`: in WebView2 one such write per frame makes the browser work

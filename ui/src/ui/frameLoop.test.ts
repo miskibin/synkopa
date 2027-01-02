@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The shared frame loop: every frame while something moves, a slow timer (no frames) while nothing does.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { wakeFrames } from '../lib/wake';
+import { notesFirst, wakeFrames } from '../lib/wake';
 
 let id = 0, loop: typeof import('./frameLoop'), stops: (() => void)[] = [];
 const raf = new Map<number, FrameRequestCallback>();
@@ -51,6 +51,49 @@ describe('the frame loop', () => {
     settle(); moved = true;
     vi.advanceTimersByTime(loop.IDLE_MS);
     expect(raf.size).toBe(1);
+  });
+});
+
+describe('a chord on the typing keyboard (#912)', () => {
+  it('no frame comes between its keys: they are drawn together when it is in', () => {
+    const task = vi.fn(() => wakeFrames()), draw = vi.fn();
+    stops.push(loop.addFrameTask(task)); frame(); frame(); // something already moves
+    task.mockClear();
+    window.dispatchEvent(new Event('keydown')); notesFirst(draw);
+    frame(); // the frame that was on its way
+    window.dispatchEvent(new Event('keydown')); notesFirst(draw);
+    expect([task.mock.calls.length, draw.mock.calls.length]).toEqual([0, 0]);
+    vi.advanceTimersByTime(loop.CHORD_MS);
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(raf.size).toBe(1);
+    frame(); expect(task).toHaveBeenCalledTimes(1);
+  });
+  it('a resting loop is woken by the chord', () => {
+    const task = vi.fn(); stops.push(loop.addFrameTask(task));
+    settle(); task.mockClear();
+    notesFirst(() => {});
+    vi.advanceTimersByTime(loop.CHORD_MS);
+    frame(); expect(task).toHaveBeenCalled();
+  });
+  it('the picture never waits longer than one chord, however fast the keys come', () => {
+    const task = vi.fn(() => wakeFrames()); stops.push(loop.addFrameTask(task)); frame();
+    task.mockClear();
+    for (let t = 0; t < 600; t += 5) { if (t % 10 === 0) notesFirst(() => {}); vi.advanceTimersByTime(5); if (t % 15 === 0) { const cbs = [...raf.values()]; raf.clear(); cbs.forEach(c => c(0)); } }
+    expect(task.mock.calls.length).toBeGreaterThan(8);
+  });
+  it('behind a minimised window, where timers are slow, nothing waits', () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true), draw = vi.fn();
+    notesFirst(draw);
+    expect(draw).toHaveBeenCalledTimes(1);
+    hidden.mockRestore();
+  });
+  it('one picture that fails does not stop the others or the loop', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {}), draw = vi.fn();
+    notesFirst(() => { throw new Error('x'); }); notesFirst(draw);
+    vi.advanceTimersByTime(loop.CHORD_MS);
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(err).toHaveBeenCalledTimes(1);
+    err.mockRestore();
   });
 });
 
