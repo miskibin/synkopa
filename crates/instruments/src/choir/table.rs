@@ -220,17 +220,31 @@ fn weight(hz: f32) -> f32 {
     hp * 10f32.powf(0.2 * (1.0 - 1.0 / (1.0 + (hz / 1600.0).powi(2))))
 }
 
+// Keep the usual FFT sizes, but always fit the full 32 ms response, including
+// when a host oversamples a 192 kHz session to 768 kHz.
+fn response_sizes(sr: f32) -> (usize, usize) {
+    let len = ((sr * 0.032) as usize).next_multiple_of(8);
+    let n: usize = if sr > 100_000.0 {
+        16_384
+    } else if sr > 50_000.0 {
+        8192
+    } else {
+        4096
+    };
+    (len, n.max(len.next_power_of_two()))
+}
+
+#[test]
+fn response_fits_the_transform_at_high_rates() {
+    assert_eq!(response_sizes(48_000.0), (1536, 4096));
+    assert_eq!(response_sizes(96_000.0), (3072, 8192));
+    assert_eq!(response_sizes(192_000.0), (6144, 16_384));
+    assert_eq!(response_sizes(768_000.0), (24_576, 32_768));
+}
+
 impl Shapes {
     fn new(sr: f32) -> Self {
-        let len = ((sr * 0.032) as usize).next_multiple_of(8);
-        let n = 4096usize
-            * if sr > 100_000.0 {
-                4
-            } else if sr > 50_000.0 {
-                2
-            } else {
-                1
-            };
+        let (len, n) = response_sizes(sr);
         let mut plan = RealFftPlanner::<f32>::new();
         let (fwd, inv) = (plan.plan_fft_forward(n), plan.plan_fft_inverse(n));
         let hz = |i: usize| i as f32 * sr / n as f32;
