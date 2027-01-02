@@ -1142,6 +1142,7 @@ impl GuitarInst {
                 at,
                 0.70,
                 0.13,
+                0.0,
                 (self.sr * (0.0064 + 0.0016 * short)) as u32,
                 -0.43,
                 -0.45,
@@ -1315,13 +1316,16 @@ impl GuitarInst {
         } else {
             0.0
         };
+        // Brush a quiet repeated note more lightly while a lower voice rings.
+        let light = run * warm * (1.0 - v) * (foundation * 3.0).min(1.0);
         let edge = (0.94 * press - 0.95 * roll + inner * (0.27 * prepared - 0.25) + 0.65 * motion + 0.63 * self.aim[1] + 0.25 * warm
             - 0.24
             + 0.46 * pivot
             + 0.68 * upright
             + 0.47 * flying
             + release
-            - 0.31 * prepared)
+            - 0.31 * prepared
+            - 0.74 * light)
             .clamp(-0.62, 0.74);
         let live = self.strings[s].level.min(0.65);
         // A quiet stroke uses more pad, a little farther from the bridge.
@@ -1392,6 +1396,7 @@ impl GuitarInst {
             * (0.24 + 0.76 * effort)
             * [0.91, 0.90, 1.06, 1.04, 0.98, 0.96][s]
             * (1.0 + 0.112 * accent)
+            * (1.0 - 0.61 * light)
             * (1.0 - 0.25 * live - 0.21 * inner * (1.0 - v).max(0.0))
             * (1.0 + 0.08 * motion - 0.11 * warm + 0.12 * prepared + 0.18 * release - 0.02 * upright)
             * 10f32.powf((v - 1.0) * 14.0 * p.dynamics / 20.0)
@@ -1478,16 +1483,27 @@ impl GuitarInst {
             st.refret(semi + self.p.tune, press, 2100.0);
         }
         st.tune(semi + self.p.tune, ring, touch);
+        // Past the midpoint of Nail, the exposed edge can catch the
+        // winding of an individually plucked bass. Leave sweeps alone.
+        let thumbnail = if s < 3 && !chord && !dead && node == 0.0 {
+            let nail = ((p.attack - 0.285) / 0.285).clamp(0.0, 1.0);
+            nail * (0.20 + 0.68 * v + 0.27 * lean - 0.16 * live).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        // The exposed edge meets the winding with less pad cushioning.
         st.catch(
             if to > 0.0 && !dead && node == 0.0 { CLEARANCE } else { 1.0 },
             loud,
             at,
             ([0.84, 0.63, 0.67, 0.54][finger] + 0.132 * r2 - 0.37 * (support - 0.33)).clamp(0.1, 0.98),
-            hardness,
+            hardness + 0.24 * thumbnail * (1.0 - hardness),
+            thumbnail,
             (duration * self.sr) as u32,
             lean,
             speed,
             p.noise
+                * (1.0 + 0.49 * thumbnail)
                 * (0.70 + 1.72 * flying + 0.34 * treble + 1.21 * upright + 0.72 * edge - 1.11 * roll
                     + 0.07 * inner * prepared
                     + 0.55 * brush
@@ -1912,7 +1928,7 @@ impl GuitarInst {
             let side = (l[i] - r[i]) * 0.5;
             self.spread[0] += cross * (side - self.spread[0]);
             self.spread[1] += cross * (self.spread[0] - self.spread[1]);
-            let a = (l[i] + r[i]) * 0.5 + 0.40 * (side - self.spread[0]);
+            let a = (l[i] + r[i]) * 0.5 + 0.16 * (side - self.spread[0]);
             // The back reflection arrives on the far side of the pair.
             // Subtract the direct component of the near path to centre the image.
             let b = -self.room.back(a) * 0.46 + side * 0.56 - self.spread[0] * 0.185 + self.spread[1] * 0.085 + 0.166 * self.room.near(a)
@@ -1920,8 +1936,8 @@ impl GuitarInst {
             let [el, er] = self.early.run(a + b, a - b);
             let [dl, dr] = self.room.scatter(a + b + el * 0.27, a - b + er * 0.27);
             self.wet += (self.p.space - self.wet) * 0.002;
-            let left = a + b + self.wet * (0.61 * el + 1.44 * dl);
-            let right = a - b + self.wet * (0.61 * er + 1.44 * dr);
+            let left = a + b + self.wet * (0.73 * el + 1.21 * dl);
+            let right = a - b + self.wet * (0.73 * er + 1.21 * dr);
             let mean = (left + right) * 0.5;
             let b = (left - right) * 0.5;
             // The broad lower-middle modes radiate to both capsules.
@@ -1930,7 +1946,7 @@ impl GuitarInst {
             let u = (v + g * (b - pos)) / (1.0 + g * (0.61 + g));
             self.focus = [2.0 * u - v, pos + 2.0 * g * u];
             let b = b - 0.19 * u;
-            let diff = b * w;
+            let diff = b * w * 0.72;
             l[i] = mean + diff;
             r[i] = mean - diff;
         }

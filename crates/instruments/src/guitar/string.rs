@@ -125,6 +125,7 @@ pub struct Str {
     rest_side: f32,
     rest_k: f32,
     transient: f32,
+    thumbnail: f32,
     pub level: f32,
     pub awake: bool,
 }
@@ -159,6 +160,7 @@ impl Str {
             rest: 0.0,
             rest_side: 0.0,
             transient: 0.,
+            thumbnail: 0.,
             rest_k: (-1.0 / (0.012 * sr)).exp(),
             level: 0.0,
             awake: false,
@@ -199,6 +201,8 @@ impl Str {
         let stop = 1.0 + 0.008 * semi.max(0.0);
         let [l0, l1, l2] = self.make.loss;
         let top = (self.sr * 0.45).min(TOP);
+        // The lowest string modes shed energy faster on the long bass strings.
+        let bass = ((171.0 - f0) / 55.0).clamp(0.0, 1.0);
         let mut lane = [[0f32; 4]; 2];
         for i in 0..MODES {
             let n = Self::number(i);
@@ -219,7 +223,7 @@ impl Str {
             // Internal friction between the winding and the core.
             let wrap = if self.make.winding > 0.0 { 1.8 * k / (0.32 + k) } else { 0.0 };
             let wood = 1.0 / (1.0 + ((hz - 236.0) / 136.0).powi(2));
-            let mut loss = (own + body + wrap) * (1.0 - 0.32 * wood) / ring;
+            let mut loss = (own + body + wrap + 3.25 * bass / n) * (1.0 - 0.32 * wood) / ring;
             let short = ((f0 - 315.) / 265.).clamp(0., 1.);
             loss += short * (if along { 1.14 } else { 3.04 }) / (1.0 + 0.38 * (n - 1.0).powi(2));
             if along {
@@ -285,6 +289,7 @@ impl Str {
         at: f32,
         side: f32,
         hardness: f32,
+        thumbnail: f32,
         samples: u32,
         angle: f32,
         speed: f32,
@@ -294,6 +299,7 @@ impl Str {
         let length = self.length();
         let beta = (at / length).clamp(0.045, 0.972);
         self.transient = 1.0;
+        self.thumbnail = thumbnail;
         self.pad.start(
             &self.w,
             self.sr,
@@ -316,7 +322,7 @@ impl Str {
         self.pad.approach(amount);
     }
     pub fn plant(&mut self, at: f32, samples: u32, weight: f32, noise: f32) {
-        self.catch(1.0, 0.44 + 0.24 * weight, at, 0.35, 0.0, samples, weight - 0.5, 0.0, noise);
+        self.catch(1.0, 0.44 + 0.24 * weight, at, 0.35, 0.0, 0.0, samples, weight - 0.5, 0.0, noise);
         self.pad.rest(weight);
     }
 
@@ -621,18 +627,41 @@ impl Str {
 
         // Broad soundboard motion driven by the longest wave of
         // a short string. Keep its pressure separate from the nail.
-        let plate = ((self.hz() - 400.0) / 180.0).clamp(0., 1.);
+        let hz = self.hz();
+        let plate = ((hz - 400.0) / 180.0).clamp(0., 1.);
         let fundamental = |re: f32x4, im: f32x4| plate * (re.to_array()[0] * 0.44 + im.to_array()[0] * 3.1);
         // Project in-plane motion onto a broad soundboard response.
         // Leave out the fundamental. As energy changes planes, these
         // partials can emerge after the finger has left the string.
-        let mut partials = [ZERO; 4];
+        // On wound strings the edge of the thumb excites a wider band
+        // above the plate resonance. Carry this through the same modes
+        // as the note, so the colour follows the fret and dies with it.
+        let wound = self.make.winding > 0.0;
+        // Below the main plate resonance more of the sound comes from
+        // the octave and twelfth. Weight the bridge drive only, leaving
+        // the actual vibration available to the finger and other strings.
+        let bass = ((174.0 - hz) / 46.0).clamp(0., 1.);
+        let load = f32x4::ONE + f32x4::from_array([-0.16, 1.08, 0.87, 0.]) * bass;
+        let edge = (0.6 + 17.0 * self.thumbnail) * self.transient;
+        let khz = hz * 0.001;
+        let mut partials = [ZERO; 6];
+        let partials = &mut partials[..if wound { 6 } else { 4 }];
         for (q, k) in partials.iter_mut().enumerate() {
             let n = f32x4::from_array([1., 2., 3., 4.]) + f32x4::splat(q as f32 * 4.);
-            let f = n * (self.hz() * 0.001);
+            let f = n * khz;
             let d = (f - f32x4::splat(1.63)) * 2.35;
-            let peak = (n - f32x4::ONE).min(f32x4::ONE) / (f32x4::ONE + d * d);
-            *k = peak * (7.2 - 5.2 * plate);
+            let harmonic = (n - f32x4::ONE).min(f32x4::ONE);
+            let peak = harmonic / (f32x4::ONE + d * d);
+            if !wound {
+                *k = peak * (4.0 - 2.0 * plate);
+                continue;
+            }
+            let upper = (f - f32x4::splat(3.35)) * 0.95;
+            let roll = f * f / (f * f + f32x4::splat(5.5));
+            // The lower partials remain audible as the sharper edge fades.
+            let low = (f - f32x4::splat(0.60)) * 5.25;
+            let warmth = f32x4::splat(3.2) / (f32x4::ONE + low * low);
+            *k = peak * 1.05 + harmonic * (warmth + roll * edge / (f32x4::ONE + upper * upper));
         }
         if self.pad.active() {
             for i in 0..m {
@@ -641,7 +670,7 @@ impl Str {
                 let mut sum = [ZERO; 2];
                 for q in 0..Q {
                     let (a, b) = (self.re[q], self.im[q]);
-                    sum[(q >= ACROSS / 4) as usize] += a;
+                    sum[(q >= ACROSS / 4) as usize] += if q == 0 { a * load } else { a };
                     if (ACROSS / 4..ACROSS / 4 + partials.len()).contains(&q) {
                         local[i] += (partials[q - ACROSS / 4] * b).reduce_add();
                     }
@@ -682,7 +711,7 @@ impl Str {
                 if (ACROSS / 4..ACROSS / 4 + partials.len()).contains(&q) {
                     local[i] += (partials[q - ACROSS / 4] * im).reduce_add();
                 }
-                *o += re;
+                *o += if q == 0 { re * load } else { re };
                 (re, im) = (re * cr - im * ci, re * ci + im * cr);
             }
             (self.re[q], self.im[q]) = (re, im);
@@ -702,6 +731,7 @@ impl Str {
 
     pub fn hush(&mut self) {
         self.transient = 0.0;
+        self.thumbnail = 0.0;
         self.pad = super::contact::Pad::default();
         self.rest_side = 0.0;
         (self.re, self.im, self.rest, self.level, self.awake) = ([ZERO; Q], [ZERO; Q], 0.0, 0.0, false);

@@ -9,13 +9,13 @@ pub struct Early {
 }
 impl Early {
     pub fn new(sr: f32) -> Self {
-        let delays = [[2.9, 3.2], [5.3, 4.7], [6.4, 7.05], [10.1, 9.3], [13.2, 12.7], [16.8, 17.4], [21.5, 20.8], [29.2, 28.6]];
+        let delays = [[3.48, 3.75], [6.8, 6.25], [9.47, 10.1], [12.26, 11.6], [14.9, 14.4], [18.83, 19.3], [23.9, 23.54], [28.58, 28.92]];
         Self {
             history: vec![0.0; (0.032 * sr) as usize + 1],
             offsets: delays.map(|pair| pair.map(|ms| (ms * 0.001 * sr) as usize)),
             at: 0,
             lp: 0.0,
-            cut: 1.0 - (-40500.0 / sr).exp(),
+            cut: 1.0 - (-16300.0 / sr).exp(),
         }
     }
     pub fn reset(&mut self) {
@@ -27,7 +27,7 @@ impl Early {
         self.history[self.at] = self.lp;
         let n = self.history.len();
         let mut y = [0.0; 2];
-        for (pair, g) in self.offsets.iter().zip([0.89, -0.73, 0.66, 0.58, -0.49, 0.39, 0.34, -0.25]) {
+        for (pair, g) in self.offsets.iter().zip([0.71, 0.63, -0.61, 0.51, 0.48, -0.43, -0.37, 0.30]) {
             for j in 0..2 {
                 let t = self.at + n - pair[j];
                 y[j] += self.history[if t < n { t } else { t - n }] * g;
