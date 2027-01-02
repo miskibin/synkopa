@@ -29,7 +29,10 @@ let it slip) → six **strings** → the **box** → a small **room**.
   Two coupled resonators model the soundboard and back. The bridge drives the front directly.
   The back responds through the coupling, with a different decay. The frequencies and coupling
   are tuned by ear. A separate path carries the fundamental on high frets. A broad midrange
-  response brings out the changing overtones of sideways string motion.
+  response brings out the changing overtones of sideways string motion. On wound strings the
+  lower partials carry the body of the note as its brighter edge fades. Above 50% Nail, a thumb
+  stroke adds more upper partials according to its strength, angle and the vibration already
+  in the string. This extra response skips strums, dead notes and harmonics.
 - **Left hand** (`hand.rs`): a chord is laid out as a whole, one note to a string; a single note goes where the
   hand already is. A string chosen in the tablature (`Note.string`) is kept when the note exists on it.
 - **Finger sounds** (`touch.rs`): skin, nails and the hand on the wood, cut from Mark Bodino's recording of
@@ -125,3 +128,14 @@ cargo run --release -p wave-engine --example guitar_render -- events.txt out.wav
 ```
 
 In an event list the optional string after the duration is 1 for the highest and 6 for the lowest.
+
+To hear the thumb on the wound strings, render the following event list with `space=0 fingers=0`.
+Use `nail=50` for one pass and `nail=95` for the other. Listen to the first three notes just after
+the attack and compare with the last note on the plain B string.
+
+```text
+0.0 on 52 96 0.38 5
+0.6 on 57 96 0.38 4
+1.2 on 60 96 0.38 4
+1.8 on 59 96 0.38 2
+```

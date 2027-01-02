@@ -81,6 +81,40 @@ fn every_string_is_in_tune() {
 }
 
 #[test]
+fn the_thumbnail_colours_the_string_beyond_the_initial_contact() {
+    // First differences emphasize the brief edge of the attack. Keep
+    // recorded hand sounds off so they cannot pass this test for us.
+    let edge = |nail| {
+        let mut g = dry(|s| {
+            s.fingers = 0.0;
+            s.nail = nail;
+        });
+        let mut levels = Vec::new();
+        for (string, key) in [(6, 45), (5, 52), (4, 57), (4, 60), (2, 59)] {
+            g.choose(Some(string));
+            note(&mut g, 0.0, 0.38, key, 96.0 / 127.0);
+            let x = run(&mut g, 0.6);
+            let d: Vec<_> = x.windows(2).map(|w| w[1] - w[0]).collect();
+            levels.push((rms(secs(&d, 0.0, 0.03)), rms(secs(&d, 0.03, 0.08)), rms(secs(&d, 0.1, 0.25))));
+        }
+        levels
+    };
+    let (normal, long) = (edge(50.0), edge(95.0));
+    // A separate click would raise only the first 30 ms. Check the
+    // following 50 ms on fretted A and D strings as well.
+    for i in 0..4 {
+        let attack = db(long[i].0, normal[i].0);
+        let ring = db(long[i].1, normal[i].1);
+        assert!(attack < 10.0, "stroke {i} attack {attack} dB");
+        if i > 0 {
+            assert!(ring > 0.5, "stroke {i} colour {ring} dB");
+        }
+        assert!(db(long[i].2, normal[i].2).abs() < 3.0);
+    }
+    assert!(db(long[4].0, normal[4].0).abs() < 4.0);
+}
+
+#[test]
 fn the_bright_part_of_a_pluck_fades_before_the_note() {
     // Listen after the nail has gone. A long-lived upper midrange makes the
     // held note sound metallic even if its overall level falls fast enough.

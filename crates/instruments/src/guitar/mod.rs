@@ -1142,6 +1142,7 @@ impl GuitarInst {
                 at,
                 0.70,
                 0.13,
+                0.0,
                 (self.sr * (0.0064 + 0.0016 * short)) as u32,
                 -0.43,
                 -0.45,
@@ -1478,12 +1479,21 @@ impl GuitarInst {
             st.refret(semi + self.p.tune, press, 2100.0);
         }
         st.tune(semi + self.p.tune, ring, touch);
+        // Past the midpoint of Nail, the exposed edge can catch the
+        // winding of an individually plucked bass. Leave sweeps alone.
+        let thumbnail = if s < 3 && !chord && !dead && node == 0.0 {
+            let nail = ((p.attack - 0.285) / 0.285).clamp(0.0, 1.0);
+            nail * (0.32 + 0.62 * v + 0.18 * lean - 0.16 * live).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         st.catch(
             if to > 0.0 && !dead && node == 0.0 { CLEARANCE } else { 1.0 },
             loud,
             at,
             ([0.84, 0.63, 0.67, 0.54][finger] + 0.132 * r2 - 0.37 * (support - 0.33)).clamp(0.1, 0.98),
             hardness,
+            thumbnail,
             (duration * self.sr) as u32,
             lean,
             speed,
