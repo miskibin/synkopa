@@ -405,7 +405,7 @@ function SampleWave(props: WaveProps) {
     const part = props.part();
     // A drag must never start a late preview or a non-cancellable channel one-shot.
     dragGhost(e, src.name, props.color(), props.preview, (cx, cy, alt) => {
-      if (part) dropPartAt(cx, cy, part, alt);
+      if (part) dropPartAt(cx, cy, part, alt, !!props.partLength);
       else say(t('d.smp.fit.no', { len: fitLabel(props.partLength?.() ?? 0) }));
     });
   };

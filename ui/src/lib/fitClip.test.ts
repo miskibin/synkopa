@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { samplerDefault, TOTAL_BEATS, type Clip, type Source } from '../api/types';
-import { fitClip, nearestFit, parseBeats, samplerPartClip } from './clipOps';
+import { fitClip, nearestFit, parseBeats, partBounds, samplerPartClip } from './clipOps';
 
 const clip = (p: Partial<Clip> = {}): Clip => ({ id: 1, track: 0, start: 4, len: 3, offset: 0, kind: 'audio', ref: 9, muted: false, gain: 0, fadeIn: 0, fadeOut: 0, pan: 0, norm: false, rev: false, ...p });
+
+it('preserves the source offset and duration across a tempo change', () => {
+  const song = { bpm: 120, tempoPoints: [{ beat: 12, bpm: 60 }] };
+  expect(partBounds(clip({ offset: 2, len: 4 }), 20, song, false)).toEqual({ start: 20, offset: 1, len: 2 });
+  expect(partBounds(clip({ start: 20, offset: 1, len: 2 }), 4, song, false)).toEqual({ start: 4, offset: 2, len: 4 });
+  expect(partBounds(clip({ start: 0, offset: 2, len: 4 }), 20, song, true)).toEqual({ start: 20, offset: 1, len: 2 });
+});
 
 describe('fitClip', () => {
   it('stretches the clip to the length, keeping its start', () => {

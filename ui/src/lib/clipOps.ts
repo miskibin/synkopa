@@ -1,6 +1,7 @@
 // Pure builders for playlist edits. They return new clips / ops; nothing here touches the store.
 import { STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, VOL_UNITY, WARP_MAX, WARP_SPACING, type Clip, type Id, type Op, type Project, type SamplerState, type Source, type Track } from '../api/types';
 import { clamp } from './format';
+import { tempoClock } from './tempoLane';
 import { threshold } from './slicer';
 
 export const TOTAL = TOTAL_BEATS;
@@ -423,6 +424,19 @@ export function fitClip(c: Clip, beats: number, dur: number): Clip | null {
   if (wb && (k < wb[0] - 1e-9 || k > wb[1] + 1e-9)) return null;
   const r = (x: number) => Math.round(x * 1e9) / 1e9;
   return { ...c, followTempo: true, stretch: r(Math.min(STRETCH_MAX, Math.max(STRETCH_MIN, ns))), offset: r(c.offset * k), len: beats, warp: c.warp?.map(w => ({ at: w.at, to: r(w.to * k) })) };
+}
+
+/** Keep source seconds, including the trim before the clip, when crossing a tempo change.
+ * Sampler bounds were calculated at the project BPM, independent of the tempo lane. */
+export function partBounds(c: Clip, start: number, project: Pick<Project, 'tempoPoints' | 'bpm'>, sampler: boolean) {
+  if (!project.tempoPoints?.length) return { start, offset: c.offset, len: c.len };
+  const time = tempoClock(project.tempoPoints, project.bpm);
+  const old = sampler ? tempoClock(undefined, project.bpm) : time;
+  const from = old.secondsAt(c.start);
+  const trim = from - old.secondsAt(c.start - c.offset);
+  const span = old.secondsAt(c.start + c.len) - from;
+  const at = time.secondsAt(start);
+  return { start, offset: Math.max(0, start - time.beatAt(at - trim)), len: time.beatAt(at + span) - start };
 }
 
 /** The length in beats someone typed: a plain number, whole or with a decimal point or comma. Null for

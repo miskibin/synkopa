@@ -30,7 +30,7 @@ export function dragGhost(e: PointerEvent, name: string, color: string, onClick:
     esc.off();
     if (cancelled) return;
     clear();
-    if (ev.type !== 'pointerup') return;
+    if (ev.type !== 'pointerup') { onCancel?.(); return; }
     if (!drag) return onClick();
     onDrop(ev.clientX, ev.clientY, ev.altKey, ev.shiftKey);
   }, 'grabbing');
