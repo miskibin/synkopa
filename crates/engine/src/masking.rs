@@ -292,6 +292,8 @@ pub struct Detector {
     /// from the kick, against the drum bus the kick goes into): the pair is not reported again.
     gives_way: Vec<Vec<bool>>,
     evals: u64,
+    /// Something [`Self::collisions`] reads changed since [`Self::take_changed`].
+    changed: bool,
     fft: Spectrum,
     raw: [f32; NB],
 }
@@ -310,6 +312,7 @@ impl Detector {
             reach: vec![],
             gives_way: vec![],
             evals: 0,
+            changed: true,
             fft: Spectrum::new(sr),
             raw: [0.0; NB],
         }
@@ -323,6 +326,7 @@ impl Detector {
     /// master and is never compared) and which pairs are compared. Forgets everything when the
     /// inserts changed; keeps the scores of pairs that are still compared otherwise.
     pub fn configure(&mut self, p: &Project) {
+        self.changed = true;
         let ids: Vec<Id> = p.inserts.iter().map(|m| m.id).collect();
         if ids != self.ids {
             self.lanes = ids.iter().map(|_| Lane::new(self.sr)).collect();
@@ -385,6 +389,7 @@ impl Detector {
             if lane.fed == HOP {
                 lane.fed = 0;
                 Self::analyse(&mut self.fft, &mut self.raw, lane, HOP as f32 / self.sr);
+                self.changed = true;
             }
         }
         // evaluate once every lane has a new hop
@@ -479,38 +484,30 @@ impl Detector {
         }
     }
 
+    /// Whether [`Self::collisions`] may report something else than when this was last asked. The
+    /// report is worth deriving only then: a stopped transport feeds nothing, so it stands.
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+
     /// The pairs reported now, worst first. A collision is left out when a more specific one
     /// says the same (the 808 against the kick, not also against the drum bus the kick goes
     /// into): its two inserts feed this one's two, and the ranges overlap.
     pub fn collisions(&self) -> Vec<Collision> {
         let all = self.raw_collisions();
-        let lane = |id: Id| self.ids.iter().position(|&x| x == id);
-        let feeds = |a: Id, b: Id| match (lane(a), lane(b)) {
-            (Some(a), Some(b)) => self.reach.get(a).and_then(|r| r.get(b)).copied().unwrap_or(false),
-            _ => false,
-        };
-        let gives_way = |a: Id, b: Id| match (lane(a), lane(b)) {
-            (Some(a), Some(b)) => self.gives_way.get(a).and_then(|r| r.get(b)).copied().unwrap_or(false),
-            _ => false,
+        let said_by = |(f, c): &(Flag, Collision), (g, d): &(Flag, Collision)| {
+            f != g && self.reach[g.masker][f.masker] && self.reach[g.protect][f.protect] && d.lo < c.hi && c.lo < d.hi
         };
         all.iter()
-            .filter(|c| {
-                !gives_way(c.masker, c.protect)
-                    && !all.iter().any(|d| {
-                        !std::ptr::eq(*c, d)
-                            && (d.masker, d.protect) != (c.masker, c.protect)
-                            && feeds(d.masker, c.masker)
-                            && feeds(d.protect, c.protect)
-                            && d.lo < c.hi
-                            && c.lo < d.hi
-                    })
-            })
-            .cloned()
+            .filter(|(f, _)| !self.gives_way[f.masker][f.protect])
+            .filter(|x| !all.iter().any(|y| said_by(x, y)))
+            .map(|(_, c)| c.clone())
             .collect()
     }
 
-    fn raw_collisions(&self) -> Vec<Collision> {
-        let mut out: Vec<Collision> = self
+    /// Every flagged pair (by lane) with what there is to say about it, worst first.
+    fn raw_collisions(&self) -> Vec<(Flag, Collision)> {
+        let mut out: Vec<(Flag, Collision)> = self
             .flags
             .iter()
             .filter_map(|(key, f)| {
@@ -536,7 +533,7 @@ impl Detector {
                 }
                 let edge = 2f32.powf(1.0 / 6.0);
                 let key_db = (lo..=hi).map(|k| self.lanes[f.protect].peak[k]).fold(-120.0, f32::max);
-                Some(Collision {
+                let c = Collision {
                     masker: self.ids[f.masker],
                     protect: self.ids[f.protect],
                     lo: band_hz(lo) / edge,
@@ -544,10 +541,11 @@ impl Detector {
                     center: band_hz(top),
                     overlap: (best / MAX_S).clamp(0.0, 1.0),
                     key_db,
-                })
+                };
+                Some((*f, c))
             })
             .collect();
-        out.sort_by(|x, y| y.overlap.total_cmp(&x.overlap).then(x.masker.cmp(&y.masker)).then(x.protect.cmp(&y.protect)));
+        out.sort_by(|(_, x), (_, y)| y.overlap.total_cmp(&x.overlap).then(x.masker.cmp(&y.masker)).then(x.protect.cmp(&y.protect)));
         out
     }
 }

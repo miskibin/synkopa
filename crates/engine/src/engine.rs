@@ -845,8 +845,24 @@ pub struct Engine {
     assist: AtomicBool,
     /// The stream's mix assistant taps and detector (`None` without a stream).
     mask: Mutex<Option<MaskWires>>,
-    /// What the mix assistant reports now.
-    collisions: Mutex<Vec<crate::masking::Collision>>,
+    /// What the mix assistant reports now. Locked after `mask` or `sink`, never before.
+    collisions: Mutex<Reported>,
+}
+
+/// The mix assistant's report, and whether the UI has it: telemetry carries it only when it
+/// changed, since it can be many times the rest of a frame.
+#[derive(Default)]
+struct Reported {
+    list: Vec<crate::masking::Collision>,
+    sent: bool,
+}
+
+impl Reported {
+    fn set(&mut self, list: Vec<crate::masking::Collision>) {
+        if self.list != list {
+            *self = Self { list, sent: false };
+        }
+    }
 }
 
 const UNDO_LIMIT: usize = 200;
@@ -958,7 +974,7 @@ impl Engine {
             program_gain: AtomicU32::new(1f32.to_bits()),
             assist: AtomicBool::new(true),
             mask: Mutex::new(None),
-            collisions: Mutex::new(vec![]),
+            collisions: Mutex::default(),
             midi_fast: MidiFast {
                 live: AtomicBool::new(false),
                 chan: std::sync::atomic::AtomicU64::new(u64::MAX),
@@ -1154,7 +1170,7 @@ impl Engine {
             *self.midi_out_rx.lock() = Some(mout_rx);
         }
         *self.mask.lock() = Some(MaskWires { taps: mask_rx, detector: crate::masking::Detector::new(sample_rate), rev: u64::MAX });
-        self.collisions.lock().clear();
+        self.collisions.lock().set(vec![]);
         // everything is rebuilt for the new rate: hosted plugins keep their state through the project
         let states = self.read_plugin_states();
         let cut; // outlives the lock: its file is written once the new stream runs
@@ -1307,7 +1323,10 @@ impl Engine {
         // a new subscriber (a reloaded UI) has none of the running pattern take's notes:
         // its next frame sends them all again from the take's start
         self.midi_take.lock().sent = 0;
-        *self.sink.lock() = f;
+        let mut sink = self.sink.lock();
+        // nor the mix assistant's report
+        self.collisions.lock().sent = false;
+        *sink = f;
     }
 
     fn dto(&self, c: &Core) -> StateDto {
@@ -2239,8 +2258,9 @@ impl Engine {
         self.assist.store(on, Relaxed);
         self.shared().assist.store(on, Relaxed);
         if !on {
-            self.collisions.lock().clear();
-            if let Some(m) = self.mask.lock().as_mut() {
+            let mut mask = self.mask.lock();
+            self.collisions.lock().set(vec![]);
+            if let Some(m) = mask.as_mut() {
                 m.detector = crate::masking::Detector::new(m.detector.sample_rate());
                 m.rev = u64::MAX;
                 // what queued up while it was on is stale
@@ -2261,7 +2281,7 @@ impl Engine {
     /// What the mix assistant reports now (live: from what played since the stream started).
     pub fn collisions(&self) -> Vec<crate::masking::Collision> {
         if self.assist.load(Relaxed) {
-            self.collisions.lock().clone()
+            self.collisions.lock().list.clone()
         } else {
             vec![]
         }
@@ -2658,16 +2678,10 @@ impl Engine {
             }
         }
         // ...and analyses what played, outside the project lock
-        if self.assist.load(Relaxed) {
-            let found = self.mask.lock().as_mut().map(|m| {
-                m.detector.drain(&mut m.taps);
-                m.detector.collisions()
-            });
-            if let Some(found) = found {
-                let mut now = self.collisions.lock();
-                if *now != found {
-                    *now = found;
-                }
+        if let Some(m) = self.mask.lock().as_mut().filter(|_| self.assist.load(Relaxed)) {
+            m.detector.drain(&mut m.taps);
+            if m.detector.take_changed() {
+                self.collisions.lock().set(m.detector.collisions());
             }
         }
         if shared.stopped_at_end.load(Relaxed) {
@@ -2717,8 +2731,12 @@ impl Engine {
         if let Some((ids, analysis, rec, pat_rec)) = frame_parts {
             let sink = self.sink.lock();
             if let Some(sink) = sink.as_ref() {
-                let found = self.collisions();
-                let frame = crate::telemetry::frame(tick, &shared, &ids, analysis.as_deref(), rec.as_ref(), &found, pat_rec.as_ref());
+                let found = {
+                    let mut now = self.collisions.lock();
+                    (!std::mem::replace(&mut now.sent, true)).then(|| now.list.clone())
+                };
+                let frame =
+                    crate::telemetry::frame(tick, &shared, &ids, analysis.as_deref(), rec.as_ref(), found.as_deref(), pat_rec.as_ref());
                 sink(frame);
             } else {
                 // still consume meters so the first frame after subscribing is fresh

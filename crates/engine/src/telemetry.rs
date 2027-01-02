@@ -45,14 +45,15 @@ pub struct PatRecFrame {
 }
 
 /// `rec` = (track, clipStart, seconds, peakOffset, new peaks); `pat_rec` = the pattern
-/// recording's notes so far.
+/// recording's notes so far; `collisions` = the mix assistant's, `None` when they are the last
+/// frame's.
 pub fn frame(
     seq: u32,
     shared: &Shared,
     insert_ids: &[Id],
     fx: Option<&[FxAnalysis]>,
     rec: Option<&(u32, f64, f32, u32, Vec<f32>)>,
-    collisions: &[crate::masking::Collision],
+    collisions: Option<&[crate::masking::Collision]>,
     pat_rec: Option<&PatRecFrame>,
 ) -> Vec<u8> {
     let nfx = fx.map(|f| f.len()).unwrap_or(0);
@@ -119,9 +120,9 @@ pub fn frame(
     // trailing: output underruns since the engine started (late callbacks + driver xruns)
     w.u32(shared.underruns());
     // trailing: the mix assistant's collisions (masker, protect, lo Hz, hi Hz, centre Hz,
-    // overlap 0..1, key peak dBFS)
-    w.u32(collisions.len() as u32);
-    for x in collisions {
+    // overlap 0..1, key peak dBFS), or u32::MAX when nothing changed since the last frame
+    w.u32(collisions.map_or(u32::MAX, |c| c.len() as u32));
+    for x in collisions.unwrap_or_default() {
         w.u32(x.masker as u32);
         w.u32(x.protect as u32);
         w.f32(x.lo);

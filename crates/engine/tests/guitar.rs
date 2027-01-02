@@ -558,14 +558,14 @@ fn ops_serde_and_automation_work_end_to_end() {
 #[test]
 fn telemetry_shows_the_strings_and_the_hand() {
     let s = rt::Shared::new();
-    let none = telemetry::frame(1, &s, &[], None, None, &[], None);
+    let none = telemetry::frame(1, &s, &[], None, None, Some(&[]), None);
     let mut all = guitar::bank::GuitarBank::default();
     let mut g = dry(|_| {});
     note(&mut g, 0.0, 1.0, 57, 0.9);
     run(&mut g, 0.3);
     assert!(all.add(Box::new(g)).is_none());
     all.publish(&s.guitars);
-    let f = telemetry::frame(2, &s, &[], None, None, &[], None);
+    let f = telemetry::frame(2, &s, &[], None, None, Some(&[]), None);
     assert_eq!(f.len(), none.len() + 4 + 4 * STRINGS);
     let strings: Vec<&[u8]> = f[f.len() - 4 * STRINGS..].chunks(4).collect();
     let own = (0..STRINGS).max_by_key(|i| strings[*i][0]).unwrap();
