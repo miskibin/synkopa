@@ -10,7 +10,7 @@ export const zh: Record<keyof typeof en, string> = {
   "d.smp.fit.other": "其他长度…",
   "d.smp.fit.otherTip": "输入拍数，例如 3、7 或 2.5",
   "d.smp.fit.otherTitle": "长度（拍）",
-  "d.smp.fit.bad": "请输入大于 0 且不超过 {max} 的拍数",
+  "d.smp.fit.bad": "请输入至少 1/32 且不超过 {max} 的拍数",
   "b.var.from": "跟随",
   "b.var.to": "演奏通道",
   "b.var.context": "使用周围的和声。",

@@ -4486,7 +4486,7 @@ export const de: Record<keyof typeof en, string> = {
   "d.smp.fit.other": "Andere Länge…",
   "d.smp.fit.otherTip": "Beliebige Anzahl Schläge eingeben, zum Beispiel 3, 7 oder 2,5",
   "d.smp.fit.otherTitle": "Länge in Schlägen",
-  "d.smp.fit.bad": "Schläge über 0 bis {max} eingeben",
+  "d.smp.fit.bad": "Schläge von 1/32 bis {max} eingeben",
   "d.smp.k.vol": "VOL",
   "d.smp.k.pan": "PAN",
   "d.smp.k.fadein": "FADE IN",

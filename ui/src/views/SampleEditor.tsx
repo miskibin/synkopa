@@ -403,15 +403,11 @@ function SampleWave(props: WaveProps) {
     const src = props.source(), box0 = box.getBoundingClientRect(), x = (e.clientX - box0.left) / box0.width, { start, end } = props.region();
     if (!src || !props.part || x < start || x > end) return props.preview();
     const part = props.part();
-    // Channel auditions are one-shots. Start one only once the gesture resolves to a click.
-    const channel = !!props.partLength;
-    if (!channel) props.preview();
-    const stop = () => { if (!channel) A.stopSamplePreview(); };
-    dragGhost(e, src.name, props.color(), () => { if (channel) props.preview(); }, (cx, cy, alt) => {
-      stop();
+    // A drag must never start a late preview or a non-cancellable channel one-shot.
+    dragGhost(e, src.name, props.color(), props.preview, (cx, cy, alt) => {
       if (part) dropPartAt(cx, cy, part, alt);
       else say(t('d.smp.fit.no', { len: fitLabel(props.partLength?.() ?? 0) }));
-    }, undefined, stop);
+    });
   };
   const handleAt = (e: MouseEvent) => (e.target as HTMLElement).closest<HTMLElement>('[data-sample-handle]')?.dataset.sampleHandle as Handle | undefined;
   const down = (e: PointerEvent) => {
@@ -537,7 +533,7 @@ function audibleSpan(id: Id): [number, number] | null {
 }
 /** A length as the menu says it: whole bars as bars, anything else in beats. */
 const fitLabel = (b: number) => b < 4 || b % 4 !== 0
-  ? t(b <= 1 ? 'd.smp.fit.beat' : pluralForm(b) === 'many' ? 'd.smp.fit.beatsMany' : 'd.smp.fit.beats', { n: b === 0.25 ? '1/4' : b === 0.5 ? '1/2' : b })
+  ? t(b <= 1 || pluralForm(b) === 'one' ? 'd.smp.fit.beat' : pluralForm(b) === 'many' ? 'd.smp.fit.beatsMany' : 'd.smp.fit.beats', { n: b === 0.25 ? '1/4' : b === 0.5 ? '1/2' : b })
   : t(b === 4 ? 'd.smp.fit.bar' : b < 20 ? 'd.smp.fit.bars' : 'd.smp.fit.barsMany', { n: b / 4 });
 /** The Length menu: beats, then whole bars (FL's TIME → Beat / Bar). */
 const LENGTHS = [1, 2, 4, 8, 12, 16, 32] as const;
@@ -644,7 +640,7 @@ function ClipSample(props: { clip: () => Clip; source: () => Source }) {
   };
   const atNear = () => Math.abs(c().len - near()) < 1e-6;
   /** The length in beats the clip plays now: one of the menu's, or any other it was stretched to. */
-  const fitted = () => [...LENGTHS, near(), ...(stretch() !== 1 ? [Math.round(c().len * 1e4) / 1e4] : [])].find(b => Math.abs(c().len - b) < 1e-6);
+  const fitted = () => [...LENGTHS, near(), ...(stretch() !== 1 ? [c().len] : [])].find(b => Math.abs(c().len - b) < 1e-6);
   const fit = (b: number) => {
     const n = fitClip(plain(c()), b, src()?.dur ?? 0); if (!n) { say(t('d.smp.fit.no', { len: fitLabel(b) })); return; }
     commit([{ op: 'putClips', clips: [n] }], t('d.smp.fit.op'));

@@ -157,7 +157,7 @@ fn the_session_command_and_the_shared_actions_answer_alike() {
     let b1 = make_unique(&h2, &[clip2]).unwrap();
     let b2 = bake_rider(&h2, clip2, &params, None).unwrap();
     let b3 = export_in_place(&h2, &[clip2], None, &std::sync::atomic::AtomicBool::new(false), &mut |_| {}).unwrap();
-    let b4 = make_unique_sample(&h2, clip2).unwrap();
+    let b4 = make_unique_sample(&h2, clip2, None).unwrap();
 
     assert_eq!(a1, b1, "make_unique: one action, one reply");
     assert_eq!(a2, b2, "bake_rider: one action, one reply");

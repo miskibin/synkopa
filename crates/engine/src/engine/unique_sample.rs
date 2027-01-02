@@ -49,6 +49,13 @@ impl Engine {
             Ok(())
         };
         let err = |m: &str| EngineError::Msg(m.into());
+        // Changing one source breaks the seam and would add a de-click fade to both sides.
+        let check_join = |c: &super::Core| {
+            if super::graph::audio_joins(&c.project, &c.audition).contains_key(&clip_id) {
+                return Err(err("this clip has a continuous join; move it away from its neighbour before making a sample"));
+            }
+            Ok(())
+        };
         let (clip, old, audio, tempo, dir) = {
             let c = self.core.lock();
             check(c.revision)?;
@@ -56,6 +63,7 @@ impl Engine {
             if clip.kind != ClipKind::Audio {
                 return Err(err("only an audio clip can be made unique as a sample"));
             }
+            check_join(&c)?;
             let old = c.project.sources.iter().find(|s| s.id == clip.source).cloned().ok_or(err("the clip's source is missing"))?;
             let audio = c.sources.get(old.id).cloned().ok_or(err("the clip's audio file is missing"))?;
             (clip, old, audio, c.project.tempo_map(), audio_dir(&c))
@@ -75,6 +83,7 @@ impl Engine {
 
         let mut c = self.core.lock();
         check(c.revision)?;
+        check_join(&c)?;
         let same_audio = c.sources.get(old.id).is_some_and(|a| Arc::ptr_eq(a, &audio));
         if !same_audio || !c.project.clips.contains(&clip) || c.project.tempo_map() != tempo {
             return Err(err("the clip changed while its sample was written; try again"));

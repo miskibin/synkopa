@@ -4485,7 +4485,7 @@ export const es: Record<keyof typeof en, string> = {
   "d.smp.fit.other": "Otra duración…",
   "d.smp.fit.otherTip": "Escribe cualquier número de tiempos, por ejemplo 3, 7 o 2,5",
   "d.smp.fit.otherTitle": "Duración en tiempos",
-  "d.smp.fit.bad": "Escribe tiempos, más de 0 y hasta {max}",
+  "d.smp.fit.bad": "Escribe tiempos desde 1/32 hasta {max}",
   "d.smp.k.vol": "VOL",
   "d.smp.k.pan": "PAN",
   "d.smp.k.fadein": "ENTRADA",

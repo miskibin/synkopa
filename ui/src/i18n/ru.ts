@@ -4490,7 +4490,7 @@ export const ru: Record<keyof typeof en, string> = {
   "d.smp.fit.other": "Другая длина…",
   "d.smp.fit.otherTip": "Введите любое число долей, например 3, 7 или 2,5",
   "d.smp.fit.otherTitle": "Длина в долях",
-  "d.smp.fit.bad": "Введите доли: больше 0, до {max}",
+  "d.smp.fit.bad": "Введите число долей от 1/32 до {max}",
   "d.smp.k.vol": "VOL",
   "d.smp.k.pan": "ПАН",
   "d.smp.k.fadein": "НАРАСТАНИЕ",

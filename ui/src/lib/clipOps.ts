@@ -377,7 +377,7 @@ export function samplerPartClip(s: SamplerState, src: Source, clips: readonly Cl
   const semis = s.semi + s.fine / 100, keep = !!s.length && !!s.keepPitch;
   // A sampler multiplies the fit rate by its tuning unless it rendered a pitch-preserving fit.
   const target = (s.length || len) / (keep ? 1 : 2 ** (semis / 12));
-  if (target < MIN_CLIP_LEN) return null;
+  if (target < MIN_CLIP_LEN || target > TOTAL_BEATS) return null;
   c.pitch = keep ? semis : 0;
   if (!s.length && !semis) return c;
   const fitted = fitClip({ ...c, resample: !keep }, target, src.dur);
