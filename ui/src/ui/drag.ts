@@ -1,49 +1,45 @@
 // Pointer drag helper: window-level move/up listeners plus a forced cursor while dragging.
 import { clamp } from '../lib/format';
 import { edgeSpeed } from '../lib/viewNav';
-import { frameHost, listenAll, listenGesture } from './surfaces';
+import { listenAll, listenGesture } from './surfaces';
 
-/** The forced cursor asked for, the one on the page, and the frame still to wait for before showing
- *  it, on the window whose clock it was asked from. */
-let cursorWant: string | null = null, cursorShown: string | null = null, cursorRaf = 0, cursorHost: Window | null = null;
-function cancelCursorFrame() {
-  if (!cursorRaf) return;
-  try { cursorHost?.cancelAnimationFrame(cursorRaf); } catch { /* that window closed */ }
-  cursorRaf = 0;
-}
+/** The forced cursor (null: none), and the element showing it. */
+let cursorWant: string | null = null, cursorOn: HTMLElement | null = null;
+/** The element under the pointer, in whichever window it is. Weak: it may be gone with its view or window. */
+let under: WeakRef<HTMLElement> | null = null;
+/** Stops following the raw moves (only while a cursor is forced). */
+let rawOff: (() => void) | null = null;
 function showCursor() {
-  cursorRaf = 0;
-  if (cursorWant === cursorShown) return;
-  const el = document.documentElement;
-  if (cursorWant) { el.style.setProperty('--drag-cursor', cursorWant); el.classList.add('dragcur'); }
-  else { el.classList.remove('dragcur'); el.style.removeProperty('--drag-cursor'); }
-  cursorShown = cursorWant;
+  const el = cursorWant ? under?.deref() ?? null : null;
+  if (cursorOn && cursorOn !== el) { cursorOn.removeAttribute('data-dragcur'); cursorOn.style.removeProperty('--drag-cursor'); }
+  cursorOn = el;
+  if (el) { el.style.setProperty('--drag-cursor', cursorWant); el.setAttribute('data-dragcur', ''); }
 }
+const onto = (e: Event) => {
+  const el = e.target as HTMLElement;
+  if (under?.deref() === el) return;
+  under = new WeakRef(el);
+  if (cursorWant) showCursor();
+};
+// once for each element the pointer comes onto, also when the page changes under a still pointer
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') listenAll('pointerover', onto, true);
 /**
- * Force `cursor` on the whole page until `null`: a drag shows its own cursor (a closed hand while
- * something is held) even over elements that set their own, such as a canvas showing `grab` on hover.
- * A body cursor alone loses to those (styles.css `html.dragcur`).
+ * Force `cursor` wherever the pointer goes, in every window, until `null`: a drag shows its own cursor
+ * (a closed hand while something is held) even over elements that set their own, such as a canvas
+ * showing `grab` on hover.
  *
- * The change lands a frame later: it restyles every element of the page (~15 ms on a big song's
- * Channel rack), which done at once held back the frame showing what the press did. A press
- * released before then (a click) never restyles the page at all.
+ * Only the element under the pointer carries it (styles.css `[data-dragcur]`), and hands it on as the
+ * pointer moves: a rule for the whole page restyled every element on each press and release (#933).
+ * A browser picks the cursor for a move before it tells the page about it, so an element with a cursor
+ * of its own would flash it for a frame: the raw moves, sent ahead of that one, are followed too
+ * (Chromium; elsewhere `pointerover` alone does it).
  */
 export function dragCursor(cursor: string | null) {
+  if (cursor === cursorWant) return;
   cursorWant = cursor;
-  if (cursorWant === cursorShown) return cancelCursorFrame();
-  if (cursorRaf) return;
-  // the clock of the window on screen: a minimized main window's frames stop while a detached
-  // panel is dragged in (`frameHost`, as the frame loop does)
-  const host = frameHost() ?? (typeof window === 'undefined' ? null : window);
-  if (!host || typeof host.requestAnimationFrame !== 'function') return showCursor();
-  cursorHost = host;
-  // the frame after the next: a frame requested now is the one that shows the press
-  cursorRaf = host.requestAnimationFrame(() => { cursorRaf = host.requestAnimationFrame(showCursor); });
-}
-/** Puts the asked-for drag cursor on the page now (tests). */
-export function flushDragCursor() {
-  cancelCursorFrame();
   showCursor();
+  if (cursor) rawOff ??= listenGesture('pointerrawupdate' as 'pointermove', onto, true);
+  else { rawOff?.(); rawOff = null; }
 }
 
 export function track(move: (e: PointerEvent) => void, up?: ((e: PointerEvent) => void) | null, cursor?: string, primaryPointer?: number): () => void {
