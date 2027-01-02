@@ -14,7 +14,7 @@ import { VOL_UNITY, type Automation, type AutoPoint, type Channel, type Clip, ty
 import { boundaries, boundaryXfade, moveBoundary, setBoundaryXfade, slipTakes, takeAt, takeEnd, toComp, toTimeline, unusedTakes, usedBeats, writeRange } from '../lib/comp';
 import * as CA from '../state/comp';
 import { compById, LANE_H, takeRow, type TakeRow } from '../state/comp';
-import { clipBounds, copyClip, DEFAULT_TRACK_HEIGHT, markersAtTransients, MIN_CLIP_LEN, moveClips, moveWarp, newClip, newTrack, paintCells, pinWarp, quantizeWarp, snapWarpTime, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, slipClips, slipRange, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
+import { clipBounds, copyClip, DEFAULT_TRACK_HEIGHT, markersAtTransients, MIN_CLIP_LEN, moveClips, moveWarp, newClip, newTrack, paintCells, partBounds, pinWarp, quantizeWarp, snapWarpTime, placeClipCopy, removeWarp, resizeClip, resizeClips, sliceAcross, slipClips, slipRange, stackPatternClips, stretchClip, stretchClips, sharedSound, TOTAL, warpActive, warpDragBounds, warpedFrom } from '../lib/clipOps';
 import { be } from '../api/backend';
 import { clamp, fmtPos, volText } from '../lib/format';
 import { anyGrouped, regroupCopies, ungroupedCopy, withGroups } from '../lib/clipGroups';
@@ -135,6 +135,25 @@ export function dropClipAt(clientX: number, clientY: number, kind: Clip['kind'],
   const nc: Clip = { ...newClip(allocId(), p.track, start, Math.min(len, TOTAL - start), kind, ref), ...(kind === 'audio' ? sharedSound(S.project.clips, ref) : {}) };
   commit([{ op: 'putClips', clips: [nc] }], tl('a.pl.insertClip'));
   setU('sel', [nc.id]);
+  return true;
+}
+
+/** Place a copy of `clip` at a client point, as `dropClipAt` places a whole sound (the part dragged out of the
+ *  Sample editor). Only where the Playlist shows: a window over it takes no drop, nor does the page beside it. */
+export function dropPartAt(clientX: number, clientY: number, clip: Clip, alt: boolean, sampler = false): boolean {
+  const el = geom.grid?.isConnected ? document.elementFromPoint(clientX, clientY) : null;
+  if (!el || !geom.scroll?.contains(el)) return false;
+  const p = gridPoint(clientX, clientY);
+  if (!p.inside || p.track < 0) return false;
+  const bounds = partBounds(clip, Math.max(0, snapFloor(p.beat, unit(alt))), S.project, sampler);
+  if (bounds.len < MIN_CLIP_LEN || bounds.start + bounds.len > TOTAL) {
+    say(tl('d.smp.fit.no', { len: String(bounds.len) }));
+    return false;
+  }
+  const nc: Clip = { ...copyClip(clip), ...bounds, group: null, id: allocId(), track: p.track, muted: false };
+  commit([{ op: 'putClips', clips: [nc] }], tl('a.pl.insertClip'));
+  setU('sel', [nc.id]);
+  say((S.project.sources.find(x => x.id === nc.ref)?.name ?? '') + ' → ' + fmtPos(nc.start, compiledSig(S.project.sigPoints)) + ' · ' + (S.project.tracks[nc.track]?.name ?? ''));
   return true;
 }
 
@@ -1959,6 +1978,7 @@ export function Playlist(props: { windowed?: boolean } = {}) {
         ...(c.kind === 'audio' ? [
           ...(c.ref in S.missing ? [{ t: 'item', label: tl('d.miss.menu'), title: S.missing[c.ref], act: () => setU('missingOpen', true) } as MenuItem] : []),
           { t: 'item', label: tl('a.pl.makeUnique'), title: tl('a.pl.makeUniqueAudioTip'), act: () => A.makeUnique(c) } as MenuItem,
+          { t: 'item', label: tl('a.pl.makeUniqueSample'), title: c.ref in S.missing ? S.missing[c.ref] : tl('a.pl.makeUniqueSampleTip'), disabled: c.ref in S.missing, act: () => void A.makeUniqueSample(c.id) } as MenuItem,
           { t: 'item', label: tl('a.pl.editPitch'), kbd: c.tune?.notes.length ? tl('a.pl.edited') : '', act: () => A.openPitchEditor(c.id) } as MenuItem,
           ...(S.stretching[c.id] ? [{ t: 'item', label: tl('a.pl.stretchFailed'), title: S.stretching[c.id], disabled: true, act: () => {} } as MenuItem] : []),
           { t: 'item', label: tl('a.pl.detectTempoKey'), act: () => A.openMusicAnalysis({ clipId: c.id }) } as MenuItem,

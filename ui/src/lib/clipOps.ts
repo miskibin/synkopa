@@ -1,6 +1,7 @@
 // Pure builders for playlist edits. They return new clips / ops; nothing here touches the store.
-import { STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, VOL_UNITY, WARP_MAX, WARP_SPACING, type Clip, type Id, type Op, type Project, type Track } from '../api/types';
+import { STRETCH_MAX, STRETCH_MIN, TOTAL_BEATS, VOL_UNITY, WARP_MAX, WARP_SPACING, type Clip, type Id, type Op, type Project, type SamplerState, type Source, type Track } from '../api/types';
 import { clamp } from './format';
+import { tempoClock } from './tempoLane';
 import { threshold } from './slicer';
 
 export const TOTAL = TOTAL_BEATS;
@@ -365,6 +366,28 @@ export function muteOps(cs: Clip[], val: boolean): Op[] {
 export const FIT_BEATS = [1, 2, 4, 8, 16, 32] as const;
 
 /**
+ * A clip playing the part of `src` a sampler has selected, as its waveform shows it: the region, reversed or not,
+ * with its fades, its level settings and its length in beats (`bpm`: the song's). Like any new clip of a source
+ * it takes the sound the source's clips share, if it has some. `id`, `track` and `start` are the caller's.
+ */
+export function samplerPartClip(s: SamplerState, src: Source, clips: readonly Clip[], bpm: number): Clip | null {
+  const beats = src.dur * bpm / 60, len = Math.max(MIN_CLIP_LEN, (s.end - s.start) * beats);
+  const c: Clip = { ...newClip(0, 0, 0, len, 'audio', src.id), norm: s.norm, rev: s.reverse, polarity: !!s.polarity, swapStereo: !!s.swapStereo,
+    ...sharedSound(clips, src.id), fadeIn: (s.fadeInMs ?? 0) / 1000, fadeOut: (s.fadeOutMs ?? 0) / 1000 };
+  c.offset = (c.rev ? 1 - s.end : s.start) * beats;
+  const semis = s.semi + s.fine / 100, keep = !!s.length && !!s.keepPitch;
+  // A sampler multiplies the fit rate by its tuning unless it rendered a pitch-preserving fit.
+  const target = (s.length || len) / (keep ? 1 : 2 ** (semis / 12));
+  if (target < MIN_CLIP_LEN || target > TOTAL_BEATS) return null;
+  c.pitch = keep ? semis : 0;
+  if (!s.length && !semis) return c;
+  const fitted = fitClip({ ...c, resample: !keep }, target, src.dur);
+  if (!fitted) return null;
+  const scale = target / len;
+  return { ...fitted, followTempo: !!s.length, fadeIn: c.fadeIn * scale, fadeOut: c.fadeOut * scale };
+}
+
+/**
  * The whole length nearest to `beats` (the Quick fix "Fit to …"): a quarter or half beat, 1 or 2 beats, or a
  * whole number of bars (4 beats each). Never longer than `maxBeats` (the room left before the song's end, or the
  * longest length there is), whichever kind it is; with less room than a quarter beat, a quarter beat all the same
@@ -401,6 +424,28 @@ export function fitClip(c: Clip, beats: number, dur: number): Clip | null {
   if (wb && (k < wb[0] - 1e-9 || k > wb[1] + 1e-9)) return null;
   const r = (x: number) => Math.round(x * 1e9) / 1e9;
   return { ...c, followTempo: true, stretch: r(Math.min(STRETCH_MAX, Math.max(STRETCH_MIN, ns))), offset: r(c.offset * k), len: beats, warp: c.warp?.map(w => ({ at: w.at, to: r(w.to * k) })) };
+}
+
+/** Keep source seconds, including the trim before the clip, when crossing a tempo change.
+ * Sampler bounds were calculated at the project BPM, independent of the tempo lane. */
+export function partBounds(c: Clip, start: number, project: Pick<Project, 'tempoPoints' | 'bpm'>, sampler: boolean) {
+  if (!project.tempoPoints?.length) return { start, offset: c.offset, len: c.len };
+  const time = tempoClock(project.tempoPoints, project.bpm);
+  const old = sampler ? tempoClock(undefined, project.bpm) : time;
+  const from = old.secondsAt(c.start);
+  const trim = from - old.secondsAt(c.start - c.offset);
+  const span = old.secondsAt(c.start + c.len) - from;
+  const at = time.secondsAt(start);
+  return { start, offset: Math.max(0, start - time.beatAt(at - trim)), len: time.beatAt(at + span) - start };
+}
+
+/** The length in beats someone typed: a plain number, whole or with a decimal point or comma. Null for
+ *  anything else, and for a length below the shortest clip or above `max`. */
+export function parseBeats(text: string, max = TOTAL_BEATS): number | null {
+  const s = text.trim().replace(',', '.');
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+  const n = Number(s);
+  return n >= MIN_CLIP_LEN && n <= max ? n : null;
 }
 
 /**

@@ -83,6 +83,7 @@ pub(super) fn control(ss: &Session, cmd: &str, a: &Value) -> Option<R<Reply>> {
             Ok(Reply::Json(Value::Null))
         }
         // --- bounces that stay in the song
+        "make_unique_sample" => bounce(ss, || actions::make_unique_sample(host, u(a, "clipId")?, None)),
         "clip_sample" => bounce(ss, || actions::clip_sample(host, u(a, "clipId")?)),
         "smart_variation" => bounce(ss, || actions::smart_variation(host, &a["args"], &ss.cancel)),
         "smart_transition" => bounce(ss, || actions::smart_transition(host, &a["args"], &ss.cancel)),

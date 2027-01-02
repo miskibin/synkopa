@@ -227,6 +227,7 @@ synkopa musicxml import score.musicxml --parts 0 --tempo  # a new pattern, one K
 synkopa musicxml import lead.musicxml --parts 0 --pattern 3 --ch 1004    # one part into a channel (--replace to swap)
 synkopa musicxml export --out score.musicxml --pattern 3  # the pattern as a score, a part per channel (ties, tuplets; no drums)
 synkopa make-unique --clip 5012                           # own copy of the sample on a new track (same routing)
+synkopa make-unique --clip 5012 --as-sample               # a new audio file with only the part this clip plays (same track)
 synkopa export-in-place --clip 5012,5013                 # render them (with mixer effects) to one clip on a new track below
 synkopa export-in-place --from 8 --to 24                 # everything playing in beats 8..24 (clips split at the edges)
 synkopa consolidate --track 3 [--from-song-start]         # freeze track 3: one audio clip below, clips muted, instruments off

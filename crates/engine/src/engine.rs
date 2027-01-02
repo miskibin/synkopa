@@ -41,6 +41,7 @@ mod variation;
 pub use transition::{FillStyle, Transition, TransitionKind, TransitionMode, TransitionResult};
 pub use variation::{Variation, VariationKind, VariationMode, VariationResult};
 mod takes;
+mod unique_sample;
 
 pub use analysis::{PitchView, VoiceBake};
 
@@ -68,7 +69,7 @@ pub use render::{
 
 use crate::processor::{ParamBlock, Processor};
 use crate::rt::*;
-use crate::sources::{write_wav, Audio, SourceStore};
+use crate::sources::{write_wav_as, Audio, SourceStore};
 
 /// Creates processors the engine cannot build itself (hosted plugins).
 pub trait PluginFactory: Send + Sync {

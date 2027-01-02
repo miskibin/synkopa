@@ -439,9 +439,14 @@ pub(crate) struct SideFile(Option<PathBuf>);
 
 impl SideFile {
     pub(crate) fn write(dir: &Path, interleaved: &[f32], sr: u32) -> Result<Self, String> {
+        Self::write_as(dir, interleaved, sr, 2)
+    }
+
+    /// [`Self::write`] of a file with 1 or 2 channels (see [`write_wav_as`]).
+    pub(crate) fn write_as(dir: &Path, interleaved: &[f32], sr: u32, channels: u16) -> Result<Self, String> {
         static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let file = Self(Some(dir.join(format!(".tmp-{}-{}.wav", std::process::id(), SEQ.fetch_add(1, Relaxed)))));
-        write_wav(file.0.as_deref().unwrap_or(dir), interleaved, sr)?;
+        write_wav_as(file.0.as_deref().unwrap_or(dir), interleaved, sr, channels)?;
         Ok(file)
     }
 

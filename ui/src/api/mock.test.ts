@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { MockBackend } from './mock';
 import { demoProject, emptyProject, FACTORY_KIT, FACTORY_LISTED_FILES, factoryFile, libPath } from '../lib/factory';
 import { migrateProject } from '../lib/pattern';
-import type { Channel, ExportProgress, ExportStemsResult } from './types';
+import type { Channel, Clip, ExportProgress, ExportStemsResult } from './types';
 
 // the mock publishes itself on `window` for dev tools; node has none
 beforeAll(() => { vi.stubGlobal('window', {}); });
@@ -319,6 +319,78 @@ describe('stem export in the mock', () => {
     const run = be.exportStems(opts);
     await be.exportCancel();
     expect(await run).toEqual({ cancelled: true });
+  });
+});
+
+// the same cases as crates/engine/tests/make_unique_sample.rs
+describe('make unique as sample in the mock', () => {
+  async function setup(change: Partial<Clip> = {}) {
+    const be = new MockBackend();
+    await be.projectNew();
+    const r = await be.importAudio({ paths: ['C:\\loops\\guitar.wav'], track: 0, beat: 0 });
+    const a = (await be.getState()).project.clips.find(c => c.id === r.clipIds[0])!;
+    const cut = { ...a, offset: 2, len: 4, ...change };
+    await be.applyOps([{ op: 'putClips', clips: [cut, { ...a, id: 70001, start: 32 }] }]);
+    return { be, src: r.sourceIds[0], cut };
+  }
+  const project = async (be: MockBackend) => (await be.getState()).project;
+
+  it('writes only the part the clip plays, for this clip alone, in one undo step', async () => {
+    const { be, src, cut } = await setup();
+    const before = structuredClone(await project(be));
+    const { sourceId } = await be.makeUniqueSample(cut.id);
+    const p = await project(be), spb = 60 / p.bpm;
+    const made = p.sources.find(s => s.id === sourceId)!, old = p.sources.find(s => s.id === src)!;
+    expect(made).toMatchObject({ name: 'guitar #2', path: 'C:\\loops\\guitar 2.wav', sr: old.sr, ch: old.ch });
+    expect(made.dur).toBeCloseTo(4 * spb, 9);
+    expect(old).toEqual(before.sources.find(s => s.id === src));
+    expect(p.tracks).toEqual(before.tracks);
+    const c = p.clips.find(c => c.id === cut.id)!;
+    expect(c).toMatchObject({ ref: sourceId, track: 0, start: 0, len: 4, fadeIn: 0.004, fadeOut: 0.004 });
+    expect(c.offset).toBeCloseTo(0, 9);
+    expect(p.clips.find(c => c.id === 70001)).toEqual(before.clips.find(c => c.id === 70001));
+    const a = Math.round(2 * spb * 100) * 2;
+    const part = (await be.sourcePeaks(src)).slice(a, a + 40);
+    expect([...(await be.sourcePeaks(sourceId)).slice(0, 40)]).toEqual([...part]);
+    await be.undo();
+    const back = await project(be);
+    expect({ ...back, nextId: before.nextId }).toEqual(before);
+    await be.redo();
+    expect((await project(be)).clips.find(c => c.id === cut.id)!.ref).toBe(sourceId);
+  });
+  it('keeps stretch, reverse, pitch and level as the clip\'s settings', async () => {
+    const set = { stretch: 1.5, rev: true, pitch: 3, gain: -4, pan: 0.5 };
+    const { be, src, cut } = await setup(set);
+    const { sourceId } = await be.makeUniqueSample(cut.id);
+    const p = await project(be), spb = 60 / p.bpm;
+    expect(p.clips.find(c => c.id === cut.id)).toMatchObject(set);
+    expect(p.sources.find(s => s.id === sourceId)!.dur).toBeCloseTo(4 * spb / 1.5, 9);
+    // reversed, the part is measured from the end of the recording
+    const all = await be.sourcePeaks(src, false, true), a = Math.round(2 * spb / 1.5 * 100) * 2;
+    const part = await be.sourcePeaks(sourceId, false, true);
+    let worst = 0;
+    for (let i = 8; i < 80; i++) worst = Math.max(worst, Math.min(...[-4, -2, 0, 2, 4].map(d => Math.abs(part[i] - all[a + i + d]))));
+    expect(worst).toBeLessThan(0.02);
+  });
+  it('moves warp markers and pitch edits with the part', async () => {
+    const { be, cut } = await setup();
+    const spb = 60 / (await project(be)).bpm;
+    const warp = [{ at: 0.5 * spb, to: 0.5 * spb }, { at: 3 * spb, to: 3.5 * spb }];
+    await be.applyOps([{ op: 'putClips', clips: [{ ...cut, warp }] }]);
+    await be.makeUniqueSample(cut.id);
+    const c = (await project(be)).clips.find(c => c.id === cut.id)!;
+    expect(c.warp).toHaveLength(1);
+    expect(c.warp![0].to).toBeCloseTo(1.5 * spb, 6);
+  });
+  it('refuses what it cannot do and changes nothing', async () => {
+    const { be } = await setup();
+    const before = structuredClone(await project(be));
+    await expect(be.makeUniqueSample(999999)).rejects.toThrow('no such clip');
+    const pat = { ...before.clips[0], id: 70009, kind: 'pat' as const, ref: before.patterns[0].id, start: 64 };
+    await be.applyOps([{ op: 'putClips', clips: [pat] }]);
+    const now = structuredClone(await project(be));
+    await expect(be.makeUniqueSample(70009)).rejects.toThrow('only an audio clip');
+    expect(await project(be)).toEqual(now);
   });
 });
 

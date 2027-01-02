@@ -219,7 +219,7 @@
             <li><strong>Keep pitch</strong> changes only the speed. Use it for vocals and melodic loops.</li>
             <li><strong>Resample</strong> changes speed and pitch together, like a record played faster or slower.</li>
           </ul>
-          <p>If you know the length you want, open the <strong>Length</strong> menu and pick 1 or 2 beats, or 1, 2, 3, 4 or 8 bars, instead of dragging. Each choice shows how long it lasts at the project tempo; a length that needs more than a 4× stretch is greyed out. <strong>Reverse</strong> plays the audio backward.</p>
+          <p>If you know the length you want, open the <strong>Length</strong> menu and pick 1 or 2 beats, or 1, 2, 3, 4 or 8 bars, instead of dragging. Each choice shows how long it lasts at the project tempo; a length that needs more than a 4× stretch is greyed out. For any other length, such as 3 or 7 beats, choose <strong>Other length…</strong>, type the number of beats (2.5 works too) and press <kbd>Enter</kbd>. <strong>Reverse</strong> plays the audio backward.</p>
           <figure class="annotated-shot">
             <div class="shot-frame">
               <a class="shot" href="images/audio-edit-sample-editor.webp"><img src="images/audio-edit-sample-editor.webp" width="837" height="716" alt="Sample editor of an audio clip with its waveform, Reverse, the stretch method and the Length menu." loading="lazy"></a>
@@ -237,8 +237,19 @@
               </ol>
             </figcaption>
           </figure>
-          <div class="note"><p>The Sample editor's settings belong to the sound, so every clip of the same file changes with them. To change one clip only, choose <strong>Make unique</strong> in its menu first.</p></div>
+          <div class="note"><p>The Sample editor's settings belong to the sound, so every clip of the same file changes with them. To change one clip only, choose <strong>Make unique</strong> or <strong>Make unique as sample</strong> in its menu first.</p></div>
           <p>A <strong>Keep pitch</strong> stretch is rendered in the background; until it is ready, the clip plays resampled. If rendering fails, the clip menu shows <strong>Stretch failed — plays resampled</strong>. Check for it before you export.</p>
+          <h3 id="drag-part">Place the selected part again</h3>
+          <p>To use the same phrase somewhere else, drag the bright part of the waveform out of the Sample editor and drop it on a Playlist track. The new clip starts at the grid line under the pointer (hold <kbd>Alt</kbd> to place it freely), plays exactly the selected part and has the same stretch, pitch and fades. The clip you dragged from does not change.</p>
+          <p>Move the Sample editor aside if it covers the place you want. Dropping outside the Playlist or pressing <kbd>Esc</kbd> while you drag places nothing. It works from a Sampler channel's waveform too. If the tuned region would need a stretch outside ¼×–4×, the drop is refused. Choose a closer length and try again. A comp's takes cannot be dragged this way.</p>
+          <h3 id="make-unique-sample">Turn one clip into a sample of its own</h3>
+          <p>To keep only the part a clip plays, right-click its name bar and choose <strong>Make unique as sample</strong>. Synkopa writes that part to a new audio file in the project and the clip plays it from then on, on the same track.</p>
+          <ul>
+            <li>The new file keeps the sample rate and the channels of the original and loses no quality. Mixer effects are not recorded into it.</li>
+            <li>Stretch, pitch, volume, reverse and fades remain editable. The file may include extra audio at the edges for stretching, drift correction or drawn pitch curves. Re-rendered audio can differ slightly at the edges.</li>
+            <li>The original file and its other clips do not change. For two continuous halves of a split, move the clip away from its neighbour first to avoid changing the sound at the join. <kbd>Ctrl</kbd> + <kbd>Z</kbd> puts the clip back on the original.</li>
+          </ul>
+          <p><strong>Make unique</strong> is different: it moves the clip to a new track, and the clip keeps playing the same region of the original file.</p>
           <h3 id="warp-markers">Line up single hits with warp markers</h3>
           <p>A live drum take or a vocal that rushes in one place and drags in another will not sit on the grid with one stretch. A <dfn>warp marker</dfn> pins a moment of the audio, such as a snare hit, so you can drag that moment onto the beat; the audio between markers speeds up or slows down to fit, without changing pitch.</p>
           <ol>

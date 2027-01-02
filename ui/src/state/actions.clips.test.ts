@@ -206,6 +206,22 @@ it('Make unique isolates later note edits and restores the original link on undo
   expect(store.S.project.patterns.some(p => p.id === copy)).toBe(false);
 });
 
+it('Make unique as sample selects the clip and its new source, and a refusal says why', async () => {
+  const { clipIds, sourceIds } = await mock.importAudio({ paths: ['Guitar Loop.wav'], track: 3, beat: 20 });
+  await sync();
+  await A.makeUniqueSample(clipIds[0]);
+  const clip = store.S.project.clips.find(c => c.id === clipIds[0])!;
+  expect(clip.ref).not.toBe(sourceIds[0]);
+  expect(ui.U.sel).toEqual(clipIds);
+  expect(ui.U.cur).toMatchObject({ kind: 'audio', ref: clip.ref });
+  expect(ui.U.readout).toContain('Guitar Loop #2');
+
+  const pat = store.S.project.clips.find(c => c.kind === 'pat')!, before = store.plain(store.S.project.clips);
+  await A.makeUniqueSample(pat.id);
+  expect(ui.U.readout).toContain('only an audio clip');
+  expect(store.plain(store.S.project.clips)).toEqual(before);
+});
+
 it('Merge pattern clips replaces the selected pattern clips with one clip in one undo step', async () => {
   const pats = store.S.project.clips.filter(c => c.kind === 'pat' && store.S.project.patterns.find(p => p.id === c.ref)?.notes.length);
   expect(pats.length).toBeGreaterThanOrEqual(2);

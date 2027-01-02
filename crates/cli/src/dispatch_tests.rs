@@ -267,6 +267,10 @@ fn clip_verbs_take_comma_lists_and_demand_their_ids() {
     assert_eq!(c, "make_unique");
     assert_eq!(v, json!({ "clipIds": [1, 2, 3] }));
     assert!(usage_of(&["make-unique", "--clip", "1,x"]).contains("--clip takes clip ids"));
+    let (c, v) = sent_for(&["make-unique", "--clip", "5", "--as-sample"]);
+    assert_eq!(c, "make_unique_sample");
+    assert_eq!(v, json!({ "clipId": 5 }));
+    assert_eq!(usage_of(&["make-unique", "--clip", "1,2", "--as-sample"]), "--as-sample takes one clip");
     let (c, v) = sent_for(&["export-in-place", "--clip", "1,2"]);
     assert_eq!(c, "export_in_place");
     assert_eq!(v, json!({ "clipIds": [1, 2] }));
