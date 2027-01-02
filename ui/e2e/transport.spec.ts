@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { VOL_UNITY } from '../src/api/types';
-import { boxStays, centre, drag, expect, MOD, pollEngine, test, toolbarSettled } from './fixtures';
+import { boxStays, centre, drag, expect, MOD, playing, pollEngine, test, toolbarSettled } from './fixtures';
 
 test.describe('Transport', () => {
   test('the playheads, the position slider and the meters stand where the song and its level are', async ({ app }) => {
@@ -189,6 +189,23 @@ test.describe('Transport', () => {
     await pollEngine(app, s => s.transport.playing).toBe(true);
     await app.keyboard.press('Space');
     await pollEngine(app, s => s.transport.playing).toBe(false);
+  });
+
+  test('Play keeps its pause bars when Record is armed mid-song', async ({ app }) => {
+    const play = app.locator('[data-act="play"]'), icon = play.locator('path');
+    await app.getByRole('button', { name: 'SONG', exact: true }).click();
+    const triangle = await icon.getAttribute('d');
+    await play.click();
+    await playing(app, false);
+    const bars = await icon.getAttribute('d');
+    expect(bars).not.toBe(triangle);
+
+    await app.locator('.toolbar button.rec').click();
+    await playing(app, true);
+    await expect(icon).toHaveAttribute('d', bars!);
+    await play.click();
+    await pollEngine(app, s => s.transport.playing).toBe(false);
+    await expect(icon).toHaveAttribute('d', triangle!);
   });
 
   test('Play pauses the song in place and goes on from there; Stop goes back to the start marker', async ({ app }) => {

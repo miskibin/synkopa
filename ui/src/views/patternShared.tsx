@@ -144,7 +144,7 @@ export function chanMenu(c: Channel, x: number, y: number, clipboardItems: MenuI
       say(t('b.pe.unfrozeSay', { name: c.name }));
     } } as MenuItem] : []),
     { t: 'item', label: c.func?.layer ? 'Instrument Patcher…' : 'Wrap in Patcher', disabled: !!c.midiOut || !!c.frozen, act: () => c.func?.layer ? openLayers(c) : void makePatch(undefined, c) },
-    { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => { const was = chanWin(); if (replaceChannel(c, p)) showChannelWindow(c.id, was); }, findFrom(opener => void openNebula(c.id, opener)), c) },
+    { t: 'sub', label: t('b.pe.replace'), items: instrumentItems(p => { const was = chanWin(c.id); if (replaceChannel(c, p)) showChannelWindow(c.id, was); }, findFrom(opener => void openNebula(c.id, opener)), c) },
     ...clipboardItems,
     { t: 'sep' },
     { t: 'chips', label: t('b.pe.fillEvery'), options: fills.map(({ step }) => String(step)), active: -1,

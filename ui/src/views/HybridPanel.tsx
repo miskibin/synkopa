@@ -16,6 +16,7 @@ import { t, tName } from '../lib/i18n';
 import { pFmt, pNorm, pVal } from '../lib/presets';
 import { catalogFor, clampSynth, hybridLayerName, withMacroName, withSynthParam } from '../lib/synth';
 import { autoTweak, captureArmed, capturePair, noteManualTweak } from '../state/automation';
+import { onInstrumentLocate } from '../state/locate';
 import { commit, Gesture } from '../state/edit';
 import { chanOp, hybridInstrument, hybridSampleFile, hybridSampleSource } from '../state/pattern';
 import { plain, S } from '../state/store';
@@ -35,21 +36,10 @@ type SrcTab = 'inst' | 'tex' | 'own';
 /** Hybrid section accents (styles.css `.face-prism`). */
 const C_SRC = 'var(--hy-source)', C_MAC = 'var(--hy-macro)', C_SCULPT = 'var(--hy-source)', C_LAYER = 'var(--hy-source)', C_GRAIN = 'var(--hy-macro)';
 
-const [view, setView] = createSignal<View>('play');
-/** The shown view (tests, Locate). */
-export const hybridPanelView = view;
-export const setHybridPanelView = setView;
-
 /** Parameters only the Play view shows (macros, Sculpt). */
 const PLAY_ONLY = /^(macro[1-4]|hy_(balance|tone|space|env))$/;
 /** Parameters shown in both views. */
 const BOTH = /^(v_glide|fx_out|v_mode)$/;
-/** Locate: bring up the view that shows the parameter; one in both views keeps the current one. */
-export function showHybridParam(param: string): void {
-  if (BOTH.test(param)) return;
-  setView(PLAY_ONLY.test(param) ? 'play' : 'edit');
-}
-
 /** `side`: the channel's root knob, beside Output in the top bar. */
 export function HybridPanel(props: { c: Channel; toolbar?: HTMLDivElement; side?: JSX.Element }) {
   const cat = () => (S.catalog?.hybrid ? catalogFor(S.catalog, props.c) : undefined);
@@ -73,12 +63,17 @@ function Panel(props: { cat: SynthCatalog; hc: HybridCatalog; c: Channel; toolba
   const ctx = synthCtx(props);
   const ch = () => ctx.ch() as HyCh;
   const pr = synthPresets(props.cat, ctx.ch);
+  const [view, setView] = createSignal<View>('play');
+  let root!: HTMLDivElement;
+  onInstrumentLocate('synth', () => ch().id, param => {
+    if (!BOTH.test(param)) setView(PLAY_ONLY.test(param) ? 'play' : 'edit');
+  });
   const Toolbar = () => (
     <div class="hyb-top face-prism" onDblClick={e => e.stopPropagation()}>
       <span class="hyb-plate" aria-hidden="true">Hybrid</span>
       <div class="syn-preset">
         <button class="arrow" title={t('b.sp.prev')} onClick={() => pr.step(-1)}>‹</button>
-        <button class="name" title={t('b.hx.presetTip')} onClick={() => { setView('play'); queueMicrotask(() => document.querySelector<HTMLInputElement>('.hyb-browse .fxp-search input')?.focus()); }}>
+        <button class="name" title={t('b.hx.presetTip')} onClick={() => { setView('play'); queueMicrotask(() => root.querySelector<HTMLInputElement>('.hyb-browse .fxp-search input')?.focus()); }}>
           <span class="ell">{pr.presetName() ? tName(pr.presetName()!) : t('b.sp.custom')}</span>
         </button>
         <button class="arrow" title={t('b.sp.next')} onClick={() => pr.step(1)}>›</button>
@@ -95,7 +90,7 @@ function Panel(props: { cat: SynthCatalog; hc: HybridCatalog; c: Channel; toolba
     </div>
   );
   return (
-    <div class={['hyb face face-prism', { 'syn-dragging': dragSrc() != null }]} data-hybrid-view={view()}>
+    <div class={['hyb face face-prism', { 'syn-dragging': dragSrc() != null }]} ref={root} data-hybrid-view={view()}>
       <Show when={props.toolbar} fallback={<Toolbar />}>
         {host => <Portal mount={host()}><Toolbar /></Portal>}
       </Show>

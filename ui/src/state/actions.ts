@@ -708,7 +708,7 @@ export function afterProjectLoad() {
   batch(() => {
     // back where this project was last saved (FL): its pattern, channel and start marker; else the first ones
     const v = viewFor(loadProjViews(), S.path, S.project, TOTAL);
-    setU({ sel: [], chSel: [], srcSel: [], plugs: [], editor: null, start: v.start, paused: null, menu: null, mixMulti: [], trackSel: [], trackAnchor: null });
+    setU({ sel: [], chSel: [], srcSel: [], channelWins: [], plugs: [], editor: null, start: v.start, paused: null, menu: null, mixMulti: [], trackSel: [], trackAnchor: null });
     const m = S.project.inserts[1] ?? S.project.inserts[0];
     if (m) setU({ mixSel: m.id, fxSel: m.fx[0]?.id ?? null });
     setU({ cur: v.pat != null ? { kind: 'pat', ref: v.pat, clipId: null } : null, pat: v.pat, selCh: v.selCh });
@@ -1561,7 +1561,8 @@ export function tuckBelow(z: number) {
 export function tuckOnClick(e: PointerEvent) {
   if (e.button !== 0) return;
   // the docked Mixer's effect windows belong to it: muting, selecting or adjusting a strip keeps the EQ you are listening to
-  if ((e.target as Element | null)?.closest?.('.mixdock, .browser, .pl-backdrop')) return;
+  // Opening a second instrument from a docked Rack or a linked Playlist header keeps the first visible.
+  if ((e.target as Element | null)?.closest?.('.mixdock, .browser, .pl-backdrop, .rackwin .cname, [data-instrument-channel]')) return;
   const sx = e.clientX, sy = e.clientY, z = U.zTop;
   const done = (ev: PointerEvent) => {
     window.removeEventListener('pointerup', done, true); window.removeEventListener('pointercancel', done, true);
