@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures';
 
-for (const [language, name, label] of [['de', 'Deutsch', 'Sprache'], ['ru', 'Русский', 'Язык'], ['es', 'Español', 'Idioma'], ['fr', 'Français', 'Langue']]) {
+for (const [language, name, label] of [['de', 'Deutsch', 'Sprache'], ['ru', 'Русский', 'Язык'], ['es', 'Español', 'Idioma'], ['fr', 'Français', 'Langue'], ['zh', '简体中文', '语言']]) {
   // the narrowest supported width: what fits there fits on a wider window too
   test(`${name} fits the settings and menus at 960px and survives a restart`, async ({ app }, testInfo) => {
     // reloading the app costs a second cold page load, which can take 20 s+ on a CI runner

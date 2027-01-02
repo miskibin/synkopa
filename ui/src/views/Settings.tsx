@@ -285,6 +285,7 @@ function GeneralSection() {
             <option value="ru">Русский</option>
             <option value="es">Español</option>
             <option value="fr">Français</option>
+            <option value="zh">简体中文</option>
           </select></div>
         </Row>
       </div>

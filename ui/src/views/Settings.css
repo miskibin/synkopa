@@ -69,7 +69,7 @@
 }
 [data-flag="en"]::before { content: '🇬🇧' / ''; }
 [data-flag="pl"]::before { content: '🇵🇱' / ''; }
-[data-flag="de"]::before, [data-flag="ru"]::before, [data-flag="es"]::before, [data-flag="fr"]::before {
+[data-flag="de"]::before, [data-flag="ru"]::before, [data-flag="es"]::before, [data-flag="fr"]::before, [data-flag="zh"]::before {
   content: '';
   width: 16px;
   height: 11px;
@@ -79,6 +79,7 @@
 [data-flag="ru"]::before { background: linear-gradient(white 33.33%, #1644a2 33.33% 66.67%, #cf2534 66.67%); }
 [data-flag="es"]::before { background: linear-gradient(#aa151b 25%, #f1bf00 25% 75%, #aa151b 75%); }
 [data-flag="fr"]::before { background: linear-gradient(90deg, #0055a4 33.33%, #fff 33.33% 66.67%, #ef4135 66.67%); }
+[data-flag="zh"]::before { background: #de2910 url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMCAyMCIgd2lkdGg9IjE2IiBoZWlnaHQ9IjExIj48cmVjdCB3aWR0aD0iMzAiIGhlaWdodD0iMjAiIGZpbGw9IiNERTI5MTAiLz48cG9seWdvbiBmaWxsPSIjRkZERTAwIiBwb2ludHM9IjUuMDAwLDIuMDAwIDUuNjc0LDQuMDczIDcuODUzLDQuMDczIDYuMDkwLDUuMzU0IDYuNzYzLDcuNDI3IDUuMDAwLDYuMTQ2IDMuMjM3LDcuNDI3IDMuOTEwLDUuMzU0IDIuMTQ3LDQuMDczIDQuMzI2LDQuMDczIi8+PHBvbHlnb24gZmlsbD0iI0ZGREUwMCIgcG9pbnRzPSI5LjE0MywyLjUxNCA5LjYyMCwxLjk2NiA5LjI0NiwxLjM0MyA5LjkxNCwxLjYyOCAxMC4zOTEsMS4wODAgMTAuMzI4LDEuODAzIDEwLjk5NiwyLjA4OCAxMC4yODgsMi4yNTEgMTAuMjI0LDIuOTc1IDkuODUxLDIuMzUyIi8+PHBvbHlnb24gZmlsbD0iI0ZGREUwMCIgcG9pbnRzPSIxMS4wMTAsNC4xNDEgMTEuNjYyLDMuODIxIDExLjU2MCwzLjEwMiAxMi4wNjUsMy42MjQgMTIuNzE4LDMuMzA0IDEyLjM3OCwzLjk0NiAxMi44ODQsNC40NjcgMTIuMTY4LDQuMzQzIDExLjgyOSw0Ljk4NSAxMS43MjYsNC4yNjYiLz48cG9seWdvbiBmaWxsPSIjRkZERTAwIiBwb2ludHM9IjExLjAzOCw2LjcyNSAxMS43NjUsNi42OTkgMTEuOTY0LDYuMDAxIDEyLjIxMyw2LjY4MyAxMi45MzksNi42NTcgMTIuMzY3LDcuMTA1IDEyLjYxNiw3Ljc4NyAxMi4wMTQsNy4zODIgMTEuNDQyLDcuODMwIDExLjY0MSw3LjEzMSIvPjxwb2x5Z29uIGZpbGw9IiNGRkRFMDAiIHBvaW50cz0iOS4yMTksOC4zNzUgOS44OTksOC42MzIgMTAuMzUzLDguMDY0IDEwLjMxOSw4Ljc5MCAxMC45OTksOS4wNDYgMTAuMjk4LDkuMjM5IDEwLjI2NSw5Ljk2NCA5Ljg2NSw5LjM1NyA5LjE2NSw5LjU1MCA5LjYxOCw4Ljk4MiIvPjwvc3ZnPg==") no-repeat 0 0 / 16px 11px; }
 .setdlg .setpane .form select.setlanguage { padding-left: 35px; }
 
 
