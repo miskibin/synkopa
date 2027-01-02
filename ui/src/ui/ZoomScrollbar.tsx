@@ -66,11 +66,8 @@ export function ZoomScrollbar(props: {
   onCleanup(() => cancelAnimationFrame(raf));
   const thumb = createMemo(() => thumbOf(props.range(), props.limits().total, L(), MIN_THUMB));
   // it moves on every frame of a scroll: written as `top` / `left`, each one laid out and painted the window again
-  let move: ((x: number) => void) | null = null;
-  effect(() => {
-    const { x } = thumb();
-    (move ??= glider(thumbEl, v => `translate${vert ? 'Y' : 'X'}(${v}px)`, GLIDE_PX))(x);
-  });
+  const move = glider(() => thumbEl, v => `translate${vert ? 'Y' : 'X'}(${v}px)`, GLIDE_PX);
+  effect(() => move(thumb().x));
   const at = (e: PointerEvent | WheelEvent) => { const r = el.getBoundingClientRect(); return vert ? e.clientY - r.top : e.clientX - r.left; };
 
   const down = (e: PointerEvent) => {

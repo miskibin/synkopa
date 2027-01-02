@@ -304,14 +304,14 @@ function SampleWave(props: WaveProps) {
   onMount(() => {
     const observer = new ResizeObserver(() => { dirty = true; });
     observer.observe(box);
-    let moveLine: ((x: number) => void) | null = null;
+    const moveLine = glider(() => line, v => `translateX(${v}px)`, GLIDE_PX);
     const stop = addFrameTask(() => {
       if (epoch !== theme.epoch) { epoch = theme.epoch; dirty = true; }
       if (dirty) { dirty = false; draw(); }
       if (!props.previewPosition) return;
       const pos = props.previewPosition();
       line.style.opacity = pos == null ? '0' : '1';
-      if (pos != null) (moveLine ??= glider(line, v => `translateX(${v}px)`, GLIDE_PX))(pos * box.clientWidth);
+      if (pos != null) moveLine(pos * box.clientWidth);
     });
     onCleanup(() => { observer.disconnect(); stop(); releaseCanvases(canvas, layer); });
   });

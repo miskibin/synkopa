@@ -74,7 +74,7 @@ export function SongPos() {
   let shown = -1;
   onMount(() => {
     // `head` is as wide as the track, with the handle at its left end: moved by a share of its own width
-    const moveHead = glider(head, f => `translateX(${f * 100}%)`), moveFill = glider(fill, f => `scaleX(${f})`);
+    const moveHead = glider(() => head, f => `translateX(${f * 100}%)`), moveFill = glider(() => fill, f => `scaleX(${f})`);
     onCleanup(addFrameTask(() => {
       const s = position(), d = drag();
       const f = Math.round(clamp((d ?? s.at) / len(), 0, 1) * 2000) / 2000;

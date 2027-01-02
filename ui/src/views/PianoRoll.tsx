@@ -565,7 +565,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     if (v !== recSeen) { recSeen = v; setRecV(x => x + 1); }
   })));
   const phX = (v: number) => `translateX(${v}px)`;
-  let phMoves: { el: HTMLElement; roll: (x: number) => void; ruler: (x: number) => void } | null = null;
+  const movePhead = glider(() => phead, phX, GLIDE_PX), movePhRuler = glider(() => phRuler, phX, GLIDE_PX);
   onMount(() => onCleanup(addFrameTask(() => {
     const p = curPat(); if (!p || !phead || !U.rollWin || U.mixView || scoreMode()) return;
     const b = patPlayhead(p);
@@ -580,8 +580,7 @@ function Roll(props: { z: number; docked?: boolean }) {
     }
     const x = rollX(geo(), b * 4);
     phead.style.opacity = phRuler.style.opacity = x >= KW ? '0.85' : '0';
-    if (phMoves?.el !== phead) phMoves = { el: phead, roll: glider(phead, phX, GLIDE_PX), ruler: glider(phRuler, phX, GLIDE_PX) };
-    phMoves.roll(Math.round(x)); phMoves.ruler(Math.round(x) - KW);
+    movePhead(Math.round(x)); movePhRuler(Math.round(x) - KW);
   })));
   /** Where the pointer last was over the grid (canvas px), for zooming around it; null = outside. */
   let ptr: { x: number; y: number } | null = null;

@@ -149,7 +149,7 @@ export function Toolbar() {
   });
   let inHold = 0, lastInScale = -1, lastInBg = '';
   onMount(() => {
-    let moveIn: ((v: number) => void) | null = null, moveEl: HTMLElement | null = null;
+    const moveIn = glider(() => inEl, v => `scaleX(${v})`);
     const stop = addFrameTask(() => {
       if (!inEl) return;
       const next = Math.max(tele.frame.inLevel, inHold * 0.9);
@@ -157,8 +157,7 @@ export function Toolbar() {
       const scale = Math.round(Math.min(1, Math.sqrt(inHold)) * 1000) / 1000;
       if (scale !== lastInScale) {
         lastInScale = scale; wakeFrames();
-        if (moveEl !== inEl) { moveEl = inEl; moveIn = glider(inEl, v => `scaleX(${v})`); }
-        moveIn!(scale);
+        moveIn(scale);
       }
       const bg = inHold > 0.89 ? 'var(--red)' : inHold > 0.5 ? 'var(--amber)' : 'var(--green)';
       if (bg !== lastInBg) {
@@ -1023,7 +1022,7 @@ function MasterOut() {
   let l!: HTMLDivElement, r!: HTMLDivElement;
   let hl = -1, hr = -1;
   onMount(() => {
-    const cover = (v: number) => `scaleX(${v})`, moveL = glider(l, cover), moveR = glider(r, cover);
+    const cover = (v: number) => `scaleX(${v})`, moveL = glider(() => l, cover), moveR = glider(() => r, cover);
     onCleanup(addFrameTask(() => {
       const e = tele.frame.ins.get(0);
       const nl = Math.max(e?.l ?? 0, hl * 0.9), nr = Math.max(e?.r ?? 0, hr * 0.9);
@@ -1083,7 +1082,7 @@ function CpuMeter() {
   const [load, setLoad] = createSignal(0);
   const off = () => audioStatus()?.running === false;
   onMount(() => {
-    const move = glider(bar, v => `scaleX(${v})`);
+    const move = glider(() => bar, v => `scaleX(${v})`);
     onCleanup(addFrameTask(now => {
       const c = Math.max(0, tele.frame.cpu || 0);
       // the engine already peak-holds per callback; this keeps a spike visible between frames
