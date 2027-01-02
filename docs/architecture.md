@@ -1215,7 +1215,8 @@ u32 rec             // 0, or 1 followed by:
 f64 patBeat         // beats into the pattern the loop preview plays; −1 = stopped (decoders treat a missing field as −1)
 u32 underruns       // output underruns since the engine started: callbacks slower than their period + driver xruns (missing = 0)
 u32 nCol  × { u32 masker, u32 protect, f32 lo, f32 hi,         // mix assistant collisions (missing = none), worst first:
-              f32 center, f32 overlap, f32 keyDb }              // Hz, Hz, Hz, 0..1, the protected insert's recent peak dBFS in lo..hi
+              f32 center, f32 overlap, f32 keyDb }              // Hz, Hz, Hz, 0..1, the protected insert's recent peak dBFS in lo..hi;
+                                                              // nCol = 0xffffffff: the last list stands (one goes out when it changed, to a new subscriber, and once a second: a frame can be lost)
 f64 patCount        // beats of count-in left before the pattern loop starts (a PAT-mode recording); 0 = none (missing = 0)
 u32 patRec          // 0, or 1 followed by the PAT-mode recording's notes so far (`Engine::pat_rec_frame`):
     u32 pattern, u32 serial, u32 offset,                        // take `serial`; `done` starts at index `offset` of the take

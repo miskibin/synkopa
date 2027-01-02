@@ -61,7 +61,7 @@ describe('compared pairs (port of masking.rs compared_pairs)', () => {
 });
 
 describe('telemetry: collisions', () => {
-  const frame = (collisions: Collision[]) => encodeFrame({ seq: 1, beat: 0, playing: true, recording: false, previewing: false, inLevel: 0, previewPos: -1, cpu: 0, ins: [], fx: [], rec: null, collisions });
+  const frame = (collisions: Collision[] | null) => encodeFrame({ seq: 1, beat: 0, playing: true, recording: false, previewing: false, inLevel: 0, previewPos: -1, cpu: 0, ins: [], fx: [], rec: null, collisions });
 
   it('round-trips and keeps the same array while nothing moved', () => {
     const d = new TelemetryDecoder();
@@ -77,6 +77,18 @@ describe('telemetry: collisions', () => {
     expect(d.frame.collisions).toHaveLength(0);
   });
 
+  it('keeps the list while a frame says it stands', () => {
+    const d = new TelemetryDecoder();
+    d.decode(frame([KICK_808]));
+    const first = d.frame.collisions;
+    expect(first).toHaveLength(1);
+    const snapshot = first.map(c => ({ ...c }));
+    expect(d.decode(frame(null))).toBe(true);
+    expect(d.frame.collisions).toBe(first);
+    expect(d.frame.collisions).toEqual(snapshot);
+    expect(d.decode(frame([]))).toBe(true);
+    expect(d.frame.collisions).toEqual([]);
+  });
   it('reads an older frame without the section as no collisions', () => {
     const d = new TelemetryDecoder();
     const buf = frame([]);

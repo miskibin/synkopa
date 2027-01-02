@@ -506,6 +506,93 @@ fn a_live_stream_reports_what_it_played_and_stops_when_switched_off() {
     assert!(!e.shared().assist.load(std::sync::atomic::Ordering::Relaxed), "the audio thread stops tapping");
 }
 
+/// The report is derived again only for new audio or a new routing: deriving it on every tick kept
+/// a stopped app busy (#933).
+#[test]
+fn a_report_stands_until_something_new_is_heard() {
+    let p = two_inserts();
+    let mut d = listen(&p, 8.0);
+    assert!(d.take_changed());
+    let found = d.collisions();
+    assert!(!found.is_empty());
+    assert!(!d.take_changed(), "nothing was heard since");
+    d.push(1, &[0.0; 64]);
+    assert!(!d.take_changed(), "not enough for an analysis");
+    assert_eq!(d.collisions(), found);
+    d.push(1, &[0.0; 4096]);
+    assert!(d.take_changed());
+    assert!(!d.take_changed());
+    d.configure(&p);
+    assert!(d.take_changed(), "the pairs to compare may be others now");
+}
+
+/// The collisions of a telemetry frame: how many it carries, `None` when it says "as before".
+fn frame_collisions(f: &[u8]) -> Option<u32> {
+    let u32_at = |o: usize| u32::from_le_bytes(f[o..o + 4].try_into().unwrap());
+    let fx = 36 + u32_at(32) as usize * 20;
+    assert_eq!((u32_at(fx), u32_at(fx + 4)), (0, 0), "no watched effect, no take");
+    // the pattern position and the underruns come before the count
+    Some(u32_at(fx + 8 + 8 + 4)).filter(|&n| n != u32::MAX)
+}
+
+/// Telemetry carries the collisions when they changed and about once a second, not in each of its
+/// 60 frames a second: a receiver that lost a frame is soon right again. A new subscriber (a
+/// reloaded UI) gets the whole list.
+#[test]
+fn a_frame_carries_the_collisions_when_they_change_and_once_a_second() {
+    let p = wave_engine::demo::obsidian_project();
+    let e = engine(p);
+    let mut rt = e.create_rt(48000.0, 512);
+    let (mut l, mut r) = (vec![0f32; 512], vec![0f32; 512]);
+    let subscribe = || {
+        let seen = Arc::new(std::sync::Mutex::new(vec![]));
+        let to = seen.clone();
+        e.set_frame_sink(Some(Box::new(move |f| to.lock().unwrap().push(frame_collisions(&f)))));
+        move || std::mem::take(&mut *seen.lock().unwrap())
+    };
+    let wait = || std::thread::sleep(std::time::Duration::from_millis(300));
+    let seen = subscribe();
+    wait();
+    let first = seen();
+    assert_eq!(first[0], Some(0), "a subscriber starts from the whole list");
+    assert!(first.len() > 2 && first[1..].iter().flatten().count() <= 1, "{first:?}");
+
+    e.play(64.0);
+    for blk in 0..(28 * 48000 / 512) {
+        rt.process(&mut l, &mut r, None);
+        if blk % 8 == 7 {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            if !e.collisions().is_empty() {
+                break;
+            }
+        }
+    }
+    e.stop().unwrap();
+    for _ in 0..8 {
+        rt.process(&mut l, &mut r, None);
+    }
+    wait();
+    let n = e.collisions().len() as u32;
+    assert!(n > 0);
+    assert_eq!(seen().into_iter().flatten().last(), Some(n), "the UI has what the engine reports");
+    // one frame in sixty, counted in frames so that a busy machine changes nothing
+    let mut stopped = vec![];
+    while stopped.len() < 150 {
+        wait();
+        stopped.extend(seen());
+    }
+    let sent: Vec<usize> = (0..stopped.len()).filter(|&i| stopped[i].is_some()).collect();
+    assert!(sent.len() >= 2 && sent.windows(2).all(|w| w[1] - w[0] == 60), "{sent:?}");
+    assert!(stopped.iter().flatten().all(|&x| x == n));
+
+    let seen = subscribe();
+    wait();
+    assert_eq!(seen()[0], Some(n));
+    e.set_mix_assistant(false);
+    wait();
+    assert_eq!(seen().into_iter().flatten().last(), Some(0), "switched off, the list goes");
+}
+
 /// Listening material for a review (not a check): a kick + 808 loop and the demo's 16 bars, before
 /// and after the fix. `MIX_ASSIST_OUT=dir cargo test -p wave-engine --test all mix_assistant:: -- --ignored`.
 #[test]

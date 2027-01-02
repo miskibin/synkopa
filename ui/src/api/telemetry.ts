@@ -26,6 +26,8 @@ import { SINGER_BYTES } from '../lib/choir';
 import { GUITAR_BYTES } from '../lib/guitar';
 
 export const MAGIC = 0x54564157;
+/** The collision count of a frame whose list is the last frame's. */
+const COLLISIONS_STAND = 0xffffffff;
 export const SPEC_BANDS = 128;
 export const SCOPE_LEN = 256;
 const FX_BYTES = 148 + 4 * (2 * SPEC_BANDS + 2 * SCOPE_LEN);
@@ -189,12 +191,14 @@ export class TelemetryDecoder {
       } else f.rec = null;
       f.patBeat = o + 8 <= buf.byteLength ? v.getFloat64(o, true) : -1; o += 8;
       f.underruns = o + 4 <= buf.byteLength ? v.getUint32(o, true) : 0; o += 4;
-      const nCol = o + 4 <= buf.byteLength ? v.getUint32(o, true) : 0; o += 4;
+      const sent = o + 4 <= buf.byteLength ? v.getUint32(o, true) : 0; o += 4;
+      // the engine sends the list when it changed and once a second, and a count of ffffffff while it stands
+      const nCol = sent === COLLISIONS_STAND ? 0 : sent;
       if (nCol && o + nCol * 28 > buf.byteLength) return false;
-      // usually the same few entries every frame: build a new array only when something moved
-      // by more than display precision, so readers can compare by identity
+      // while it plays the levels drift: build a new array only when something moved by more
+      // than display precision, so readers can compare by identity
       const cur = f.collisions;
-      let same = cur.length === nCol;
+      let same = sent === COLLISIONS_STAND || cur.length === nCol;
       for (let i = 0; same && i < nCol; i++) {
         const b = o + i * 28, c = cur[i];
         same = c.masker === v.getUint32(b, true) && c.protect === v.getUint32(b + 4, true)
@@ -306,7 +310,8 @@ export interface EncFrame {
   chordAuditionId?: number; chordAuditionPos?: number;
   patBeat?: number;
   underruns?: number;
-  collisions?: Collision[];
+  /** Missing = none, null = as in the frame before. */
+  collisions?: Collision[] | null;
   patCount?: number;
   patRec?: PatRecF | null;
   pianos?: { chan: number; pedal: number; strings: Uint8Array }[];
@@ -366,7 +371,7 @@ export function encodeFrame(f: EncFrame): ArrayBuffer {
   }
   v.setFloat64(o, f.patBeat ?? -1, true); o += 8;
   v.setUint32(o, (f.underruns ?? 0) >>> 0, true); o += 4;
-  v.setUint32(o, nCol, true); o += 4;
+  v.setUint32(o, f.collisions === null ? COLLISIONS_STAND : nCol, true); o += 4;
   for (const c of f.collisions ?? []) {
     v.setUint32(o, c.masker, true); v.setUint32(o + 4, c.protect, true); v.setFloat32(o + 8, c.lo, true); v.setFloat32(o + 12, c.hi, true);
     v.setFloat32(o + 16, c.center, true); v.setFloat32(o + 20, c.overlap, true); v.setFloat32(o + 24, c.keyDb, true);

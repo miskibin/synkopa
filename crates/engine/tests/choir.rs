@@ -390,7 +390,7 @@ fn ops_serde_and_automation_work_end_to_end() {
 #[test]
 fn telemetry_shows_every_singer() {
     let s = rt::Shared::new();
-    let none = telemetry::frame(1, &s, &[], None, None, &[], None);
+    let none = telemetry::frame(1, &s, &[], None, None, Some(&[]), None);
     let mut bank = choir::bank::ChoirBank::default();
     let mut c = dry(|s| {
         s.voices = 3.0;
@@ -400,7 +400,7 @@ fn telemetry_shows_every_singer() {
     run(&mut c, 0.6);
     assert!(bank.add(Box::new(c)).is_none());
     bank.publish(&s.choirs);
-    let f = telemetry::frame(2, &s, &[], None, None, &[], None);
+    let f = telemetry::frame(2, &s, &[], None, None, Some(&[]), None);
     assert_eq!(f.len(), none.len() + 8 + 3 * 8);
     let cast: Vec<&[u8]> = f[f.len() - 28..f.len() - 4].chunks(8).collect();
     for x in &cast {

@@ -371,7 +371,7 @@ fn ops_serde_and_automation_work_end_to_end() {
 #[test]
 fn binary_frame_follows_live_air_and_clears_after_a_stop() {
     let shared = rt::Shared::new();
-    let frame = || telemetry::frame(1, &shared, &[], None, None, &[], None);
+    let frame = || telemetry::frame(1, &shared, &[], None, None, Some(&[]), None);
     let empty = frame().len();
     let mut bank = wave_engine::flute::bank::FluteBank::default();
     let mut c = dry(|_| {});

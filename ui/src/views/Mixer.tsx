@@ -56,8 +56,8 @@ const meterEls = new Map<Id, [HTMLDivElement, HTMLDivElement]>();
 // colour, which slide up off it to show the RMS (the meter's body)
 type Move = (v: number) => void;
 const meterMoves = new Map<Id, { cap: [Move, Move]; cover: [Move, Move] }>();
-const capMove = (el: HTMLElement) => glider(el, v => `translateY(${(1 - v) * 100}%)`);
-const coverMove = (el: HTMLElement) => glider(el, v => `translateY(${-v * 100}%)`);
+const capMove = (el: () => HTMLElement) => glider(el, v => `translateY(${(1 - v) * 100}%)`);
+const coverMove = (el: () => HTMLElement) => glider(el, v => `translateY(${-v * 100}%)`);
 // last written [peakL, peakR, rmsL, rmsR] and last rendered quantized [pL, pR, pRL, pRR]
 const hold = new Map<Id, Float32Array>();
 const drawn = new Map<Id, Int32Array>();
@@ -389,7 +389,7 @@ function Strip(props: { m: Insert; idx: number; full: boolean; routed?: boolean;
   let fl!: HTMLDivElement, fr!: HTMLDivElement, rl!: HTMLDivElement, rr!: HTMLDivElement;
   onMount(() => {
     meterEls.set(props.m.id, [fl, fr]);
-    meterMoves.set(props.m.id, { cap: [capMove(fl), capMove(fr)], cover: [coverMove(rl), coverMove(rr)] });
+    meterMoves.set(props.m.id, { cap: [capMove(() => fl), capMove(() => fr)], cover: [coverMove(() => rl), coverMove(() => rr)] });
     hold.delete(props.m.id);
     drawn.delete(props.m.id);
   });

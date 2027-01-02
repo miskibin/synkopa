@@ -95,7 +95,7 @@ beforeEach(async () => {
   const { AppBoundary } = await import('../ui/PanelBoundary');
   render(() => <AppBoundary><App /></AppBoundary>);
   settle();
-});
+}, 30_000); // Cold import of the entire App can exceed 10 s on a busy runner.
 afterEach(async () => {
   bomb.keys.clear();
   // close what a test opened (module state outlives the render)
