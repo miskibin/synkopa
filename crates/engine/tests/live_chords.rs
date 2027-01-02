@@ -157,3 +157,23 @@ fn the_held_keys_control_outlives_the_release_check() {
     run(&mut rt, SR as usize * 13);
     assert!(run(&mut rt, BLOCK).iter().any(|v| v.abs() > 1e-3));
 }
+
+#[test]
+fn music_box_release_is_audible_before_natural_decay() {
+    for from in [From::Typing, From::Midi] {
+        let level = |release: bool| {
+            let music_box = MusicBoxState { release: 40.0, ..Default::default() };
+            let (e, mut rt) = start(ChannelSrc::MusicBox { music_box });
+            key(&e, from, 60, true);
+            run(&mut rt, BLOCK * 20);
+            if release {
+                key(&e, from, 60, false);
+            }
+            run(&mut rt, BLOCK * 20);
+            run(&mut rt, BLOCK * 8).into_iter().map(f32::abs).fold(0.0, f32::max)
+        };
+        let held = level(false);
+        assert!(held > 1e-3, "{from:?}: held Music Box control decayed");
+        assert!(level(true) < held * 0.1, "{from:?}: release did not damp the tine");
+    }
+}
