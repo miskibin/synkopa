@@ -1503,7 +1503,7 @@ impl GuitarInst {
             lean,
             speed,
             p.noise
-                * (1.0 + 1.28 * thumbnail)
+                * (1.0 + 0.49 * thumbnail)
                 * (0.70 + 1.72 * flying + 0.34 * treble + 1.21 * upright + 0.72 * edge - 1.11 * roll
                     + 0.07 * inner * prepared
                     + 0.55 * brush
@@ -1928,7 +1928,7 @@ impl GuitarInst {
             let side = (l[i] - r[i]) * 0.5;
             self.spread[0] += cross * (side - self.spread[0]);
             self.spread[1] += cross * (self.spread[0] - self.spread[1]);
-            let a = (l[i] + r[i]) * 0.5 + 0.40 * (side - self.spread[0]);
+            let a = (l[i] + r[i]) * 0.5 + 0.16 * (side - self.spread[0]);
             // The back reflection arrives on the far side of the pair.
             // Subtract the direct component of the near path to centre the image.
             let b = -self.room.back(a) * 0.46 + side * 0.56 - self.spread[0] * 0.185 + self.spread[1] * 0.085 + 0.166 * self.room.near(a)
@@ -1936,8 +1936,8 @@ impl GuitarInst {
             let [el, er] = self.early.run(a + b, a - b);
             let [dl, dr] = self.room.scatter(a + b + el * 0.27, a - b + er * 0.27);
             self.wet += (self.p.space - self.wet) * 0.002;
-            let left = a + b + self.wet * (1.04 * el + 1.24 * dl);
-            let right = a - b + self.wet * (1.04 * er + 1.24 * dr);
+            let left = a + b + self.wet * (0.73 * el + 1.21 * dl);
+            let right = a - b + self.wet * (0.73 * er + 1.21 * dr);
             let mean = (left + right) * 0.5;
             let b = (left - right) * 0.5;
             // The broad lower-middle modes radiate to both capsules.
@@ -1946,7 +1946,7 @@ impl GuitarInst {
             let u = (v + g * (b - pos)) / (1.0 + g * (0.61 + g));
             self.focus = [2.0 * u - v, pos + 2.0 * g * u];
             let b = b - 0.19 * u;
-            let diff = b * w * 0.78;
+            let diff = b * w * 0.72;
             l[i] = mean + diff;
             r[i] = mean - diff;
         }

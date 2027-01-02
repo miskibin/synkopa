@@ -81,6 +81,33 @@ fn every_string_is_in_tune() {
 }
 
 #[test]
+fn the_low_basses_carry_the_octave_and_settle_after_the_attack() {
+    // Listen across frets so a single air resonance cannot carry the whole test.
+    let mut octaves = Vec::new();
+    let mut decay = Vec::new();
+    for (string, low) in [(6, 40), (5, 45)] {
+        for key in low..low + 8 {
+            let mut g = dry(|s| {
+                s.vibrato = 0.0;
+                s.fingers = 0.0;
+                s.width = 0.0;
+            });
+            g.choose(Some(string));
+            note(&mut g, 0.0, 0.7, key, 86.0 / 127.0);
+            let x = run(&mut g, 0.58);
+            let f = 440.0 * 2f64.powf((key as f64 - 69.0) / 12.0);
+            let attack = secs(&x, 0.03, 0.12);
+            octaves.push(db(at(attack, 2.0 * f), at(attack, f)));
+            decay.push(db(rms(attack), rms(secs(&x, 0.46, 0.55))));
+        }
+    }
+    octaves.sort_by(f64::total_cmp);
+    decay.sort_by(f64::total_cmp);
+    assert!((-6.0..8.0).contains(&octaves[8]), "octave levels {octaves:?}");
+    assert!((6.0..14.0).contains(&decay[8]), "bass decay {decay:?}");
+}
+
+#[test]
 fn the_thumbnail_colours_the_string_beyond_the_initial_contact() {
     // First differences emphasize the brief edge of the attack. Keep
     // recorded hand sounds off so they cannot pass this test for us.

@@ -201,6 +201,8 @@ impl Str {
         let stop = 1.0 + 0.008 * semi.max(0.0);
         let [l0, l1, l2] = self.make.loss;
         let top = (self.sr * 0.45).min(TOP);
+        // The lowest string modes shed energy faster on the long bass strings.
+        let bass = ((171.0 - f0) / 55.0).clamp(0.0, 1.0);
         let mut lane = [[0f32; 4]; 2];
         for i in 0..MODES {
             let n = Self::number(i);
@@ -221,7 +223,7 @@ impl Str {
             // Internal friction between the winding and the core.
             let wrap = if self.make.winding > 0.0 { 1.8 * k / (0.32 + k) } else { 0.0 };
             let wood = 1.0 / (1.0 + ((hz - 236.0) / 136.0).powi(2));
-            let mut loss = (own + body + wrap) * (1.0 - 0.32 * wood) / ring;
+            let mut loss = (own + body + wrap + 3.25 * bass / n) * (1.0 - 0.32 * wood) / ring;
             let short = ((f0 - 315.) / 265.).clamp(0., 1.);
             loss += short * (if along { 1.14 } else { 3.04 }) / (1.0 + 0.38 * (n - 1.0).powi(2));
             if along {
@@ -635,7 +637,12 @@ impl Str {
         // above the plate resonance. Carry this through the same modes
         // as the note, so the colour follows the fret and dies with it.
         let wound = self.make.winding > 0.0;
-        let edge = (1.0 + 18.0 * self.thumbnail) * self.transient;
+        // Below the main plate resonance more of the sound comes from
+        // the octave and twelfth. Weight the bridge drive only, leaving
+        // the actual vibration available to the finger and other strings.
+        let bass = ((174.0 - hz) / 46.0).clamp(0., 1.);
+        let load = f32x4::ONE + f32x4::from_array([-0.16, 1.08, 0.87, 0.]) * bass;
+        let edge = (0.6 + 17.0 * self.thumbnail) * self.transient;
         let khz = hz * 0.001;
         let mut partials = [ZERO; 6];
         let partials = &mut partials[..if wound { 6 } else { 4 }];
@@ -652,9 +659,9 @@ impl Str {
             let upper = (f - f32x4::splat(3.35)) * 0.95;
             let roll = f * f / (f * f + f32x4::splat(5.5));
             // The lower partials remain audible as the sharper edge fades.
-            let low = (f - f32x4::splat(0.55)) * 4.2;
-            let warmth = f32x4::splat(4.9) / (f32x4::ONE + low * low);
-            *k = peak * 3.15 + harmonic * (warmth + roll * edge / (f32x4::ONE + upper * upper));
+            let low = (f - f32x4::splat(0.60)) * 5.25;
+            let warmth = f32x4::splat(3.2) / (f32x4::ONE + low * low);
+            *k = peak * 1.05 + harmonic * (warmth + roll * edge / (f32x4::ONE + upper * upper));
         }
         if self.pad.active() {
             for i in 0..m {
@@ -663,7 +670,7 @@ impl Str {
                 let mut sum = [ZERO; 2];
                 for q in 0..Q {
                     let (a, b) = (self.re[q], self.im[q]);
-                    sum[(q >= ACROSS / 4) as usize] += a;
+                    sum[(q >= ACROSS / 4) as usize] += if q == 0 { a * load } else { a };
                     if (ACROSS / 4..ACROSS / 4 + partials.len()).contains(&q) {
                         local[i] += (partials[q - ACROSS / 4] * b).reduce_add();
                     }
@@ -704,7 +711,7 @@ impl Str {
                 if (ACROSS / 4..ACROSS / 4 + partials.len()).contains(&q) {
                     local[i] += (partials[q - ACROSS / 4] * im).reduce_add();
                 }
-                *o += re;
+                *o += if q == 0 { re * load } else { re };
                 (re, im) = (re * cr - im * ci, re * ci + im * cr);
             }
             (self.re[q], self.im[q]) = (re, im);

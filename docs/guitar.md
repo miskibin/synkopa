@@ -30,9 +30,10 @@ let it slip) → six **strings** → the **box** → a small **room**.
   The back responds through the coupling, with a different decay. The frequencies and coupling
   are tuned by ear. A separate path carries the fundamental on high frets. A broad midrange
   response brings out the changing overtones of sideways string motion. On wound strings the
-  lower partials carry the body of the note as its brighter edge fades. Above 50% Nail, a thumb
-  stroke adds more upper partials according to its strength, angle and the vibration already
-  in the string. The nail meets the winding with less cushioning from the pad. This extra
+  lowest notes drive the soundboard more through the octave and twelfth. The fundamental
+  settles faster on the long bass strings. This balance changes continuously up the neck.
+  Above 50% Nail, a thumb stroke adds more upper partials according to its strength, angle
+  and the vibration already in the string. The nail meets the winding with less cushioning from the pad. This extra
   response skips strums, dead notes and harmonics.
 - **Left hand** (`hand.rs`): a chord is laid out as a whole, one note to a string; a single note goes where the
   hand already is. A string chosen in the tablature (`Note.string`) is kept when the note exists on it.
@@ -57,8 +58,8 @@ let it slip) → six **strings** → the **box** → a small **room**.
   The seven short scrapes come from Mark Bodino's *Romance* and *Lágrima*
   ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). The low register and note partials are
   removed. Rebuild the table from the two recordings with `node scripts/guitar-fit/travel.mjs`.
-- **Room**: the stereo pair shares a strong centre. Space blends early reflections and a
-  quieter diffuse tail into the direct sound. Width at zero collapses the pair to mono.
+- **Room**: the stereo pair shares a strong centre. Space blends soft early reflections
+  and a diffuse tail into the direct sound. Width at zero collapses the pair to mono.
 - The strings share one box, so a panned note takes the whole guitar with it (`lean`).
 - Two renders of one song are identical.
 
