@@ -260,3 +260,22 @@ test('keyboard navigation draws the last plugin match beyond the initial window'
   await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(240);
   await expect(list.locator('[aria-selected=true]')).toBeInViewport();
 });
+
+test('double-clicking two instrument track names keeps both windows open and reuses each one', async ({ app }) => {
+  await openTab(app);
+  const a = app.locator('[data-track-header="4"]'), b = app.locator('[data-track-header="6"]');
+  await app.keyboard.down('Shift');
+  for (const [lane, name] of [[a, 'Music Box'], [b, 'Hybrid']] as const) {
+    const box = (await lane.boundingBox())!;
+    await dragTo(app, item(app, name), box.x + 70, box.y + 15);
+  }
+  await app.keyboard.up('Shift');
+  const tracks = (await engine(app)).project.tracks;
+  const instrument = (i: number) => app.locator(`[data-channel-window="${tracks[i].instrumentChannel}"]`);
+  for (const lane of [a, b, a]) await lane.locator('.nm').dblclick();
+  await expect(instrument(4)).toBeVisible();
+  await expect(instrument(6)).toBeVisible();
+  await expect(app.locator('.chanwin')).toHaveCount(2);
+  await instrument(4).locator('.closebtn').first().click();
+  await expect(instrument(6)).toBeVisible();
+});

@@ -485,10 +485,12 @@ let wheelTimer: ReturnType<typeof setTimeout> | null = null;
 export function autoWheel(target: AutoTarget | null, key: string, label: string, norm: number, mkStatic: (norm: number) => Op[] | null, opts?: { current?: number; paramLabel?: string; color?: string }): void {
   noteLastTweaked(target, opts);
   if (captureArmed() && target) {
-    let w = wheelCaps.get(key);
+    // A capture belongs to the automation target, even when two controls share a UI key.
+    const dest = targetKey(target);
+    let w = wheelCaps.get(dest);
     if (!w) {
-      w = { t: new CaptureTweak(target, label, targetKey(target), opts?.color ?? '#e0a44a', opts), at: 0 };
-      wheelCaps.set(key, w);
+      w = { t: new CaptureTweak(target, label, dest, opts?.color ?? '#e0a44a', opts), at: 0 };
+      wheelCaps.set(dest, w);
     }
     w.t.move(norm);
     w.at = performance.now();

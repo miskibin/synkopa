@@ -8,7 +8,7 @@ import type { JSX } from '@solidjs/web';
 import type { Id } from '../api/types';
 import { captureOn } from '../lib/reactive';
 import { t } from '../lib/i18n';
-import { outerZ } from '../state/winOrder';
+import { layerRank, outerZ } from '../state/winOrder';
 import { PanelBoundary } from '../ui/PanelBoundary';
 import { moveWindow } from './FxWindow';
 
@@ -53,7 +53,7 @@ export function ChannelFrame(props: {
   const g = props.geom;
   return (
     <div class={['win chanwin', props.class]} data-editor={props.editor ? '' : undefined} data-channel-window={props.channelId}
-      style={{ left: g().x + 'px', top: g().y + 'px', width: g().w + 'px', 'max-height': props.scroll ? `calc(100vh - ${g().y + 8}px)` : undefined, 'z-index': outerZ(g().z) }}
+      style={{ left: g().x + 'px', top: g().y + 'px', width: g().w + 'px', 'max-height': props.scroll ? `calc(100vh - ${g().y + 8}px)` : undefined, 'z-index': props.editor ? outerZ(g().z) : layerRank(g().z ?? 0) }}
       ref={captureOn('pointerdown', () => props.front())}>
       <div class="winhd" onPointerDown={e => moveWindow(e, g, props.move)} title={t('b.cw.headTip')}
         onDblClick={e => { if (!(e.target as HTMLElement).closest('button, select, input')) props.showInsert(); }}>
