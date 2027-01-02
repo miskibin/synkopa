@@ -19,7 +19,7 @@ import { keysInstrument } from '../lib/keysCatalog';
 import { keysDefault, keysDenorm, keysNorm, keysRound, keysText, keysValue } from '../lib/keysKnobs';
 import { noteName } from '../lib/pitch';
 import { autoDisplay, autoTweak, autoWheel, isAutomated, isOverridden, paramMenu, type Tweak } from '../state/automation';
-import { locateMatches } from '../state/locate';
+import { locateMatches, onInstrumentLocate } from '../state/locate';
 import { commit } from '../state/edit';
 import { chanById, chanOp, setKeysArticulation, setKeysInstrument } from '../state/pattern';
 import { say } from '../state/ui';
@@ -45,19 +45,13 @@ export function instDesc(i: Pick<KeysInstrument, 'id' | 'description'>) {
 
 /** The library filter: a category, or every instrument. */
 type Filter = KeysCategory | 'all';
-/** The library's filter, kept while the window closes and opens again. */
-const [filter, setFilter] = createSignal<Filter>('all');
-/** The instrument's face, or the library (it stays open while you click through instruments). */
-const [view, setView] = createSignal<'face' | 'lib'>('face');
-/** Locate (#416): the knobs live on the face — the library covers them. */
-export const showKeysFace = () => setView('face');
-/** The shown view (test/locate: the opener must land on the face). */
-export const keysView = view;
-
 /** An engine that answers takes milliseconds; one that has not by now is stuck. */
 const LATE_MS = 4000;
 
 export function KeysPanel(props: { c: KeysChannel }) {
+  const [filter, setFilter] = createSignal<Filter>('all');
+  const [view, setView] = createSignal<'face' | 'lib'>('face');
+  onInstrumentLocate('keys', () => props.c.id, () => setView('face'));
   const live = () => (chanById(props.c.id) as KeysChannel | undefined) ?? props.c;
   const [st, setSt] = createSignal<KeysStatus | null>(null);
   /** Kits being downloaded and their progress 0..1. */

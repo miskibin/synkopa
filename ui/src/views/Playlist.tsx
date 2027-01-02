@@ -2432,7 +2432,9 @@ export function Playlist(props: { windowed?: boolean } = {}) {
 
   return (
     // a press sends the floating windows behind the Playlist — not a floating Playlist's own (its frame brings it to the front)
-    <div class="plwrap" onPointerDown={() => { if (!props.windowed || !plFloats()) A.playlistFront(); }}>
+    <div class="plwrap" onPointerDown={e => {
+      if ((!props.windowed || !plFloats()) && !e.target.closest('[data-instrument-channel]')) A.playlistFront();
+    }}>
       <div class={['ovrow tools', { plbar: !!props.windowed }]} {...(props.windowed ? plBarGrab : {})}>
         <Show when={props.windowed}><PlWinGrip /></Show>
         <PlaylistTools inset={props.windowed ? 25 : 0} tight={props.windowed && vw() < U.headW + 420} />
@@ -2732,7 +2734,7 @@ function LaneHeader(props: { t: Track; i: number; auto: string | null; h: number
   return (<Show when={!g()?.folded} fallback={strip()}>
     <div class={['lane', { sel: trackSelected(t().id), armrec: t().arm && S.transport.rec, dimmed: !audible(), lifted: laneDrag()?.from === props.i, sub: g()?.sub, last: g()?.last, lead: (g()?.subs ?? 0) > 0 }]}
       style={{ height: props.h + 'px', '--grp': g()?.sub ? S.project.tracks[g()!.head]?.color ?? t().color : t().color }} onPointerDown={down}
-      data-track-header={props.i} onDblClick={doubleClick} title={linked() != null ? openTip() : tl('a.pl.dragTrackTip')}>
+      data-track-header={props.i} data-instrument-channel={linked() ?? undefined} onDblClick={doubleClick} title={linked() != null ? openTip() : tl('a.pl.dragTrackTip')}>
       <div class="stripe" style={{ background: t().color }} />
       <div class="body">
         <div class="row" style={{ gap: '6px', 'min-width': 0 }}>

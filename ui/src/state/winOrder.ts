@@ -1,28 +1,47 @@
 // The stack of floating windows (one order for all of them: `UiState.zTop`), the windows that float
 // outside the effect-window layer, and the channel window's place.
-import { createSignal } from '../lib/reactive';
 import type { Id } from '../api/types';
 import { rackFloating, rollFloating } from './pattern';
-import { detached, docked, plFloating, tucked, U } from './ui';
+import { detached, docked, plFloating, tucked, U, setU, type ChannelWin } from './ui';
 
-/** The open channel window (synth / Synkopa Instruments / plugin settings) and its place; null when closed. */
-export type Win = { id: Id; x: number; y: number; w: number; z: number };
 /** The Mixer floats as a window and is open. */
 export const mixFloating = () => !docked('mix') && !detached('mix') && !U.mixMin;
 
-export const [win, setWin] = createSignal<Win | null>(null);
+/** Look up a specific channel's window, or the last one used. */
+export function win(id?: Id): ChannelWin | null {
+  if (id != null) return U.channelWins.find(w => w.id === id) ?? null;
+  return U.channelWins.reduce<ChannelWin | null>((top, w) => !top || w.z > top.z ? w : top, null);
+}
+export function updateWin(id: Id, patch: Partial<Omit<ChannelWin, 'id'>>) {
+  setU('channelWins', w => w.id === id, patch);
+}
+export function removeWin(id: Id) {
+  setU('channelWins', list => list.filter(w => w.id !== id));
+}
+
+/** Stacking rank of a window (instruments, effects and floating panels) inside the window layer (1 = bottom). */
+export function layerRank(z: number) {
+  let r = 1;
+  for (const w of U.channelWins) if (w.z < z) r++;
+  for (const p of U.plugs) if (p.z < z) r++;
+  if (rackFloating() && U.rackWin!.z < z) r++;
+  if (rollFloating() && U.rollWin!.z < z) r++;
+  if (mixFloating() && U.mixWin.z < z) r++;
+  if (plFloating() && U.plWin.z < z) r++;
+  return r;
+}
 
 /**
- * The z-index of a window floating outside the window layer (`.winlayer`, z-index 45): the sample editor, the
- * channel window and the pitch editor. One used after every effect / Channel Rack / Piano roll window sits over
+ * The z-index of a window floating outside the window layer (`.winlayer`, z-index 45): the sample editor and
+ * the pitch editor. One used after every instrument / effect / Channel Rack / Piano roll window sits over
  * the layer, otherwise under it, so clicking a plugin brings the plugin to the front; among themselves the one
  * used last is on top. `z` is the window's place in the stacking order (`UiState.zTop`).
  */
 export function outerZ(z: number | undefined): number {
-  const layer = [...U.plugs.map(p => p.z), rackFloating() ? U.rackWin!.z : 0, rollFloating() ? U.rollWin!.z : 0, mixFloating() ? U.mixWin.z : 0, plFloating() ? U.plWin.z : 0].filter(v => !tucked(v));
+  const layer = [...U.plugs.map(p => p.z), ...U.channelWins.map(w => w.z), rackFloating() ? U.rackWin!.z : 0, rollFloating() ? U.rollWin!.z : 0, mixFloating() ? U.mixWin.z : 0, plFloating() ? U.plWin.z : 0].filter(v => !tucked(v));
   const over = (v: number) => layer.every(o => v > o);
   const me = z ?? 0, above = over(me);
-  const peers = [U.editor?.z, win()?.z, U.pitchEd?.z].filter((v): v is number => v != null && over(v) === above);
+  const peers = [U.editor?.z, U.pitchEd?.z].filter((v): v is number => v != null && over(v) === above);
   const lower = peers.filter(v => v < me).length, higher = peers.filter(v => v > me).length;
   return above ? 46 + Math.min(lower, 2) : 44 - Math.min(higher, 2);
 }
@@ -47,7 +66,7 @@ function openFloating(): Floating[] {
   if (!U.mixView && mixFloating()) l.push({ kind: 'mix', z: U.mixWin.z });
   if (plFloating()) l.push({ kind: 'pl', z: U.plWin.z });
   if (U.editor) l.push({ kind: 'editor', z: U.editor.z ?? 0 });
-  const w = win(); if (w) l.push({ kind: 'chan', z: w.z });
+  for (const w of U.channelWins) l.push({ kind: 'chan', id: w.id, z: w.z });
   if (U.pitchEd) l.push({ kind: 'pitch', z: U.pitchEd.z ?? 0 });
   return l;
 }
