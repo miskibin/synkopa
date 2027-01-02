@@ -41,7 +41,10 @@ impl Engine {
     pub fn make_unique_sample_at(&self, clip_id: Id, if_revision: Option<u64>) -> Result<Id, EngineError> {
         let check = |revision: u64| {
             if let Some(r) = if_revision.filter(|r| *r != revision) {
-                return Err(EngineError::Msg(format!("{} project is at revision {revision}, not {r}", crate::errors::ERR_REVISION_CONFLICT)));
+                return Err(EngineError::Msg(format!(
+                    "{} project is at revision {revision}, not {r}",
+                    crate::errors::ERR_REVISION_CONFLICT
+                )));
             }
             Ok(())
         };
