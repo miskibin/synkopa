@@ -15,7 +15,7 @@ import { S } from '../state/store';
 import { setU, U } from '../state/ui';
 import { clamp } from '../lib/format';
 import { PanelBoundary, WindowBoundary } from '../ui/PanelBoundary';
-import { setWin, win } from '../state/winOrder';
+import { win } from '../state/winOrder';
 import { ChannelWindow } from './ChannelWindow';
 import { FxWindow } from './FxWindow';
 import { SampleEditor } from './SampleEditor';
@@ -82,7 +82,7 @@ export function MobileWindows() {
   watch(() => U.plugs.length, (n, prev) => {
     if (!n || n <= (prev ?? 0)) return;
     if (n > 1) setU('plugs', [U.plugs[n - 1]]);
-    if (win()) setWin(null);
+    if (win()) setU('channelWins', []);
     if (U.editor) A.closeEditor();
   });
   return (

@@ -22,10 +22,9 @@ import { barLenMap, barOf } from '../lib/pattern';
 import { createMemo } from 'solid-js';
 
 const BEATS_PER_BAR = 4;
-/** The Play button's sign: a triangle, or two bars while something plays (a click then pauses it).
- *  A recording has no pause: the click stops it, and the sign is a square. */
+/** Keep Play/Pause distinct from the adjacent Stop, even with Record armed. */
 export function PlayIcon(props: { size: number }) {
-  const sign = () => (!(U.playing || U.patPlaying) ? 'M3 1.5v11l9-5.5z' : S.transport.rec ? 'M2 2h10v10H2z' : 'M3 2h3v10H3z M8 2h3v10H8z');
+  const sign = () => U.playing || U.patPlaying ? 'M3 2h3v10H3z M8 2h3v10H8z' : 'M3 1.5v11l9-5.5z';
   return <svg width={props.size} height={props.size} viewBox="0 0 14 14"><path d={sign()} fill="currentColor" /></svg>;
 }
 /** What the Play button does now, in words. */

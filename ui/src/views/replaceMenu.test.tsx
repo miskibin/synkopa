@@ -105,8 +105,8 @@ it('Replace opens the new instrument at once, and a second Replace keeps the win
   expect(store.S.project.channels!.find(ch => ch.id === c.id)!.kind).toBe('musicbox');
   expect(cw.chanWin()!.id).toBe(c.id);
   // moved by the user, then replaced again: the window stays open where it is
-  const { setWin, win } = await import('../state/winOrder');
-  setWin({ ...win()!, x: 123, y: 45 });
+  const { updateWin, win } = await import('../state/winOrder');
+  updateWin(c.id, { x: 123, y: 45 });
   ui.setU('zTop', z => z + 1); // another window went over it
   leaf(replaceItems(), i => i.device?.t === 'inst' && i.device.kind === 'keys')!.act();
   await settle();

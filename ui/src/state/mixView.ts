@@ -10,7 +10,7 @@ import { insName, S } from './store';
 import { detached, docked, say, setU, tucked, U } from './ui';
 import { focusDetached } from './detach';
 import { clearOf } from '../lib/winPlace';
-import { setWin, topFloating, win } from './winOrder';
+import { topFloating, updateWin } from './winOrder';
 
 let saved: Arrange | null = null, savedPlugs = new Set<number>();
 
@@ -83,7 +83,9 @@ function uncoverMixer() {
     if (p) set(p.x, p.y);
   };
   if (U.editor) place('.win[data-editor]', (x, y) => setU('editor', e => e && { ...e, x, y }));
-  if (win()) place('.win.chanwin:not([data-editor])', (x, y) => setWin(v => v && { ...v, x, y }));
+  for (const w of U.channelWins) {
+    place(`.win[data-channel-window="${w.id}"]`, (x, y) => updateWin(w.id, { x, y }));
+  }
 }
 
 // ---- the Mixer as a window (FL: F9 shows / hides it; docked or detached like the other windows)
