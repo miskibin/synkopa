@@ -2,88 +2,87 @@
 // The pointer-drag helpers every control and canvas view uses, on a real (jsdom) window and root.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addSurface, removeSurface } from './surfaces';
-import { dblCheck, dragCursor, fineMul, flushDragCursor, knobDblPress, lockDrag, panDrag, resetDblCheck, resetKnobClick, setPointerLock, setPointerWarp, track, trackFrame } from './drag';
+import { dblCheck, dragCursor, fineMul, knobDblPress, lockDrag, panDrag, resetDblCheck, resetKnobClick, setPointerLock, setPointerWarp, track, trackFrame } from './drag';
 
-const root = document.documentElement;
 const fire = (type: string, init: PointerEventInit = {}) => window.dispatchEvent(new PointerEvent(type, { bubbles: true, ...init }));
-afterEach(() => { fire('pointerup'); dragCursor(null); flushDragCursor(); });
+/** The pointer comes onto `el`. */
+const over = (el: Element) => el.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+/** What shows the forced cursor: every element that carries it, and the cursor. */
+const forced = (doc: Document = document) => [...doc.querySelectorAll<HTMLElement>('[data-dragcur]')].map(e => [e.id, e.style.getPropertyValue('--drag-cursor')]);
+beforeEach(() => { document.body.innerHTML = '<canvas id="grid"></canvas><button id="mute" style="cursor: pointer"></button>'; over(grid()); });
+const grid = () => document.getElementById('grid')!, mute = () => document.getElementById('mute')!;
+afterEach(() => { fire('pointerup'); dragCursor(null); });
 
 describe('drag cursor', () => {
-  it('forces the drag cursor on the whole page, and releases it', () => {
-    dragCursor('grabbing'); flushDragCursor();
-    expect(root.classList.contains('dragcur')).toBe(true);
-    expect(root.style.getPropertyValue('--drag-cursor')).toBe('grabbing');
-    dragCursor(null); flushDragCursor();
-    expect(root.classList.contains('dragcur')).toBe(false);
-    expect(root.style.getPropertyValue('--drag-cursor')).toBe('');
+  it('is on the element under the pointer alone, and leaves no trace', () => {
+    const before = document.documentElement.outerHTML;
+    dragCursor('grabbing');
+    expect(forced()).toEqual([['grid', 'grabbing']]);
+    dragCursor(null);
+    expect(forced()).toEqual([]);
+    expect(document.documentElement.outerHTML.replace(' style=""', '')).toBe(before);
+  });
+  it('goes along with the pointer, over elements with a cursor of their own', () => {
+    dragCursor('grabbing');
+    over(mute());
+    expect(forced()).toEqual([['mute', 'grabbing']]);
+    expect(mute().style.cursor).toBe('pointer'); // its own, back at the release
+    over(grid());
+    expect(forced()).toEqual([['grid', 'grabbing']]);
+  });
+  it('is there before the move the browser picks the cursor for (Chromium sends the raw move first)', () => {
+    const raw = () => mute().dispatchEvent(new PointerEvent('pointerrawupdate', { bubbles: true }));
+    dragCursor('grabbing');
+    raw();
+    expect(forced()).toEqual([['mute', 'grabbing']]);
+    dragCursor(null);
+    over(grid());
+    raw(); // no drag: raw moves are not followed
+    dragCursor('copy');
+    expect(forced()).toEqual([['grid', 'copy']]);
+  });
+  it('starts where the pointer is by then, not where it pressed', () => {
+    over(mute());
+    dragCursor('grabbing');
+    expect(forced()).toEqual([['mute', 'grabbing']]);
+  });
+  it('changes with the latest asked for', () => {
+    dragCursor('grabbing'); dragCursor('copy');
+    expect(forced()).toEqual([['grid', 'copy']]);
   });
   it('leaves the cursor alone for a drag that names none', () => {
-    track(() => {}); flushDragCursor();
-    expect(root.classList.contains('dragcur')).toBe(false);
+    track(() => {});
+    expect(forced()).toEqual([]);
   });
-  describe('lands a frame after the one that shows the press', () => {
-    beforeEach(() => vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] }));
-    afterEach(() => vi.useRealTimers());
-    it('in the second frame, not the first (that one shows what the press did)', () => {
-      dragCursor('grabbing');
-      vi.advanceTimersToNextFrame();
-      expect(root.classList.contains('dragcur')).toBe(false);
-      vi.advanceTimersToNextFrame();
-      expect(root.classList.contains('dragcur')).toBe(true);
-      expect(root.style.getPropertyValue('--drag-cursor')).toBe('grabbing');
+  it('shows in a detached window, one opened during the drag included', () => {
+    const doc = document.implementation.createHTMLDocument(''), target = new EventTarget();
+    doc.body.innerHTML = '<div id="pane"></div>';
+    const pane = Object.assign(target, { closed: false, document: doc }) as unknown as Window;
+    dragCursor('grabbing');
+    addSurface(pane);
+    try {
+      const e = new PointerEvent('pointerover');
+      Object.defineProperty(e, 'target', { value: doc.getElementById('pane') });
+      target.dispatchEvent(e);
+      expect(forced(doc)).toEqual([['pane', 'grabbing']]);
+      expect(forced()).toEqual([]);
       dragCursor(null);
-      expect(root.classList.contains('dragcur')).toBe(true);
-      vi.advanceTimersToNextFrame(); vi.advanceTimersToNextFrame();
-      expect(root.classList.contains('dragcur')).toBe(false);
-    });
-    it('a click released before then never touches the page', () => {
-      const cls = vi.spyOn(root.classList, 'add');
-      track(() => {}, null, 'grabbing');
-      vi.advanceTimersToNextFrame();
-      fire('pointerup');
-      vi.advanceTimersToNextFrame(); vi.advanceTimersToNextFrame();
-      expect(cls).not.toHaveBeenCalled();
-      expect(root.classList.contains('dragcur')).toBe(false);
-      cls.mockRestore();
-    });
-    it("takes a detached window's frames while the main window is minimized (its frames stop)", () => {
-      const queued: FrameRequestCallback[] = [];
-      const pane = { closed: false, document: { hidden: false }, addEventListener() {}, removeEventListener() {},
-        requestAnimationFrame: (f: FrameRequestCallback) => queued.push(f), cancelAnimationFrame: (id: number) => { queued[id - 1] = () => {}; } } as unknown as Window;
-      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-      addSurface(pane);
-      try {
-        dragCursor('grabbing');
-        expect(queued).toHaveLength(1); // asked from the pane, not the stopped main window
-        queued[0](0); queued[1](0);
-        expect(root.classList.contains('dragcur')).toBe(true);
-        // a release before the next change lands cancels on the window that scheduled it
-        dragCursor(null); dragCursor('grabbing');
-        expect(queued).toHaveLength(3);
-        queued[2](0); // cancelled: the cursor stays
-        expect(root.classList.contains('dragcur')).toBe(true);
-      } finally { removeSurface(pane); hidden.mockRestore(); }
-    });
-    it('the latest cursor asked for wins', () => {
-      dragCursor('grabbing'); dragCursor('copy');
-      vi.advanceTimersToNextFrame(); vi.advanceTimersToNextFrame();
-      expect(root.style.getPropertyValue('--drag-cursor')).toBe('copy');
-    });
+      expect(forced(doc)).toEqual([]);
+    } finally { removeSurface(pane); }
   });
 });
 
 describe('track', () => {
   it('follows moves until the release, then stops listening and releases the cursor', () => {
     const move = vi.fn(), up = vi.fn();
-    track(move, up, 'grabbing'); flushDragCursor();
-    expect(root.classList.contains('dragcur')).toBe(true);
+    track(move, up, 'grabbing');
+    expect(forced()).toEqual([['grid', 'grabbing']]);
     fire('pointermove', { clientX: 5 });
     fire('pointerup');
     fire('pointermove', { clientX: 9 });
     expect(move).toHaveBeenCalledOnce();
     expect(up).toHaveBeenCalledOnce();
-    flushDragCursor();
-    expect(root.classList.contains('dragcur')).toBe(false);
+    expect(forced()).toEqual([]);
   });
   it('a cancelled pointer ends it too, once', () => {
     const up = vi.fn();
@@ -91,15 +90,13 @@ describe('track', () => {
     fire('pointercancel');
     fire('pointerup');
     expect(up).toHaveBeenCalledOnce();
-    flushDragCursor();
-    expect(root.classList.contains('dragcur')).toBe(false);
+    expect(forced()).toEqual([]);
   });
   it('the teardown without a pointer event clears a forced cursor too (a view closing under a drag)', () => {
-    const cancel = track(() => {}, null, 'not-allowed'); flushDragCursor();
-    expect(root.classList.contains('dragcur')).toBe(true);
-    cancel(); flushDragCursor();
-    expect(root.classList.contains('dragcur')).toBe(false);
-    expect(root.style.getPropertyValue('--drag-cursor')).toBe('');
+    const cancel = track(() => {}, null, 'not-allowed');
+    expect(forced()).toEqual([['grid', 'not-allowed']]);
+    cancel();
+    expect(forced()).toEqual([]);
   });
 });
 

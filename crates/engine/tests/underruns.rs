@@ -8,7 +8,7 @@ use wave_engine::*;
 
 /// The u32 after the pattern beat in a frame with no inserts, fx or recording.
 fn frame_underruns(s: &rt::Shared) -> u32 {
-    let f = telemetry::frame(1, s, &[], None, None, &[], None);
+    let f = telemetry::frame(1, s, &[], None, None, Some(&[]), None);
     u32::from_le_bytes(f[52..56].try_into().unwrap())
 }
 
@@ -34,7 +34,7 @@ fn an_empty_frame_has_the_layout_the_ui_decodes() {
     let s = rt::Shared::new();
     s.add_underrun();
     s.add_underrun();
-    let f = telemetry::frame(7, &s, &[], None, None, &[], None);
+    let f = telemetry::frame(7, &s, &[], None, None, Some(&[]), None);
     assert_eq!(f.len(), 92);
     assert_eq!(f64::from_le_bytes(f[44..52].try_into().unwrap()), -1.0);
     assert_eq!(u32::from_le_bytes(f[52..56].try_into().unwrap()), 2);
@@ -51,7 +51,7 @@ fn a_pattern_recordings_notes_follow_the_count_in() {
     let s = rt::Shared::new();
     let n = |step: f32, len: f32| Note { v: 0.5, ..Note::new(77, step, len, Some(61)) };
     let r = telemetry::PatRecFrame { pattern: 9, serial: 3, offset: 1, done: vec![n(4.0, 2.0)], held: vec![n(20.0, 6.5)] };
-    let f = telemetry::frame(1, &s, &[], None, None, &[], Some(&r));
+    let f = telemetry::frame(1, &s, &[], None, None, Some(&[]), Some(&r));
     let u = |o: usize| u32::from_le_bytes(f[o..o + 4].try_into().unwrap());
     let x = |o: usize| f32::from_le_bytes(f[o..o + 4].try_into().unwrap());
     assert_eq!(f.len(), 68 + 4 + 12 + 4 + 20 + 4 + 20 + 8 + 8 + 4);

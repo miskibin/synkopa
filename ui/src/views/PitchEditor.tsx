@@ -287,7 +287,7 @@ function PitchBody(props: { clipId: number }) {
   });
   onMount(() => {
     root.focus();
-    let movePh: ((x: number) => void) | null = null;
+    const movePh = glider(() => phead, v => `translateX(${v}px)`, GLIDE_PX);
     const stop = addFrameTask(() => {
       const W = area.clientWidth, H = area.clientHeight;
       if (!W || !H) return;
@@ -300,7 +300,7 @@ function PitchBody(props: { clipId: number }) {
       else if (f.previewing && f.previewPos >= 0) ts = f.previewPos;
       // follow playback a page at a time (like the Playlist), unless the user is dragging something
       if (ts >= 0 && f.playing && !inGesture() && (X(ts) > W - 8 || X(ts) < KW)) { view.t = ts - (W - KW) * 0.1 / view.pps; bumpView(); }
-      if (ts >= 0 && X(ts) >= KW && X(ts) <= W) { phead.style.opacity = '1'; (movePh ??= glider(phead, v => `translateX(${v}px)`, GLIDE_PX))(X(ts)); }
+      if (ts >= 0 && X(ts) >= KW && X(ts) <= W) { phead.style.opacity = '1'; movePh(X(ts)); }
       else if (phead.style.opacity !== '0') phead.style.opacity = '0';
       const busy = !inGesture() && clipPeaksPending(c());
       const txt = !an() ? '' : busy ? t('d.pitch.rendering') : '';

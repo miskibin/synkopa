@@ -141,7 +141,7 @@ test('Score shows no other channel while the notation loads', async ({ app }) =>
 test('Score: a blur in the middle of an erase finishes the drag', async ({ app }) => {
   const { page } = await open(app, 'score');
   const [head] = await settled(page, TUNE.length);
-  const dragcur = () => app.evaluate(() => document.documentElement.classList.contains('dragcur'));
+  const dragcur = () => app.evaluate(() => !!document.querySelector('[data-dragcur]'));
   await app.mouse.move(head.x, head.y);
   await app.mouse.down({ button: 'right' });
   await pollNotes(app).toEqual(short(TUNE.slice(1)));

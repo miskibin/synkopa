@@ -238,14 +238,14 @@ fn ops_serde_and_automation_work_end_to_end() {
 #[test]
 fn telemetry_shows_the_strings_that_move() {
     let s = rt::Shared::new();
-    let none = telemetry::frame(1, &s, &[], None, None, &[], None);
+    let none = telemetry::frame(1, &s, &[], None, None, Some(&[]), None);
     let mut bank = piano::bank::PianoBank::default();
     let mut p = dry(|s| s.pedal = 100.0);
     p.note(0, SR, 60, 0.9, DEST, 0.0, 1.0, 0.0);
     run(&mut p, 0.3);
     assert!(bank.add(Box::new(p)).is_none());
     bank.publish(&s.pianos);
-    let f = telemetry::frame(2, &s, &[], None, None, &[], None);
+    let f = telemetry::frame(2, &s, &[], None, None, Some(&[]), None);
     assert_eq!(f.len(), none.len() + 8 + 2 * KEYS);
     // the counts of choirs and guitars follow
     let end = f.len() - 8;

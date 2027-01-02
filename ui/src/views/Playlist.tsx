@@ -746,12 +746,12 @@ export function Playlist(props: { windowed?: boolean } = {}) {
     mkCv.style.transform = `translateX(${t.x}px)`;
   };
   /** The playhead lives in grid coordinates like the canvases: it scrolls with them. */
-  let movePh: ((x: number) => void)[] | null = null;
+  const movePh = [() => phGrid, () => phRuler].map(el => glider(el, v => `translateX(${v}px)`, GLIDE_PX));
   const placePlayhead = (beat: number) => {
     const x = Math.max(0, beat) * U.bw;
     if (x !== lastPhX) {
       lastPhX = x;
-      for (const move of movePh ??= [phGrid, phRuler].map(el => glider(el, v => `translateX(${v}px)`, GLIDE_PX))) move(x);
+      for (const move of movePh) move(x);
     }
   };
   /** The head cell's live BPM: what the map plays at the playhead (the draw loop runs per frame). */
