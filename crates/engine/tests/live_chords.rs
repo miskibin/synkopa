@@ -22,7 +22,13 @@ fn bank() -> Arc<KeysBank> {
         let v = (i as f64 * 261.6256 * std::f64::consts::TAU / SR as f64).sin() as f32 * 0.3;
         d.extend([v, v]);
     }
-    Arc::new(bank_from("<region> sample=c lokey=0 hikey=127 pitch_keycenter=60 loop_mode=loop_continuous loop_start=1000 loop_end=88999", vec![("c", Audio::from_stereo(d, SR, 2))]).unwrap())
+    Arc::new(
+        bank_from(
+            "<region> sample=c lokey=0 hikey=127 pitch_keycenter=60 loop_mode=loop_continuous loop_start=1000 loop_end=88999",
+            vec![("c", Audio::from_stereo(d, SR, 2))],
+        )
+        .unwrap(),
+    )
 }
 
 /// The five instruments of the report and Synkopa Instruments, the one that was fine.
