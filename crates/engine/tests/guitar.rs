@@ -105,9 +105,10 @@ fn the_thumbnail_colours_the_string_beyond_the_initial_contact() {
     for i in 0..4 {
         let attack = db(long[i].0, normal[i].0);
         let ring = db(long[i].1, normal[i].1);
-        assert!(attack < 10.0, "stroke {i} attack {attack} dB");
+        // Keep the added edge below a doubling in amplitude, even on hard strokes.
+        assert!(attack < 5.0, "stroke {i} attack {attack} dB");
         if i > 0 {
-            assert!(ring > 0.5, "stroke {i} colour {ring} dB");
+            assert!((0.5..3.0).contains(&ring), "stroke {i} colour {ring} dB");
         }
         assert!(db(long[i].2, normal[i].2).abs() < 3.0);
     }

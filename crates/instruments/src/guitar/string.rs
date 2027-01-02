@@ -635,7 +635,7 @@ impl Str {
         // above the plate resonance. Carry this through the same modes
         // as the note, so the colour follows the fret and dies with it.
         let wound = self.make.winding > 0.0;
-        let edge = (4.0 + 43.0 * self.thumbnail) * self.transient;
+        let edge = (1.0 + 18.0 * self.thumbnail) * self.transient;
         let khz = hz * 0.001;
         let mut partials = [ZERO; 6];
         let partials = &mut partials[..if wound { 6 } else { 4 }];
@@ -646,15 +646,15 @@ impl Str {
             let harmonic = (n - f32x4::ONE).min(f32x4::ONE);
             let peak = harmonic / (f32x4::ONE + d * d);
             if !wound {
-                *k = peak * (7.2 - 5.2 * plate);
+                *k = peak * (4.0 - 2.0 * plate);
                 continue;
             }
             let upper = (f - f32x4::splat(3.35)) * 0.95;
             let roll = f * f / (f * f + f32x4::splat(5.5));
             // The lower partials remain audible as the sharper edge fades.
-            let low = (f - f32x4::splat(0.54)) * 4.0;
-            let warmth = f32x4::splat(3.2) / (f32x4::ONE + low * low);
-            *k = peak * 4.0 + harmonic * (warmth + roll * edge / (f32x4::ONE + upper * upper));
+            let low = (f - f32x4::splat(0.55)) * 4.2;
+            let warmth = f32x4::splat(4.9) / (f32x4::ONE + low * low);
+            *k = peak * 3.15 + harmonic * (warmth + roll * edge / (f32x4::ONE + upper * upper));
         }
         if self.pad.active() {
             for i in 0..m {
