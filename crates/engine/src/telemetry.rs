@@ -120,7 +120,7 @@ pub fn frame(
     // trailing: output underruns since the engine started (late callbacks + driver xruns)
     w.u32(shared.underruns());
     // trailing: the mix assistant's collisions (masker, protect, lo Hz, hi Hz, centre Hz,
-    // overlap 0..1, key peak dBFS), or u32::MAX when nothing changed since the last frame
+    // overlap 0..1, key peak dBFS), or u32::MAX while the last list stands
     w.u32(collisions.map_or(u32::MAX, |c| c.len() as u32));
     for x in collisions.unwrap_or_default() {
         w.u32(x.masker as u32);

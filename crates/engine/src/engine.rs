@@ -849,18 +849,22 @@ pub struct Engine {
     collisions: Mutex<Reported>,
 }
 
-/// The mix assistant's report, and whether the UI has it: telemetry carries it only when it
-/// changed, since it can be many times the rest of a frame.
+/// The mix assistant's report, and how many frames until telemetry carries it again: at once when
+/// it changed and now and then while it stands, since it can be many times the rest of a frame.
 #[derive(Default)]
 struct Reported {
     list: Vec<crate::masking::Collision>,
-    sent: bool,
+    due: u32,
 }
+
+/// Frames between two copies of an unchanged report (about a second). A frame can be lost (the web
+/// host skips those a slow connection has no room for), and the UI must not keep an old report.
+const REPORT_AGAIN: u32 = 60;
 
 impl Reported {
     fn set(&mut self, list: Vec<crate::masking::Collision>) {
         if self.list != list {
-            *self = Self { list, sent: false };
+            *self = Self { list, due: 0 };
         }
     }
 }
@@ -1325,7 +1329,7 @@ impl Engine {
         self.midi_take.lock().sent = 0;
         let mut sink = self.sink.lock();
         // nor the mix assistant's report
-        self.collisions.lock().sent = false;
+        self.collisions.lock().due = 0;
         *sink = f;
     }
 
@@ -2733,7 +2737,9 @@ impl Engine {
             if let Some(sink) = sink.as_ref() {
                 let found = {
                     let mut now = self.collisions.lock();
-                    (!std::mem::replace(&mut now.sent, true)).then(|| now.list.clone())
+                    let send = now.due == 0;
+                    now.due = if send { REPORT_AGAIN } else { now.due } - 1;
+                    send.then(|| now.list.clone())
                 };
                 let frame =
                     crate::telemetry::frame(tick, &shared, &ids, analysis.as_deref(), rec.as_ref(), found.as_deref(), pat_rec.as_ref());

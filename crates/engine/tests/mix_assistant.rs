@@ -535,10 +535,11 @@ fn frame_collisions(f: &[u8]) -> Option<u32> {
     Some(u32_at(fx + 8 + 8 + 4)).filter(|&n| n != u32::MAX)
 }
 
-/// Telemetry carries the collisions when they changed, not in each of its 60 frames a second, and
-/// gives a new subscriber (a reloaded UI) the whole list.
+/// Telemetry carries the collisions when they changed and about once a second, not in each of its
+/// 60 frames a second: a receiver that lost a frame is soon right again. A new subscriber (a
+/// reloaded UI) gets the whole list.
 #[test]
-fn a_frame_carries_the_collisions_once() {
+fn a_frame_carries_the_collisions_when_they_change_and_once_a_second() {
     let p = wave_engine::demo::obsidian_project();
     let e = engine(p);
     let mut rt = e.create_rt(48000.0, 512);
@@ -554,7 +555,7 @@ fn a_frame_carries_the_collisions_once() {
     wait();
     let first = seen();
     assert_eq!(first[0], Some(0), "a subscriber starts from the whole list");
-    assert!(first.len() > 2 && first[1..].iter().all(|n| n.is_none()), "{first:?}");
+    assert!(first.len() > 2 && first[1..].iter().flatten().count() <= 1, "{first:?}");
 
     e.play(64.0);
     for blk in 0..(28 * 48000 / 512) {
@@ -574,9 +575,15 @@ fn a_frame_carries_the_collisions_once() {
     let n = e.collisions().len() as u32;
     assert!(n > 0);
     assert_eq!(seen().into_iter().flatten().last(), Some(n), "the UI has what the engine reports");
-    wait();
-    let stopped = seen();
-    assert!(stopped.len() > 2 && stopped.iter().all(|n| n.is_none()), "{stopped:?}");
+    // one frame in sixty, counted in frames so that a busy machine changes nothing
+    let mut stopped = vec![];
+    while stopped.len() < 150 {
+        wait();
+        stopped.extend(seen());
+    }
+    let sent: Vec<usize> = (0..stopped.len()).filter(|&i| stopped[i].is_some()).collect();
+    assert!(sent.len() >= 2 && sent.windows(2).all(|w| w[1] - w[0] == 60), "{sent:?}");
+    assert!(stopped.iter().flatten().all(|&x| x == n));
 
     let seen = subscribe();
     wait();

@@ -192,7 +192,7 @@ export class TelemetryDecoder {
       f.patBeat = o + 8 <= buf.byteLength ? v.getFloat64(o, true) : -1; o += 8;
       f.underruns = o + 4 <= buf.byteLength ? v.getUint32(o, true) : 0; o += 4;
       const sent = o + 4 <= buf.byteLength ? v.getUint32(o, true) : 0; o += 4;
-      // the engine sends the list when it changed, and a count of ffffffff while it stands
+      // the engine sends the list when it changed and once a second, and a count of ffffffff while it stands
       const nCol = sent === COLLISIONS_STAND ? 0 : sent;
       if (nCol && o + nCol * 28 > buf.byteLength) return false;
       // while it plays the levels drift: build a new array only when something moved by more
