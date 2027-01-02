@@ -6,8 +6,8 @@
 use super::noise::Rng;
 
 const RATE: f32 = 24_000.0;
-/// Level against the strings, as in the recording.
-const GAIN: f32 = 4.85 * 0.125;
+/// Level of the recorded hand relative to the modelled strings.
+const GAIN: f32 = 1.14;
 const TABLE: &[u8] = include_bytes!("touch.bin");
 /// Pieces remembered so that none comes back soon.
 const RECENT: usize = 8;
@@ -207,7 +207,7 @@ impl Hands {
             4
         };
         self.shift =
-            Shift { rub: Rub::new(piece), length: left, left, distance: distance.abs(), gain: gain * if wound { 0.87 } else { 0.15 } };
+            Shift { rub: Rub::new(piece), length: left, left, distance: distance.abs(), gain: gain * if wound { 0.54 } else { 0.17 } };
         self.due = [when, self.due[0]];
     }
 

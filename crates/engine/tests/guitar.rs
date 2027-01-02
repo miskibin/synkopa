@@ -81,6 +81,60 @@ fn every_string_is_in_tune() {
 }
 
 #[test]
+fn the_bright_part_of_a_pluck_fades_before_the_note() {
+    // Listen after the nail has gone. A long-lived upper midrange makes the
+    // held note sound metallic even if its overall level falls fast enough.
+    let keys = [45, 52, 55, 59, 64];
+    let mut drop = 0.0;
+    for key in keys {
+        let mut g = dry(|s| {
+            s.vibrato = 0.0;
+            s.fingers = 0.0;
+        });
+        note(&mut g, 0.0, 1.0, key, 85.0 / 127.0);
+        let x = run(&mut g, 0.75);
+        let f = 440.0 * 2f64.powf((key as f64 - 69.0) / 12.0);
+        let colour = |part: &[f32]| {
+            let upper: f64 =
+                (2..=24).map(|n| f * n as f64).filter(|hz| (1300.0..=2600.0).contains(hz)).map(|hz| at(part, hz).powi(2)).sum();
+            db(upper.sqrt(), at(part, f))
+        };
+        drop += colour(secs(&x, 0.07, 0.23)) - colour(secs(&x, 0.54, 0.70));
+    }
+    let mean = drop / keys.len() as f64;
+    assert!((4.0..18.0).contains(&mean), "upper partials faded {mean:.1} dB relative to the fundamental");
+}
+
+#[test]
+fn a_short_treble_string_keeps_its_fundamental() {
+    let mut g = dry(|s| s.vibrato = 0.0);
+    g.choose(Some(1));
+    note(&mut g, 0.0, 0.5, 76, 0.72);
+    let x = run(&mut g, 0.25);
+    let tone = secs(&x, 0.045, 0.185);
+    let balance = db(at(tone, 659.26), at(tone, 1318.51));
+    assert!(balance > 3.0, "fundamental relative to octave {balance:.1} dB");
+}
+
+#[test]
+fn the_bridge_gives_a_quiet_pulse_to_free_basses() {
+    let tail = |resonance| {
+        let mut g = dry(|s| {
+            s.resonance = resonance;
+            s.fingers = 0.0;
+            s.vibrato = 0.0;
+        });
+        g.choose(Some(1));
+        note(&mut g, 0.0, 0.65, 72, 0.74);
+        let x = run(&mut g, 0.42);
+        let y = secs(&x, 0.18, 0.41);
+        db(at(y, 220.0), at(y, 523.25))
+    };
+    let (on, off) = (tail(100.0), tail(0.0));
+    assert!((-65.0..-24.0).contains(&on) && on > off + 10.0, "with resonance {on:.1}, without {off:.1}");
+}
+
+#[test]
 fn a_chord_takes_one_string_a_note_and_a_chosen_string_is_kept() {
     let mut g = dry(|_| {});
     for k in [40, 47, 52, 56, 59, 64] {
@@ -100,6 +154,43 @@ fn a_chord_takes_one_string_a_note_and_a_chosen_string_is_kept() {
         let (level, f) = seen(&g, at);
         assert!(level > 100 && f == fret, "string {string:?}: fret {f} at level {level}");
     }
+}
+
+#[test]
+fn the_first_automatic_sweep_starts_on_the_bass_even_after_a_single_note() {
+    for lead in [false, true] {
+        let mut g = dry(|s| s.strum = 100.0);
+        if lead {
+            note(&mut g, 0.0, 0.08, 55, 0.7);
+            run(&mut g, 0.18);
+        }
+        for k in [43, 47, 50, 55, 59, 67] {
+            note(&mut g, 0.0, 0.5, k, 0.8);
+        }
+        run(&mut g, 0.045);
+        assert_eq!((seen(&g, 0).1, seen(&g, 5).1), (3.0, 0.0));
+        run(&mut g, 0.09);
+        assert_eq!(seen(&g, 5).1, 3.0);
+    }
+}
+
+#[test]
+fn a_preview_keeps_the_treble_ringing_up_to_a_quick_shift() {
+    let tail = |duration, preview| {
+        let mut g = dry(|s| s.fingers = 0.0);
+        g.choose(Some(1));
+        note(&mut g, 0.0, duration, 69, 0.8);
+        run(&mut g, 0.15);
+        if preview {
+            let mut next = Coming::default();
+            next.add(2160, 76);
+            g.coming(&next);
+        }
+        let x = run(&mut g, 0.045);
+        rms(secs(&x, 0.035, 0.045))
+    };
+    assert_eq!(tail(0.195, true), tail(0.195, false));
+    assert_eq!(tail(0.6, true), tail(0.6, false));
 }
 
 #[test]
@@ -157,6 +248,19 @@ fn a_stationary_slide_is_silent_and_a_wound_slide_keeps_its_low_note() {
     assert!(cents(ring, 52.0, 60).abs() <= 20);
     assert!(at(ring, 164.81) > 0.0001);
     assert_eq!(slide, play(Some(52)));
+}
+
+#[test]
+fn the_destination_of_a_descending_slide_rings_after_the_finger_stops() {
+    let mut g = dry(|s| s.vibrato = 0.0);
+    g.choose(Some(1));
+    note(&mut g, 0.0, 1.5, 76, 0.7);
+    g.slide(24_960, 69, 8640);
+    let x = run(&mut g, 1.1);
+    let ring = secs(&x, 0.78, 1.04);
+    assert!(cents(ring, 69.0, 60).abs() <= 20);
+    let ratio = db(at(ring, 440.0), at(secs(&x, 0.06, 0.24), 659.26));
+    assert!((-25.0..0.0).contains(&ratio), "arrival relative to attack {ratio} dB");
 }
 
 #[test]
@@ -339,6 +443,25 @@ fn a_loud_strum_stays_below_full_scale_in_every_preset() {
         let p = peak(&run(&mut g, 1.6));
         assert!(p > 0.03 && p < 1.0, "{name}: peak {p}");
     }
+}
+
+#[test]
+fn rapid_full_chords_leave_room_for_the_hall() {
+    let knobs = params::preset("Chapel").unwrap().values();
+    let mut g = GuitarInst::from_knobs(CH, &knobs, SR as f32);
+    for i in 0..66 {
+        for (s, key) in [40, 47, 52, 55, 59, 64].into_iter().enumerate() {
+            g.choose(Some(6 - s as u8));
+            note(&mut g, 0.08 + 0.129 * i as f64, 0.145, key + i % 6, (94 + i % 33) as f32 / 127.0);
+        }
+    }
+    let mut l = vec![0.0; 9 * SR as usize];
+    let mut r = l.clone();
+    for (a, b) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
+        g.render_into(a, b);
+    }
+    let p = peak(&l).max(peak(&r));
+    assert!(p > 0.1 && p < 1.0, "peak {p}");
 }
 
 #[test]

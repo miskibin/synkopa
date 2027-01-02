@@ -15,22 +15,39 @@ let it slip) → six **strings** → the **box** → a small **room**.
 - **Strings** (`string.rs`): each is a set of damped modes in two directions. Whatever a hand does (a pluck
   anywhere, a finger on a fret, a slide, a palm at the bridge) is a change of these modes worked out from the
   string's shape. The strings meet at the bridge, so the open ones answer the played one. Tuning, decay and
-  stiffness follow the notes of a concert guitar.
+  stiffness follow the notes of a concert guitar. The upper partials fade faster than the fundamental in
+  both planes. The three wound strings have additional damping. A treble pluck also sends a short
+  impulse into the four lowest modes of each free bass string. Resonance controls this response
+  and palm muting weakens it. Motion transfers between the two vibration planes most strongly
+  just after release. The finger rolls off the string more gradually on a glancing stroke.
 - **Box** (`body.rs`): three tables of 192 modes that make the pull on the bridge into sound. `g0.bin` and
   `g16.bin` are fitted to two of the 65 guitars whose bridge impulses Robert Mores measured
   ([Zenodo 4604577](https://zenodo.org/records/4604577), CC BY 4.0). `body.bin` is fitted to the notes of a
   concert guitar recorded in an anechoic room by the
   [University of Iowa](https://theremin.music.uiowa.edu/MISguitar.html), its colour adjusted to a recording of
-  Mark Bodino.
+  Mark Bodino. At setup, the lower soundboard modes get more weight and a longer decay.
+  Two coupled resonators model the soundboard and back. The bridge drives the front directly.
+  The back responds through the coupling, with a different decay. The frequencies and coupling
+  are tuned by ear. A separate path carries the fundamental on high frets. A broad midrange
+  response brings out the changing overtones of sideways string motion.
 - **Left hand** (`hand.rs`): a chord is laid out as a whole, one note to a string; a single note goes where the
   hand already is. A string chosen in the tablature (`Note.string`) is kept when the note exists on it.
 - **Finger sounds** (`touch.rs`): skin, nails and the hand on the wood, cut from Mark Bodino's recording of
   Tárrega's *Lágrima* ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) with the partials of the notes
   taken out (`scripts/guitar-fit/touch.py`). A piece leads up to a stroke, as it did in the recording. For that
-  the sequencer tells the guitar its next stroke up to 0.3 s ahead (`Coming`, `rt.rs` `foresee_song`). A note
-  played live has no such warning and gets only the touch itself.
+  the sequencer tells the guitar its next stroke up to 0.3 s ahead (`Coming`, `rt.rs` `foresee_song`). The preview estimates
+  the strength of the next touch from recent strokes. A note played live gets only the touch itself.
+  On quiet notes the finger uses more pad and moves a little farther from the bridge.
+  In quick treble runs the alternating fingers follow changes in velocity. The hand can start
+  changing position before the next note without damping the current note early.
+- **Strumming**: the first automatic sweep starts on the bass. Closely spaced chords of four or more
+  notes alternate direction. A change of wrist angle varies the weight and spacing of the strings
+  within the chosen strum time. On a return stroke the hand brushes the bass more lightly.
+  Repeated wide chords share the effort across the strings. Keys 27 and 30 override the direction
+  and follow their own timing curves.
 - **Travel**: a sliding finger eases its pressure as it crosses the frets. The string loses more of its
-  short waves at each crossing and catches more firmly on the last one. A slide out releases pressure
+  short waves at each crossing. The last fret catches more firmly, with a small sideways pull on
+  plain strings that increases with the size of the shift. A slide out releases pressure
   instead. Speed along the neck controls the sound of skin, strongest on the three wound strings.
   The seven short scrapes come from Mark Bodino's *Romance* and *Lágrima*
   ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). The low register and note partials are
@@ -55,8 +72,8 @@ Keys below the range do not sound. While one is held it changes the notes above 
 | A♯1 | 34 | Bend |
 
 Draw a slide note over a sounding note in the piano roll. The nearest held string that can reach the
-target moves for the length of the slide note. Keep the original note held through the landing. For
-example, hold G4 and draw a short slide to B4, then another back to G4. Hold key 34 during the start
+target gathers speed and arrives by the end of the slide note. Hold the original note through the
+landing. For example, hold G4 and draw a short slide to B4, then another back to G4. Hold key 34 during the start
 of a slide to bend in place. Key 29 starts a pluck up to three frets below its target. Key 31 sends
 the finger back down on release. Both need room above the first fret.
 
@@ -95,9 +112,9 @@ The fretboard draws the engine's strings and fingers from the telemetry frame's 
 
 ## Known limits
 
-- It is still recognised as a model next to a real recording. The space between notes is too clean, and the bright
-  part of an attack dies about twice too fast.
-- Fast runs high up the neck can still sound electric.
+- It is still recognised as a model next to a real recording. The sound between notes can still be too clean,
+  and the hand can be heard too clearly on some quiet strokes.
+- Fast runs can still sound too regular and the high notes can become flute-like as they ring. A long jump on a plain string can whistle before the landing.
 - The sequencer previews pitches without string choices. It can miss a shift that only the tablature
   calls for. Live notes have no advance warning of a shift.
 

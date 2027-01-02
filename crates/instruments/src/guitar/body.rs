@@ -37,20 +37,31 @@ impl Body {
         let mut b =
             Self { re: [f32x4::ZERO; Q], im: [f32x4::ZERO; Q], cr: [f32x4::ZERO; Q], ci: [f32x4::ZERO; Q], c: [[f32x4::ZERO; Q]; 4] };
         for q in 0..Q {
-            let lane = |f: &dyn Fn(usize) -> f32| f32x4::from_array(std::array::from_fn(|j| f(q * 4 + j)));
-            let pole = |i: usize| {
+            // Voice each measured resonance once, before rendering. Keep the
+            // low plate modes ringing, without exaggerating the air peak.
+            let modes: [[f32; 6]; 4] = std::array::from_fn(|j| {
+                let i = q * 4 + j;
                 let (hz, qf) = (at(table, i, 0), at(table, i, 1));
                 if hz <= 0.0 || hz > sr * 0.45 {
-                    (0.0, 0.0, false)
-                } else {
-                    ((-PI * hz / qf / sr).exp(), TAU * hz / sr, true)
+                    return [0.0; 6];
                 }
-            };
-            b.cr[q] = lane(&|i| pole(i).0 * pole(i).1.cos());
-            b.ci[q] = lane(&|i| pole(i).0 * pole(i).1.sin());
+                let plate = 1.0 / (1.0 + ((hz - 236.0) / 92.0).powi(2));
+                let middle = 1.0 / (1.0 + ((hz - 1050.0) / 330.0).powi(2));
+                let air = 1.0 / (1.0 + (hz / 147.0).powi(6));
+                let rolloff = 1.0 / (1.0 + (hz / 1900.0).powi(4));
+                let gain = 0.64 + 0.25 * rolloff + 0.37 * plate + 0.42 * middle - 0.23 * air;
+                let qf = qf * (1.0 + 0.39 * plate + 0.11 * middle);
+                let r = (-PI * hz / qf / sr).exp();
+                let phase = TAU * hz / sr;
+                // The fitted microphone gains are tabulated at 48 kHz.
+                let mic = |k| at(table, i, k) * gain * 48_000.0 / sr;
+                [r * phase.cos(), r * phase.sin(), mic(2), mic(3), mic(4), mic(5)]
+            });
+            let lane = |k: usize| f32x4::from_array(modes.map(|m| m[k]));
+            b.cr[q] = lane(0);
+            b.ci[q] = lane(1);
             for (k, c) in b.c.iter_mut().enumerate() {
-                // the table is made at 48 kHz: a mode's level goes with the time step
-                c[q] = lane(&|i| if pole(i).2 { at(table, i, k + 2) * 48_000.0 / sr } else { 0.0 });
+                c[q] = lane(k + 2);
             }
         }
         b
@@ -88,19 +99,33 @@ impl Body {
 pub struct Top {
     z: [[f32; 2]; 5],
     poles: [[f32; 2]; 5],
+
+    // A front and a back mode, exchanging energy through the air in the box.
+    mix: (f32, f32),
+    plates: [[f32; 2]; 2],
+    plate_poles: [[f32; 2]; 2],
     sr: f32,
 }
 impl Top {
     pub fn new(sr: f32) -> Self {
-        let poles = [(101.0, 17.0), (201.0, 15.0), (232.0, 21.0), (413.0, 35.0), (485.0, 38.0)].map(|(f, q)| {
+        let pole = |(f, q): (f32, f32)| {
             let r = (-PI * f / (sr * q)).exp();
             let (s, c) = (TAU * f / sr).sin_cos();
             [r * c, r * s]
-        });
-        Self { poles, z: [[0.0; 2]; 5], sr }
+        };
+        let poles = [(101.0, 17.0), (201.0, 15.0), (232.0, 21.0), (413.0, 35.0), (485.0, 38.0)].map(pole);
+        Self {
+            poles,
+            z: [[0.0; 2]; 5],
+            sr,
+            mix: (TAU * 23.0 / sr).sin_cos(),
+            plates: [[0.0; 2]; 2],
+            plate_poles: [(190.0, 11.0), (251.0, 16.0)].map(pole),
+        }
     }
     pub fn reset(&mut self) {
         self.z = [[0.; 2]; 5];
+        self.plates = [[0.; 2]; 2];
     }
     pub fn run(&mut self, force: f32, tension: f32) -> [f32; 2] {
         let mut y = [0.0; 2];
@@ -114,6 +139,18 @@ impl Top {
             y[0] += p;
             y[1] += p * [1.07, 0.77, 1.05, 0.34, -0.42][i];
         }
+        // First let each plate ring with its own loss. Then mix in
+        // quadrature, conserving their combined energy at every rate.
+        // Only the front plate receives the external force.
+        let [[_, front], [_, back]] = self.plates;
+        let ring = |[a, b]: [f32; 2], [c, s]: [f32; 2]| [a * c - b * s, a * s + b * c];
+        let [a, b] = ring(self.plates[0], self.plate_poles[0]);
+        let [c, d] = ring(self.plates[1], self.plate_poles[1]);
+        let (k, p) = self.mix;
+        let u = a * p - k * d + force * 48000.0 / self.sr;
+        self.plates = [[u, b * p + k * c], [c * p - k * b, d * p + k * a]];
+        y[0] += -0.0040 * (u - 0.7 * front) - 0.0058 * back;
+        y[1] += -0.0032 * (u - 0.7 * front) - 0.0078 * back;
         y
     }
 }
@@ -172,4 +209,30 @@ pub fn response(s: usize, fret: f32) -> f32 {
     let i = x as usize;
     let db = LEVEL[s][i] + x.fract() * (LEVEL[s][i + 1] - LEVEL[s][i]);
     10f32.powf((-20.9 - db).clamp(-5.0, if s == 0 { 1.5 } else { 4.0 }) * 0.037)
+}
+
+#[test]
+fn the_back_answers_the_front_and_both_die_away() {
+    for rate in [22_050, 44_100, 48_000, 96_000, 192_000] {
+        let mut top = Top::new(rate as f32);
+        top.run(rate as f32 / 48000.0, 0.0);
+        assert_eq!(top.plates[1], [0.0; 2]);
+        let mut energy = 1.0;
+        let mut peak = 0.0f32;
+        for _ in 0..rate / 5 {
+            top.run(0.0, 0.0);
+            let power = |[a, b]: [f32; 2]| a * a + b * b;
+            let back = power(top.plates[1]);
+            peak = peak.max(back);
+            let next = power(top.plates[0]) + back;
+            assert!(next < energy);
+            energy = next;
+        }
+        assert!((0.08..0.40).contains(&peak) && energy < 1e-7, "{rate} Hz, peak {peak}, residual {energy}");
+        top.run(1.0, 0.0);
+        top.run(0.0, 0.0);
+        top.reset();
+        assert_eq!(top.run(0.0, 0.0), [0.; 2]);
+        assert_eq!(top.plates, [[0.; 2]; 2]);
+    }
 }
