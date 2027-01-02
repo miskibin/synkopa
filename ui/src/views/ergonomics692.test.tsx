@@ -287,9 +287,12 @@ describe('#695 Toolbar live chord readout & Pattern/Song Key order', () => {
     const down = (code: string) => tk.typingDown(new KeyboardEvent('keydown', { code }), () => ch);
     const up = (code: string) => tk.typingUp(new KeyboardEvent('keyup', { code }));
 
+    // the keys are drawn once the whole chord is in (notesFirst)
+    const drawn = async () => { await new Promise(r => setTimeout(r, 40)); await settle(); };
+
     expect(document.querySelector('[data-chord-chip]')).toBeNull();
     down('KeyZ'); down('KeyD'); down('KeyB'); down('KeyW');
-    await settle();
+    await drawn();
     const chip = document.querySelector<HTMLElement>('[data-chord-chip]');
     expect(chip).toBeTruthy();
     expect(chip!.textContent).toContain('Cmadd9');
@@ -302,18 +305,18 @@ describe('#695 Toolbar live chord readout & Pattern/Song Key order', () => {
 
     // Unnamed cluster pressed highest-first (D5, C4, C#4) still displays lowest note (C4+2)
     down('KeyW'); down('KeyZ'); down('KeyS');
-    await settle();
+    await drawn();
     expect(document.querySelector('[data-chord-chip]')?.textContent).toContain('C4+2');
     up('KeyW'); up('KeyZ'); up('KeyS');
-    await settle();
+    await drawn();
     expect(document.querySelector('[data-chord-chip]')).toBeNull();
 
     // Releasing keys clears the chip as well
     down('KeyZ'); down('KeyC'); down('KeyB'); // C4, E4, G4 -> C
-    await settle();
+    await drawn();
     expect(document.querySelector('[data-chord-chip]')?.textContent).toContain('C');
     up('KeyZ'); up('KeyC'); up('KeyB');
-    await settle();
+    await drawn();
     expect(document.querySelector('[data-chord-chip]')).toBeNull();
 
     unmount();
