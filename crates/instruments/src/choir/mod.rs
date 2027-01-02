@@ -840,6 +840,12 @@ impl ChoirInst {
             (self.p.tone, self.p.width) = (tone + (self.p.tone - tone) * k, width + (self.p.width - width) * k);
             let mut d = self.p.direct;
             d.tune += self.bend;
+            // Only start an inhale while another part is singing. Let an existing
+            // breath finish at its original level in render, even after key-up.
+            let mut phrasing = d;
+            if !self.notes.iter().any(|v| v.on && v.held) {
+                phrasing.inhale = 0.0;
+            }
             let sh = self.shapes.clone();
             let all = self.sway.each_mut().map(|(w, seed)| {
                 let mut r = Rng(*seed);
@@ -854,7 +860,7 @@ impl ChoirInst {
                 let mut any = false;
                 for s in v.who[..v.n].iter_mut().filter(|s| s.on) {
                     let all = if s.alone { Common::default() } else { all[(s.who / 4).min(3)] };
-                    s.tick(&d, &all, &sh, dt, self.fast);
+                    s.tick(&phrasing, &all, &sh, dt, self.fast);
                     if !s.on {
                         continue;
                     }
@@ -1026,6 +1032,25 @@ mod tests {
         run(&mut c, 1.3);
         assert_eq!(parts(&c), [(38, 34), (57, 58), (62, 62), (65, 65), (69, 70), (74, 74)]);
         assert_eq!(c.sounding(), 24, "nobody was replaced");
+    }
+
+    #[test]
+    fn final_chord_releases_without_an_inhale() {
+        let tail = |inhale| {
+            let mut c = choir(|p| p.direct.inhale = inhale);
+            let keys = [60, 64, 67];
+            for key in keys {
+                c.key_down(key, 0.7, DEST);
+            }
+            run(&mut c, 1.5);
+            for key in keys {
+                c.key_up(key);
+            }
+            run(&mut c, 2.0)
+        };
+        let dry = tail(0.0);
+        assert!(dry.iter().any(|x| x.abs() > 1e-5));
+        assert!(tail(2.0) == dry, "the final release should only contain the sung tail");
     }
 
     #[test]
